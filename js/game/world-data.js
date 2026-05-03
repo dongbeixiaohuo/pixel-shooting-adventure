@@ -17,8 +17,44 @@ export const ENEMY_TYPES = {
   sniper: { name: '狙击手', rank: 'elite', health: 24, speed: 52, size: 26, damage: 16, shape: 'triangle', color: '#ffcd54' },
   tank: { name: '坦克', rank: 'elite', health: 72, speed: 42, size: 32, damage: 18, shape: 'circle', color: '#f05c8a' },
   speedster: { name: '疾行者', rank: 'basic', health: 16, speed: 170, size: 18, damage: 10, shape: 'diamond', color: '#5ee7ff' },
-  support: { name: '盾卫', rank: 'support', health: 38, speed: 58, size: 26, damage: 8, shape: 'cross', color: '#7dff9b' },
-  hazard: { name: '时间扭曲者', rank: 'hazard', health: 44, speed: 44, size: 28, damage: 12, shape: 'circle', color: '#ff58d2' }
+  support: { name: '支援者', rank: 'support', health: 38, speed: 58, size: 26, damage: 8, shape: 'cross', color: '#7dff9b', abilities: ['heal'] },
+  shield_guard: {
+    name: '盾卫',
+    rank: 'elite',
+    health: 58,
+    speed: 48,
+    size: 30,
+    damage: 13,
+    shape: 'square',
+    color: '#74ffd6',
+    outline: '#eafff8',
+    abilities: ['shield'],
+    shieldDamageReduction: 0.55
+  },
+  hazard: { name: '虚空扰动者', rank: 'hazard', health: 44, speed: 44, size: 28, damage: 12, shape: 'circle', color: '#ff58d2', abilities: ['area_shot'] },
+  splitter: {
+    name: '分裂者',
+    rank: 'hazard',
+    health: 34,
+    speed: 78,
+    size: 26,
+    damage: 10,
+    shape: 'diamond',
+    color: '#44f5ff',
+    abilities: ['split'],
+    splitChildren: 2
+  },
+  time_warper: {
+    name: '时间扭曲者',
+    rank: 'hazard',
+    health: 46,
+    speed: 40,
+    size: 28,
+    damage: 11,
+    shape: 'circle',
+    color: '#ffd166',
+    abilities: ['time_warp']
+  }
 };
 
 export const GEM_META = {

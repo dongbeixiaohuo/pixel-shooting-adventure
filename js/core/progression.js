@@ -10,7 +10,7 @@ export const UPGRADE_DEFINITIONS = {
     cost: 2
   },
   weapon: {
-    label: '武器等级',
+    label: '武器升级',
     gemType: 'ultimate',
     cost: 2
   },

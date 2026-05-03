@@ -33,7 +33,10 @@ export function pickEnemyType(level) {
   if (level >= 3) pool.push('sniper');
   if (level >= 5) pool.push('tank');
   if (level >= 7) pool.push('support');
+  if (level >= 8) pool.push('shield_guard');
   if (level >= 9) pool.push('hazard');
+  if (level >= 10) pool.push('splitter');
+  if (level >= 12) pool.push('time_warper');
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
@@ -62,6 +65,12 @@ export function createEnemy(typeId, { level, index, theme }) {
     damage: base.damage,
     shape: base.shape,
     color: base.color ?? theme.enemyColor,
+    outline: base.outline,
+    abilities: [...(base.abilities ?? [])],
+    shieldActive: base.abilities?.includes('shield') ?? false,
+    shieldDamageReduction: base.shieldDamageReduction ?? 0,
+    splitChildren: base.splitChildren ?? 0,
+    splitGeneration: 0,
     fireCooldownMs: randomBetween(900, 2200),
     specialCooldownMs: randomBetween(1400, 3600),
     phase: Math.random() * Math.PI * 2

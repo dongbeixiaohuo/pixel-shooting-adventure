@@ -48,6 +48,9 @@ test('enemy gem drop policy is deterministic when random is injected', () => {
 
   const hazardDrops = getEnemyGemDrops({ rank: 'hazard', type: 'hazard' }, () => 0.1);
   assert.deepEqual(hazardDrops, ['advanced', 'shield']);
+
+  const timeWarperDrops = getEnemyGemDrops({ rank: 'hazard', type: 'time_warper' }, () => 0.1);
+  assert.deepEqual(timeWarperDrops, ['advanced', 'shield']);
 });
 
 test('gems can be awarded from combo rewards', () => {
@@ -73,4 +76,67 @@ test('player projectiles damage and remove defeated enemies', () => {
   assert.equal(projectiles.length, 0);
   assert.equal(enemies.length, 0);
   assert.equal(defeated.length, 1);
+});
+
+test('shield guard reduces player projectile damage while shield is active', () => {
+  const projectiles = [{ x: 10, y: 10, width: 6, height: 6, damage: 20, pierceLeft: 1 }];
+  const enemies = [{
+    x: 8,
+    y: 8,
+    width: 24,
+    height: 24,
+    health: 30,
+    maxHealth: 30,
+    rank: 'elite',
+    shieldActive: true,
+    shieldDamageReduction: 0.5
+  }];
+
+  resolvePlayerProjectileHits({
+    projectiles,
+    enemies,
+    boss: null,
+    onDamageText: () => {}
+  });
+
+  assert.equal(projectiles.length, 0);
+  assert.equal(enemies.length, 1);
+  assert.equal(enemies[0].health, 20);
+});
+
+test('splitter enemy creates small children when defeated', () => {
+  const projectiles = [{ x: 10, y: 10, width: 6, height: 6, damage: 20, pierceLeft: 1 }];
+  const enemies = [{
+    id: 'splitter-a',
+    type: 'splitter',
+    name: '分裂者',
+    x: 8,
+    y: 8,
+    width: 26,
+    height: 26,
+    health: 15,
+    maxHealth: 40,
+    speed: 80,
+    damage: 10,
+    rank: 'hazard',
+    color: '#44f5ff',
+    splitChildren: 2,
+    splitGeneration: 0,
+    phase: 0
+  }];
+  const defeated = [];
+
+  resolvePlayerProjectileHits({
+    projectiles,
+    enemies,
+    boss: null,
+    onEnemyDefeated: (enemy) => defeated.push(enemy),
+    onDamageText: () => {}
+  });
+
+  assert.equal(defeated.length, 1);
+  assert.equal(enemies.length, 2);
+  assert.ok(enemies.every((enemy) => enemy.splitGeneration === 1));
+  assert.ok(enemies.every((enemy) => enemy.splitChildren === 0));
+  assert.ok(enemies.every((enemy) => enemy.health < defeated[0].maxHealth));
 });

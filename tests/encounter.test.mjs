@@ -45,3 +45,15 @@ test('enemy factory scales health by level while preserving role metadata', () =
   assert.ok(high.maxHealth > low.maxHealth);
   assert.equal(high.health, high.maxHealth);
 });
+
+test('enemy factory preserves migrated ability metadata', () => {
+  const shieldGuard = createEnemy('shield_guard', { level: 8, index: 0, theme: getThemeForLevel(8) });
+  const splitter = createEnemy('splitter', { level: 10, index: 0, theme: getThemeForLevel(10) });
+  const timeWarper = createEnemy('time_warper', { level: 12, index: 0, theme: getThemeForLevel(12) });
+
+  assert.deepEqual(shieldGuard.abilities, ['shield']);
+  assert.equal(shieldGuard.shieldActive, true);
+  assert.ok(shieldGuard.shieldDamageReduction > 0);
+  assert.equal(splitter.splitChildren, 2);
+  assert.deepEqual(timeWarper.abilities, ['time_warp']);
+});

@@ -92,6 +92,16 @@ export class GameEngine {
     this.ui.showUpgrade(false);
   }
 
+  openUpgrade() {
+    if (this.state !== 'playing' || this.paused) {
+      return;
+    }
+
+    this.upgradeOpen = true;
+    this.ui.updateUpgradeOptions(this.gems, this.progression);
+    this.ui.showUpgrade(true);
+  }
+
   resetRun(mode) {
     this.mode = mode;
     this.level = 1;
@@ -153,9 +163,7 @@ export class GameEngine {
     }
 
     if (this.input.consume('KeyU')) {
-      this.upgradeOpen = true;
-      this.ui.updateUpgradeOptions(this.gems, this.progression);
-      this.ui.showUpgrade(true);
+      this.openUpgrade();
     }
 
     if (this.input.consume('KeyQ')) {

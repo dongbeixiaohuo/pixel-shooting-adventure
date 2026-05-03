@@ -50,7 +50,7 @@ export function getEnemyGemDrops(enemy, random = Math.random) {
     drops.push('normal');
   }
 
-  if (enemy.type === 'hazard' && random() < 0.25) {
+  if ((enemy.type === 'hazard' || enemy.type === 'time_warper') && random() < 0.25) {
     drops.push('shield');
   }
 

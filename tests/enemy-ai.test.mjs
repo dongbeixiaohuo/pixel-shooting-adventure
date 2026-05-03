@@ -55,3 +55,55 @@ test('sniper enemy fires when its cooldown expires', () => {
   assert.equal(enemyProjectiles.length, 1);
   assert.ok(enemies[0].fireCooldownMs > 1);
 });
+
+test('shield guard toggles shield state based on player distance', () => {
+  const enemies = [{
+    type: 'shield_guard',
+    x: 400,
+    y: 100,
+    width: 30,
+    height: 30,
+    speed: 0,
+    damage: 13,
+    shieldActive: false,
+    phase: 0
+  }];
+
+  updateEnemies({
+    enemies,
+    player: { x: 100, y: 100, width: 20, height: 20 },
+    threat,
+    deltaMs: 16,
+    enemyProjectiles: []
+  });
+
+  assert.equal(enemies[0].shieldActive, true);
+});
+
+test('time warper fires a marked slow projectile', () => {
+  const enemies = [{
+    type: 'time_warper',
+    x: 400,
+    y: 100,
+    width: 28,
+    height: 28,
+    speed: 0,
+    damage: 11,
+    fireCooldownMs: 1,
+    phase: 0
+  }];
+  const enemyProjectiles = [];
+
+  updateEnemies({
+    enemies,
+    player: { x: 100, y: 100, width: 20, height: 20 },
+    threat,
+    deltaMs: 16,
+    enemyProjectiles
+  });
+
+  assert.equal(enemyProjectiles.length, 1);
+  assert.equal(enemyProjectiles[0].timeWarp, true);
+  assert.equal(enemyProjectiles[0].width, 18);
+  assert.ok(Math.hypot(enemyProjectiles[0].vx, enemyProjectiles[0].vy) < 200);
+});

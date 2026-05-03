@@ -10,6 +10,7 @@ ui.bind({
   resume: () => game.resume(),
   restart: () => game.restart(),
   quit: () => game.quit(),
+  openUpgrade: () => game.openUpgrade(),
   closeUpgrade: () => game.closeUpgrade(),
   upgrade: (upgradeId) => game.performUpgrade(upgradeId)
 });

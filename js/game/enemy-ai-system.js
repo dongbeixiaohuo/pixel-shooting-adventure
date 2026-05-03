@@ -9,9 +9,11 @@ export function updateEnemies(options) {
 
   for (const enemy of enemies) {
     enemy.phase += deltaMs / 450;
+    const enemyCenter = getEntityCenter(enemy);
+    const distanceToPlayer = distance(enemyCenter, playerCenter);
     const toPlayer = normalize({
-      x: playerCenter.x - (enemy.x + enemy.width / 2),
-      y: playerCenter.y - (enemy.y + enemy.height / 2)
+      x: playerCenter.x - enemyCenter.x,
+      y: playerCenter.y - enemyCenter.y
     });
 
     if (enemy.type === 'sniper') {
@@ -32,6 +34,26 @@ export function updateEnemies(options) {
       if (enemy.specialCooldownMs <= 0) {
         healNearbyEnemies(enemy, enemies, onHealText);
         enemy.specialCooldownMs = 2600;
+      }
+    } else if (enemy.type === 'shield_guard') {
+      enemy.shieldActive = distanceToPlayer > 58;
+      const speedFactor = enemy.shieldActive ? 0.42 : 0.82;
+      enemy.x += toPlayer.x * enemy.speed * speedFactor * aggression * deltaMs / 1000;
+      enemy.y += toPlayer.y * enemy.speed * speedFactor * aggression * deltaMs / 1000;
+      enemy.y += Math.sin(enemy.phase) * 18 * deltaMs / 1000;
+    } else if (enemy.type === 'splitter') {
+      enemy.x += toPlayer.x * enemy.speed * 0.88 * aggression * deltaMs / 1000;
+      enemy.y += (toPlayer.y * enemy.speed * 0.88 + Math.sin(enemy.phase * 1.5) * 46) * aggression * deltaMs / 1000;
+    } else if (enemy.type === 'time_warper') {
+      enemy.x += toPlayer.x * enemy.speed * 0.24 * aggression * deltaMs / 1000;
+      enemy.y += Math.sin(enemy.phase) * 54 * deltaMs / 1000;
+      enemy.fireCooldownMs -= deltaMs * aggression;
+      if (enemy.fireCooldownMs <= 0) {
+        const shot = createEnemyShot(enemy, player, 150, enemy.damage, '#ffd166', 18);
+        shot.timeWarp = true;
+        shot.lifeMs = 3800;
+        enemyProjectiles.push(shot);
+        enemy.fireCooldownMs = randomBetween(1800, 2800);
       }
     } else if (enemy.type === 'hazard') {
       enemy.x += toPlayer.x * enemy.speed * 0.2 * aggression * deltaMs / 1000;

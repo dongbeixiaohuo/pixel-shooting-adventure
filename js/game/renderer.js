@@ -93,15 +93,63 @@ export class Renderer {
   }
 
   drawProjectiles(projectiles) {
-    const { ctx } = this;
     for (const projectile of projectiles) {
-      ctx.save();
-      ctx.shadowBlur = 10;
-      ctx.shadowColor = projectile.color;
-      ctx.fillStyle = projectile.color;
-      ctx.fillRect(projectile.x, projectile.y, projectile.width, projectile.height);
-      ctx.restore();
+      if (projectile.owner === 'enemy') {
+        this.drawEnemyProjectile(projectile);
+      } else {
+        this.drawPlayerProjectile(projectile);
+      }
     }
+  }
+
+  drawPlayerProjectile(projectile) {
+    const { ctx } = this;
+    const width = Math.max(4, projectile.width);
+    const height = Math.max(4, projectile.height);
+
+    ctx.save();
+    ctx.shadowBlur = 8;
+    ctx.shadowColor = projectile.color;
+    ctx.fillStyle = projectile.color;
+    ctx.fillRect(projectile.x, projectile.y, width, height);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#fff7c8';
+    ctx.fillRect(projectile.x + width - 2, projectile.y, 2, height);
+    ctx.restore();
+  }
+
+  drawEnemyProjectile(projectile) {
+    const { ctx } = this;
+    const radius = Math.max(projectile.width, projectile.height) / 2 + 4;
+    const angle = Math.atan2(projectile.vy, projectile.vx);
+    const coreColor = projectile.timeWarp ? '#ffd166' : '#ff2d4f';
+    const accentColor = projectile.timeWarp ? '#5ee7ff' : '#ffb84a';
+
+    ctx.save();
+    ctx.translate(projectile.x + projectile.width / 2, projectile.y + projectile.height / 2);
+    ctx.rotate(angle);
+
+    ctx.shadowBlur = 14;
+    ctx.shadowColor = coreColor;
+    ctx.fillStyle = '#21040a';
+    ctx.strokeStyle = '#fff1d6';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = coreColor;
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(3, radius - 4), 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = accentColor;
+    ctx.fillRect(-2, -radius + 3, 4, Math.max(4, radius - 2));
+    ctx.fillStyle = '#21040a';
+    ctx.fillRect(-radius - 2, -1, radius * 2 + 4, 2);
+    ctx.restore();
   }
 
   drawEnemies(enemies) {
@@ -132,6 +180,18 @@ export class Renderer {
       }
 
       ctx.shadowBlur = 0;
+      if (enemy.shieldActive) {
+        ctx.strokeStyle = '#eafff8';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, enemy.width / 2 + 7, -Math.PI * 0.78, Math.PI * 0.78);
+        ctx.stroke();
+        ctx.strokeStyle = '#5ee7ff';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(0, 0, enemy.width / 2 + 3, -Math.PI * 0.68, Math.PI * 0.68);
+        ctx.stroke();
+      }
       drawHealthBar(ctx, -enemy.width / 2, -enemy.height / 2 - 8, enemy.width, enemy.health / enemy.maxHealth);
       ctx.restore();
     }
@@ -160,10 +220,23 @@ export class Renderer {
       ctx.save();
       ctx.translate(gem.x + gem.width / 2, gem.y + gem.height / 2);
       ctx.rotate(gem.rotation);
-      ctx.shadowBlur = 16;
+      ctx.shadowBlur = 8;
       ctx.shadowColor = gem.color;
+      ctx.fillStyle = '#06130d';
+      ctx.strokeStyle = '#f2fff7';
+      ctx.lineWidth = 2;
+      drawDiamond(ctx, gem.width + 8);
+
       ctx.fillStyle = gem.color;
-      drawDiamond(ctx, gem.width);
+      ctx.strokeStyle = '#102018';
+      ctx.lineWidth = 2;
+      drawDiamond(ctx, gem.width + 1);
+
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#ffffff';
+      drawFilledDiamond(ctx, Math.max(5, gem.width * 0.38));
+      ctx.fillStyle = '#102018';
+      ctx.fillRect(-2, Math.floor(gem.height * 0.18), 4, 3);
       ctx.restore();
     }
   }
@@ -200,6 +273,17 @@ function drawDiamond(ctx, size) {
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
+}
+
+function drawFilledDiamond(ctx, size) {
+  const half = size / 2;
+  ctx.beginPath();
+  ctx.moveTo(0, -half);
+  ctx.lineTo(half, 0);
+  ctx.lineTo(0, half);
+  ctx.lineTo(-half, 0);
+  ctx.closePath();
+  ctx.fill();
 }
 
 function drawTriangle(ctx, size) {

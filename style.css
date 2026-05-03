@@ -112,6 +112,16 @@ button:disabled {
   white-space: nowrap;
 }
 
+.hud-button {
+  min-height: 28px;
+  padding: 4px 9px;
+  border-color: rgba(73, 167, 255, 0.58);
+  background: rgba(73, 167, 255, 0.13);
+  color: #dcefff;
+  font-size: 12px;
+  line-height: 1;
+}
+
 .health {
   display: inline-flex;
   align-items: center;
@@ -363,6 +373,10 @@ h2 {
 
   .hud-group {
     justify-content: space-between;
+  }
+
+  .hud-button {
+    min-width: 68px;
   }
 
   .time-badge {

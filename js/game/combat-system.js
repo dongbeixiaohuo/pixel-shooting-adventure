@@ -42,13 +42,14 @@ export function resolvePlayerProjectileHits(options) {
       if (!rectsIntersect(bullet, enemy)) continue;
 
       hit = true;
-      enemy.health -= bullet.damage;
+      const damage = getProjectileDamageAgainstEnemy(enemy, bullet.damage);
+      enemy.health -= damage;
       bullet.pierceLeft -= 1;
-      onDamageText?.(enemy, bullet.damage);
+      onDamageText?.(enemy, damage);
 
       if (enemy.health <= 0) {
         onEnemyDefeated?.(enemy);
-        enemies.splice(e, 1);
+        enemies.splice(e, 1, ...createSplitChildren(enemy));
       }
       break;
     }
@@ -70,6 +71,53 @@ export function resolvePlayerProjectileHits(options) {
   }
 
   return { bossDefeated };
+}
+
+export function getProjectileDamageAgainstEnemy(enemy, damage) {
+  if (!enemy.shieldActive) {
+    return damage;
+  }
+
+  const reduction = clamp(enemy.shieldDamageReduction ?? 0.55, 0, 0.85);
+  return Math.max(1, Math.ceil(damage * (1 - reduction)));
+}
+
+export function createSplitChildren(enemy) {
+  const count = enemy.splitChildren ?? 0;
+  const generation = enemy.splitGeneration ?? 0;
+  if (count <= 0 || generation >= 1) {
+    return [];
+  }
+
+  const childSize = Math.max(12, Math.round(enemy.width * 0.62));
+  const childHealth = Math.max(6, Math.round((enemy.maxHealth ?? enemy.health) * 0.24));
+  const spread = Math.max(14, enemy.width * 0.8);
+
+  return Array.from({ length: count }, (_, index) => {
+    const side = index % 2 === 0 ? -1 : 1;
+    return {
+      ...enemy,
+      id: `${enemy.id ?? enemy.type}-split-${index}`,
+      name: `${enemy.name ?? '分裂者'}·分裂体`,
+      rank: 'basic',
+      x: clamp(enemy.x + side * spread, -40, WORLD.width + 280),
+      y: clamp(enemy.y + (index - (count - 1) / 2) * 18, 36, WORLD.height - childSize - 36),
+      width: childSize,
+      height: childSize,
+      health: childHealth,
+      maxHealth: childHealth,
+      speed: enemy.speed * 1.28,
+      damage: Math.max(4, Math.round(enemy.damage * 0.62)),
+      color: '#66faff',
+      splitChildren: 0,
+      splitGeneration: generation + 1,
+      shieldActive: false,
+      shieldDamageReduction: 0,
+      fireCooldownMs: 1400 + index * 160,
+      specialCooldownMs: 2200,
+      phase: enemy.phase + index * 0.7
+    };
+  });
 }
 
 export function resolveIncomingDamage(options) {

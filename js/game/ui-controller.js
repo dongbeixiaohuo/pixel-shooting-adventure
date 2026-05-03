@@ -43,6 +43,7 @@ export class UIController {
     document.getElementById('quitBtn').addEventListener('click', actions.quit);
     document.getElementById('gameOverRestartBtn').addEventListener('click', actions.restart);
     document.getElementById('closeUpgradeBtn').addEventListener('click', actions.closeUpgrade);
+    document.getElementById('openUpgradeBtn').addEventListener('click', actions.openUpgrade);
 
     this.refs.upgradeOptions.addEventListener('click', (event) => {
       const button = event.target.closest('[data-upgrade]');
@@ -129,10 +130,10 @@ export class UIController {
 
 function gemLabel(type) {
   return {
-    normal: '普通',
-    ultimate: '终极',
-    advanced: '高级',
-    shield: '护盾'
+    normal: '普通宝石',
+    ultimate: '终极宝石',
+    advanced: '高级宝石',
+    shield: '护盾宝石'
   }[type] ?? type;
 }
 
