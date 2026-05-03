@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { buildEncounter, createEnemy, getThemeForLevel } from '../js/game/encounter-system.js';
+
+test('theme changes every ten levels in a stable order', () => {
+  assert.equal(getThemeForLevel(1).name, '森林');
+  assert.equal(getThemeForLevel(10).name, '森林');
+  assert.equal(getThemeForLevel(11).name, '沙漠');
+  assert.equal(getThemeForLevel(21).name, '海洋');
+});
+
+test('normal levels generate enemies without a boss', () => {
+  const encounter = buildEncounter({ level: 4, mode: 'normal' });
+
+  assert.equal(encounter.theme.name, '森林');
+  assert.equal(encounter.boss, null);
+  assert.ok(encounter.enemies.length >= 5);
+  assert.ok(encounter.message.includes('第 4 关'));
+});
+
+test('every fifth level generates a themed boss and reduced enemy wave', () => {
+  const encounter = buildEncounter({ level: 5, mode: 'normal' });
+
+  assert.ok(encounter.boss);
+  assert.equal(encounter.boss.rank, 'boss');
+  assert.equal(encounter.boss.name, '森林守护者');
+  assert.ok(encounter.enemies.length >= 4);
+  assert.ok(encounter.message.includes('出现'));
+});
+
+test('survival encounters scale enemy count faster than normal mode', () => {
+  const normal = buildEncounter({ level: 6, mode: 'normal' });
+  const survival = buildEncounter({ level: 6, mode: 'survival' });
+
+  assert.ok(survival.enemies.length > normal.enemies.length);
+});
+
+test('enemy factory scales health by level while preserving role metadata', () => {
+  const low = createEnemy('charger', { level: 1, index: 0, theme: getThemeForLevel(1) });
+  const high = createEnemy('charger', { level: 10, index: 0, theme: getThemeForLevel(10) });
+
+  assert.equal(low.type, 'charger');
+  assert.equal(low.rank, 'basic');
+  assert.ok(high.maxHealth > low.maxHealth);
+  assert.equal(high.health, high.maxHealth);
+});

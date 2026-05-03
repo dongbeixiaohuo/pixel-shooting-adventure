@@ -1,0 +1,145 @@
+import { clamp, distance, normalize, randomBetween } from '../core/math.js';
+import { createEnemy, pickEnemyType } from './encounter-system.js';
+import { WORLD } from './world-data.js';
+
+export function updateEnemies(options) {
+  const { enemies, player, threat, deltaMs, enemyProjectiles, onHealText } = options;
+  const playerCenter = getEntityCenter(player);
+  const aggression = threat.modifiers.enemyAggression;
+
+  for (const enemy of enemies) {
+    enemy.phase += deltaMs / 450;
+    const toPlayer = normalize({
+      x: playerCenter.x - (enemy.x + enemy.width / 2),
+      y: playerCenter.y - (enemy.y + enemy.height / 2)
+    });
+
+    if (enemy.type === 'sniper') {
+      enemy.x -= enemy.speed * 0.35 * aggression * deltaMs / 1000;
+      enemy.y += Math.sin(enemy.phase) * 35 * deltaMs / 1000;
+      enemy.fireCooldownMs -= deltaMs * aggression;
+      if (enemy.fireCooldownMs <= 0) {
+        enemyProjectiles.push(createEnemyShot(enemy, player, 360, enemy.damage, '#ffcd54'));
+        enemy.fireCooldownMs = randomBetween(1300, 2200);
+      }
+    } else if (enemy.type === 'dodger') {
+      enemy.x += toPlayer.x * enemy.speed * 0.45 * aggression * deltaMs / 1000;
+      enemy.y += (toPlayer.y * enemy.speed + Math.sin(enemy.phase) * 130) * aggression * deltaMs / 1000;
+    } else if (enemy.type === 'support') {
+      enemy.x += toPlayer.x * enemy.speed * 0.35 * aggression * deltaMs / 1000;
+      enemy.y += toPlayer.y * enemy.speed * 0.35 * aggression * deltaMs / 1000;
+      enemy.specialCooldownMs -= deltaMs;
+      if (enemy.specialCooldownMs <= 0) {
+        healNearbyEnemies(enemy, enemies, onHealText);
+        enemy.specialCooldownMs = 2600;
+      }
+    } else if (enemy.type === 'hazard') {
+      enemy.x += toPlayer.x * enemy.speed * 0.2 * aggression * deltaMs / 1000;
+      enemy.y += Math.cos(enemy.phase) * 50 * deltaMs / 1000;
+      enemy.fireCooldownMs -= deltaMs * aggression;
+      if (enemy.fireCooldownMs <= 0) {
+        enemyProjectiles.push(createEnemyShot(enemy, player, 180, enemy.damage, '#ff58d2', 36));
+        enemy.fireCooldownMs = 1700;
+      }
+    } else {
+      enemy.x += toPlayer.x * enemy.speed * aggression * deltaMs / 1000;
+      enemy.y += toPlayer.y * enemy.speed * aggression * deltaMs / 1000;
+    }
+
+    enemy.x = clamp(enemy.x, -80, WORLD.width + 360);
+    enemy.y = clamp(enemy.y, 28, WORLD.height - enemy.height - 28);
+  }
+}
+
+export function updateBoss(options) {
+  const { boss, enemies, enemyProjectiles, player, threat, deltaMs, worldTimeMs, level, theme } = options;
+  if (!boss) return;
+
+  boss.rotation += deltaMs / 1300;
+  boss.x += (WORLD.width - 150 - boss.x) * Math.min(1, deltaMs / 1200);
+  boss.y += Math.sin(worldTimeMs / 480) * 42 * deltaMs / 1000;
+  boss.y = clamp(boss.y, 72, WORLD.height - boss.height - 42);
+
+  const healthRatio = boss.health / boss.maxHealth;
+  boss.phase = healthRatio < 0.34 ? 3 : healthRatio < 0.67 ? 2 : 1;
+  boss.fireCooldownMs -= deltaMs * threat.modifiers.enemyAggression;
+  boss.summonCooldownMs -= deltaMs;
+
+  if (boss.fireCooldownMs <= 0) {
+    const shots = 5 + boss.phase * 2;
+    for (let i = 0; i < shots; i += 1) {
+      const angle = -Math.PI + (i / Math.max(1, shots - 1)) * Math.PI;
+      enemyProjectiles.push({
+        owner: 'enemy',
+        x: boss.x,
+        y: boss.y + boss.height / 2,
+        width: 9,
+        height: 9,
+        vx: Math.cos(angle) * 240,
+        vy: Math.sin(angle) * 240,
+        damage: boss.damage,
+        color: boss.color,
+        lifeMs: 2800,
+        ageMs: 0
+      });
+    }
+    boss.fireCooldownMs = 1000 - boss.phase * 130;
+  }
+
+  if (boss.summonCooldownMs <= 0 && enemies.length < 18) {
+    enemies.push(createEnemy(pickEnemyType(level), {
+      level,
+      index: enemies.length,
+      theme
+    }));
+    boss.summonCooldownMs = 5200 - boss.phase * 600;
+  }
+}
+
+export function createEnemyShot(enemy, player, speed, damage, color, size = 7) {
+  const enemyCenter = getEntityCenter(enemy);
+  const playerCenter = getEntityCenter(player);
+  const direction = normalize({
+    x: playerCenter.x - enemyCenter.x,
+    y: playerCenter.y - enemyCenter.y
+  });
+
+  return {
+    owner: 'enemy',
+    x: enemyCenter.x,
+    y: enemyCenter.y,
+    width: size,
+    height: size,
+    vx: direction.x * speed,
+    vy: direction.y * speed,
+    damage,
+    color,
+    lifeMs: 3000,
+    ageMs: 0
+  };
+}
+
+export function healNearbyEnemies(source, enemies, onHealText) {
+  let healed = 0;
+
+  for (const enemy of enemies) {
+    if (enemy === source) continue;
+    if (distance(source, enemy) < 110) {
+      const before = enemy.health;
+      enemy.health = Math.min(enemy.maxHealth, enemy.health + 12);
+      if (enemy.health > before) {
+        healed += 1;
+        onHealText?.(enemy);
+      }
+    }
+  }
+
+  return healed;
+}
+
+function getEntityCenter(entity) {
+  return {
+    x: entity.x + entity.width / 2,
+    y: entity.y + entity.height / 2
+  };
+}

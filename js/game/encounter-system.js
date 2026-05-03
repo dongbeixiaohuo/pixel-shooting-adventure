@@ -1,0 +1,93 @@
+import { randomBetween } from '../core/math.js';
+import { ENEMY_TYPES, THEMES, WORLD } from './world-data.js';
+
+export function getThemeForLevel(level) {
+  return THEMES[Math.floor((level - 1) / 10) % THEMES.length];
+}
+
+export function buildEncounter({ level, mode }) {
+  const theme = getThemeForLevel(level);
+  const bossLevel = level % 5 === 0;
+  const baseCount = mode === 'survival'
+    ? Math.min(20, 7 + level * 2)
+    : Math.min(20, 5 + Math.floor(level * 1.15));
+  const enemyCount = bossLevel ? Math.max(4, Math.floor(baseCount * 0.55)) : baseCount;
+  const enemies = [];
+
+  for (let index = 0; index < enemyCount; index += 1) {
+    enemies.push(createEnemy(pickEnemyType(level), { level, index, theme }));
+  }
+
+  const boss = bossLevel ? createBoss({ level, theme }) : null;
+
+  return {
+    theme,
+    enemies,
+    boss,
+    message: boss ? `${theme.boss} 出现。` : `${theme.name}区域，第 ${level} 关。`
+  };
+}
+
+export function pickEnemyType(level) {
+  const pool = ['charger', 'dodger', 'speedster'];
+  if (level >= 3) pool.push('sniper');
+  if (level >= 5) pool.push('tank');
+  if (level >= 7) pool.push('support');
+  if (level >= 9) pool.push('hazard');
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+export function createEnemy(typeId, { level, index, theme }) {
+  const base = ENEMY_TYPES[typeId];
+  if (!base) {
+    throw new Error(`Unknown enemy type: ${typeId}`);
+  }
+
+  const scale = 1 + level * 0.08;
+  const size = base.size;
+  const maxHealth = Math.round(base.health * scale);
+
+  return {
+    id: createId(),
+    type: typeId,
+    name: base.name,
+    rank: base.rank,
+    x: randomBetween(WORLD.width + 30, WORLD.width + 300) + index * 12,
+    y: randomBetween(70, WORLD.height - 70),
+    width: size,
+    height: size,
+    health: maxHealth,
+    maxHealth,
+    speed: base.speed * (1 + level * 0.012),
+    damage: base.damage,
+    shape: base.shape,
+    color: base.color ?? theme.enemyColor,
+    fireCooldownMs: randomBetween(900, 2200),
+    specialCooldownMs: randomBetween(1400, 3600),
+    phase: Math.random() * Math.PI * 2
+  };
+}
+
+export function createBoss({ level, theme }) {
+  const maxHealth = 180 + level * 34 + THEMES.indexOf(theme) * 80;
+  return {
+    name: theme.boss,
+    rank: 'boss',
+    x: WORLD.width + 80,
+    y: WORLD.height / 2 - 40,
+    width: 72,
+    height: 72,
+    health: maxHealth,
+    maxHealth,
+    damage: 22 + level,
+    color: theme.enemyColor,
+    phase: 1,
+    fireCooldownMs: 900,
+    summonCooldownMs: 4200,
+    rotation: 0
+  };
+}
+
+function createId() {
+  return globalThis.crypto?.randomUUID?.() ?? `enemy-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}

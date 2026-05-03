@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pixel Shooting Adventure</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="game-shell" aria-label="Pixel Shooting Adventure">
+    <canvas id="gameCanvas" width="800" height="600"></canvas>
+
+    <section class="hud" aria-label="游戏状态">
+      <div class="hud-group">
+        <span>等级 <strong id="levelValue">1</strong></span>
+        <span class="health">
+          <span class="health-track"><span id="healthFill" class="health-fill"></span></span>
+          <strong id="healthValue">100/100</strong>
+        </span>
+      </div>
+      <div class="hud-group gems">
+        <span><i class="gem normal"></i><strong id="normalGems">0</strong></span>
+        <span><i class="gem ultimate"></i><strong id="ultimateGems">0</strong></span>
+        <span><i class="gem advanced"></i><strong id="advancedGems">0</strong></span>
+        <span><i class="gem shield"></i><strong id="shieldGems">0</strong></span>
+      </div>
+      <div class="hud-group">
+        <span>武器 <strong id="weaponValue">基础刀 Lv.1</strong></span>
+        <span>连击 <strong id="comboValue">0x</strong></span>
+      </div>
+    </section>
+
+    <div id="timeBadge" class="time-badge" data-state="frozen" data-pressure="idle">时间静止</div>
+
+    <section class="threat-panel" aria-label="威胁等级">
+      <div class="threat-row">
+        <span id="threatValue">安全 0.0</span>
+        <span>威胁</span>
+      </div>
+      <div class="threat-track"><span id="threatFill"></span></div>
+    </section>
+
+    <p id="messageLine" class="message-line">选择模式开始。</p>
+
+    <section id="menu" class="overlay menu">
+      <div class="panel">
+        <p class="eyebrow">Time Moves Only When You Move</p>
+        <h1>Pixel Shooting Adventure</h1>
+        <p class="summary">移动才会推进世界。停下观察弹道，移动触发混战，用宝石构筑武器和生存能力。</p>
+        <div class="menu-actions">
+          <button id="startNormalBtn" class="primary">普通模式</button>
+          <button id="startSurvivalBtn">生存模式</button>
+        </div>
+        <div class="control-grid">
+          <span>WASD / 方向键：移动</span>
+          <span>空格 / 鼠标：射击</span>
+          <span>U：升级</span>
+          <span>Q：切换武器</span>
+          <span>E：双持</span>
+          <span>R：武器技能</span>
+          <span>Tab：诊断</span>
+          <span>Shift+R：重启</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="pauseMenu" class="overlay hidden">
+      <div class="panel compact">
+        <h2>游戏暂停</h2>
+        <button id="resumeBtn" class="primary">继续</button>
+        <button id="restartBtn">重新开始</button>
+        <button id="quitBtn">返回菜单</button>
+      </div>
+    </section>
+
+    <section id="gameOverMenu" class="overlay hidden">
+      <div class="panel compact">
+        <h2>游戏结束</h2>
+        <p id="finalStats">等级 1 / 分数 0 / 最大连击 0</p>
+        <button id="gameOverRestartBtn" class="primary">再来一局</button>
+      </div>
+    </section>
+
+    <section id="upgradePanel" class="overlay hidden">
+      <div class="panel upgrade">
+        <div class="panel-heading">
+          <h2>升级选择</h2>
+          <button id="closeUpgradeBtn" class="icon-button" aria-label="关闭升级面板">×</button>
+        </div>
+        <div id="upgradeOptions" class="upgrade-options"></div>
+      </div>
+    </section>
+
+    <pre id="diagnostics" class="diagnostics hidden"></pre>
+  </main>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

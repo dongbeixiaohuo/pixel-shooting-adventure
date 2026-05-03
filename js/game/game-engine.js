@@ -1,0 +1,560 @@
+import { ComboTracker } from '../core/combo-tracker.js';
+import { calculateThreat } from '../core/threat-system.js';
+import { TimeController } from '../core/time-controller.js';
+import { createPlayerProgression, applyUpgrade } from '../core/progression.js';
+import { createProjectiles, getNextWeaponId, getWeaponStats, tryEvolveWeapon, WEAPON_ORDER } from '../core/weapon-system.js';
+import { clamp, distance, normalize } from '../core/math.js';
+import { resolveIncomingDamage, resolvePlayerProjectileHits } from './combat-system.js';
+import { updateBoss as updateBossBehavior, updateEnemies as updateEnemyBehaviors } from './enemy-ai-system.js';
+import { buildEncounter, getThemeForLevel } from './encounter-system.js';
+import { InputManager } from './input-manager.js';
+import { updateGems, updateProjectiles } from './motion-system.js';
+import { ParticleSystem } from './particle-system.js';
+import { Renderer } from './renderer.js';
+import { addGems as addGemReward, collectGems, createGemDrop, getBossGemDrops, getEnemyGemDrops, getGemName } from './resource-system.js';
+import { WORLD } from './world-data.js';
+
+export class GameEngine {
+  constructor(canvas, ui) {
+    this.canvas = canvas;
+    this.renderer = new Renderer(canvas);
+    this.ui = ui;
+    this.input = new InputManager();
+    this.particles = new ParticleSystem();
+    this.fps = 0;
+    this.lastFrameAt = 0;
+    this.lastShotAt = -Infinity;
+    this.skillReadyAt = 0;
+    this.diagnosticsVisible = false;
+    this.message = '选择模式开始。';
+    this.state = 'menu';
+    this.paused = false;
+    this.upgradeOpen = false;
+    this.resetRun('normal');
+  }
+
+  startLoop() {
+    requestAnimationFrame((time) => this.frame(time));
+  }
+
+  frame(timestamp) {
+    const deltaMs = this.lastFrameAt ? Math.min(50, timestamp - this.lastFrameAt) : 16.67;
+    this.lastFrameAt = timestamp;
+    this.fps = this.fps * 0.9 + (1000 / deltaMs) * 0.1;
+
+    this.handleGlobalInput();
+
+    if (this.state === 'playing' && !this.paused && !this.upgradeOpen) {
+      this.update(deltaMs);
+    }
+
+    const snapshot = this.getSnapshot();
+    this.renderer.render(snapshot);
+    this.ui.updateHud(snapshot);
+    this.ui.updateDiagnostics(snapshot, this.fps);
+    this.input.endFrame();
+
+    requestAnimationFrame((time) => this.frame(time));
+  }
+
+  start(mode = 'normal') {
+    this.resetRun(mode);
+    this.state = 'playing';
+    this.paused = false;
+    this.upgradeOpen = false;
+    this.ui.showMenu(false);
+    this.ui.showGameOver(false);
+    this.ui.showPause(false);
+    this.ui.showUpgrade(false);
+    this.spawnLevel();
+  }
+
+  restart() {
+    this.start(this.mode);
+  }
+
+  resume() {
+    this.paused = false;
+    this.ui.showPause(false);
+  }
+
+  quit() {
+    this.state = 'menu';
+    this.paused = false;
+    this.upgradeOpen = false;
+    this.ui.showMenu(true);
+    this.ui.showPause(false);
+    this.ui.showUpgrade(false);
+  }
+
+  closeUpgrade() {
+    this.upgradeOpen = false;
+    this.ui.showUpgrade(false);
+  }
+
+  resetRun(mode) {
+    this.mode = mode;
+    this.level = 1;
+    this.score = 0;
+    this.worldTimeMs = 0;
+    this.nextLevelDelayMs = 0;
+    this.time = new TimeController();
+    this.combo = new ComboTracker();
+    this.progression = createPlayerProgression();
+    this.gems = { normal: 0, ultimate: 0, advanced: 0, shield: 0 };
+    this.weaponLevels = Object.fromEntries(WEAPON_ORDER.map((id) => [id, 1]));
+    this.weaponEvolutions = {};
+    this.unlockedWeapons = [...WEAPON_ORDER];
+    this.activeWeaponId = 'basic_knife';
+    this.catalysts = ['attack_core'];
+    this.playerProjectiles = [];
+    this.enemyProjectiles = [];
+    this.enemies = [];
+    this.gemsOnMap = [];
+    this.boss = null;
+    this.player = this.createPlayer();
+    this.threat = calculateThreat({ level: 1, enemies: [], projectiles: [], boss: null, timePressure: 0 });
+    this.timeState = this.time.getState();
+    this.message = mode === 'survival' ? '生存模式：波次会持续增强。' : '普通模式：每 5 关出现 Boss。';
+  }
+
+  createPlayer() {
+    return {
+      x: 96,
+      y: 290,
+      width: 20,
+      height: 20,
+      color: '#00ff88',
+      health: 100,
+      maxHealth: 100,
+      shieldCharges: 0,
+      invulnerableMs: 0,
+      dualWield: false,
+      dualWieldMs: 0
+    };
+  }
+
+  handleGlobalInput() {
+    if (this.state !== 'playing') {
+      return;
+    }
+
+    if (this.input.consume('Escape')) {
+      if (this.upgradeOpen) {
+        this.closeUpgrade();
+      } else {
+        this.paused = !this.paused;
+        this.ui.showPause(this.paused);
+      }
+    }
+
+    if (this.paused || this.upgradeOpen) {
+      return;
+    }
+
+    if (this.input.consume('KeyU')) {
+      this.upgradeOpen = true;
+      this.ui.updateUpgradeOptions(this.gems, this.progression);
+      this.ui.showUpgrade(true);
+    }
+
+    if (this.input.consume('KeyQ')) {
+      this.switchWeapon();
+    }
+
+    if (this.input.consume('KeyE')) {
+      this.player.dualWield = true;
+      this.player.dualWieldMs = 3600;
+      this.message = '双持启动。';
+    }
+
+    if (this.input.consume('KeyR')) {
+      if (this.input.isAnyDown(['ShiftLeft', 'ShiftRight'])) {
+        this.restart();
+      } else {
+        this.useWeaponSkill();
+      }
+    }
+
+    if (this.input.consume('Tab')) {
+      this.diagnosticsVisible = !this.diagnosticsVisible;
+      this.ui.showDiagnostics(this.diagnosticsVisible);
+    }
+
+    if (this.input.consume('KeyL')) {
+      this.exportDiagnostics(this.input.isAnyDown(['ShiftLeft', 'ShiftRight']));
+    }
+  }
+
+  update(deltaMs) {
+    this.movePlayer(deltaMs);
+
+    const moving = this.input.isMoving();
+    this.timeState = this.time.update(deltaMs, {
+      moving,
+      sprinting: this.input.isAnyDown(['ShiftLeft', 'ShiftRight'])
+    });
+
+    this.worldTimeMs = this.time.worldTimeMs;
+    this.recalculateThreat();
+
+    if (this.input.wantsShoot()) {
+      this.tryShoot();
+    }
+
+    const worldDeltaMs = deltaMs * this.timeState.scale;
+    if (worldDeltaMs <= 0) {
+      return;
+    }
+
+    this.updateTimers(worldDeltaMs);
+    updateProjectiles(this.playerProjectiles, worldDeltaMs, this.player);
+    updateProjectiles(this.enemyProjectiles, worldDeltaMs, this.player);
+    updateEnemyBehaviors({
+      enemies: this.enemies,
+      player: this.player,
+      threat: this.threat,
+      deltaMs: worldDeltaMs,
+      enemyProjectiles: this.enemyProjectiles,
+      onHealText: (enemy) => this.particles.text(enemy.x, enemy.y, '+12', '#7dff9b')
+    });
+    updateBossBehavior({
+      boss: this.boss,
+      enemies: this.enemies,
+      enemyProjectiles: this.enemyProjectiles,
+      player: this.player,
+      threat: this.threat,
+      deltaMs: worldDeltaMs,
+      worldTimeMs: this.worldTimeMs,
+      level: this.level,
+      theme: this.getTheme()
+    });
+    updateGems(this.gemsOnMap, worldDeltaMs, this.player);
+    this.particles.update(worldDeltaMs);
+    this.combo.update(this.worldTimeMs);
+    this.handleCollisions();
+    this.advanceLevelIfClear(worldDeltaMs);
+  }
+
+  movePlayer(deltaMs) {
+    const movement = this.input.getMovementVector();
+    const speed = this.progression.speed * this.threat.modifiers.playerSpeedMultiplier;
+    this.player.x = clamp(this.player.x + movement.x * speed * deltaMs / 1000, 0, WORLD.width - this.player.width);
+    this.player.y = clamp(this.player.y + movement.y * speed * deltaMs / 1000, 0, WORLD.height - this.player.height);
+  }
+
+  updateTimers(deltaMs) {
+    this.player.invulnerableMs = Math.max(0, this.player.invulnerableMs - deltaMs);
+    if (this.player.dualWield) {
+      this.player.dualWieldMs -= deltaMs;
+      if (this.player.dualWieldMs <= 0) {
+        this.player.dualWield = false;
+      }
+    }
+  }
+
+  recalculateThreat() {
+    this.threat = calculateThreat({
+      level: this.level,
+      enemies: this.enemies,
+      projectiles: this.enemyProjectiles,
+      boss: this.boss,
+      timePressure: this.time.pressure
+    });
+  }
+
+  tryShoot() {
+    const level = this.weaponLevels[this.activeWeaponId];
+    const stats = getWeaponStats(this.activeWeaponId, level, {
+      cooldownMultiplier: this.threat.modifiers.playerCooldownMultiplier * (this.progression.shootCooldownMs / 200)
+    });
+
+    if (this.worldTimeMs - this.lastShotAt < stats.cooldownMs) {
+      return;
+    }
+
+    this.lastShotAt = this.worldTimeMs;
+    const origin = {
+      x: this.player.x + this.player.width + 4,
+      y: this.player.y + this.player.height / 2
+    };
+    const target = this.getNearestTarget(origin);
+    const direction = target ? normalize({ x: target.x - origin.x, y: target.y - origin.y }) : { x: 1, y: 0 };
+    const projectiles = createProjectiles({
+      weaponId: this.activeWeaponId,
+      level,
+      origin,
+      direction,
+      owner: 'player',
+      dualWield: this.player.dualWield,
+      modifiers: {
+        cooldownMultiplier: this.threat.modifiers.playerCooldownMultiplier
+      }
+    });
+
+    for (const projectile of projectiles) {
+      projectile.width += this.progression.bulletSizeBonus;
+      projectile.height += this.progression.bulletSizeBonus;
+      this.playerProjectiles.push(projectile);
+    }
+
+    this.particles.burst(origin.x, origin.y, stats.color, 4, { size: 2, lifeMs: 220 });
+  }
+
+  useWeaponSkill() {
+    if (this.worldTimeMs < this.skillReadyAt) {
+      return;
+    }
+
+    this.skillReadyAt = this.worldTimeMs + 6500;
+    const center = {
+      x: this.player.x + this.player.width / 2,
+      y: this.player.y + this.player.height / 2
+    };
+
+    for (let i = 0; i < 12; i += 1) {
+      const angle = i / 12 * Math.PI * 2;
+      const bullets = createProjectiles({
+        weaponId: this.activeWeaponId,
+        level: Math.max(this.weaponLevels[this.activeWeaponId], 3),
+        origin: center,
+        direction: { x: Math.cos(angle), y: Math.sin(angle) },
+        owner: 'player'
+      });
+      this.playerProjectiles.push(bullets[0]);
+    }
+
+    this.particles.burst(center.x, center.y, '#ffffff', 28, { lifeMs: 500 });
+    this.message = '武器技能释放。';
+  }
+
+  switchWeapon() {
+    let next = getNextWeaponId(this.activeWeaponId);
+    while (!this.unlockedWeapons.includes(next)) {
+      next = getNextWeaponId(next);
+    }
+    this.activeWeaponId = next;
+    this.progression.weaponLevel = this.weaponLevels[this.activeWeaponId];
+    this.message = `切换武器：${this.getWeaponDisplay().name}`;
+  }
+
+  spawnLevel() {
+    this.enemies = [];
+    this.enemyProjectiles = [];
+    this.playerProjectiles = [];
+    this.boss = null;
+    this.nextLevelDelayMs = 0;
+
+    const encounter = buildEncounter({ level: this.level, mode: this.mode });
+    this.enemies = encounter.enemies;
+    this.boss = encounter.boss;
+    this.message = encounter.message;
+  }
+
+  handleCollisions() {
+    this.handlePlayerProjectiles();
+    this.handleEnemyDamage();
+    this.handleGemCollection();
+  }
+
+  handlePlayerProjectiles() {
+    resolvePlayerProjectileHits({
+      projectiles: this.playerProjectiles,
+      enemies: this.enemies,
+      boss: this.boss,
+      onEnemyDefeated: (enemy) => this.defeatEnemy(enemy),
+      onBossDefeated: () => this.defeatBoss(),
+      onDamageText: (target, damage) => {
+        this.particles.text(target.x + target.width / 2, target.y, `-${damage}`, '#fff2a8');
+      }
+    });
+  }
+
+  handleEnemyDamage() {
+    const outcome = resolveIncomingDamage({
+      player: this.player,
+      progression: this.progression,
+      enemies: this.enemies,
+      enemyProjectiles: this.enemyProjectiles,
+      boss: this.boss,
+      onDamage: () => this.particles.burst(this.player.x, this.player.y, '#ff3d5a', 16),
+      onShielded: () => {
+        this.particles.burst(this.player.x, this.player.y, '#5ee7ff', 18);
+        this.message = '护盾抵消伤害。';
+      }
+    });
+
+    if (outcome.dead) {
+      this.state = 'gameover';
+      this.ui.showGameOver(true, `等级 ${this.level} / 分数 ${this.score} / 最大连击 ${this.combo.maxCombo}`);
+    }
+  }
+
+  handleGemCollection() {
+    const collected = collectGems({
+      player: this.player,
+      gemsOnMap: this.gemsOnMap,
+      gems: this.gems
+    });
+
+    for (const gem of collected) {
+      this.particles.burst(gem.x, gem.y, gem.color, 8, { lifeMs: 360 });
+      this.particles.text(gem.x, gem.y, `+1 ${getGemName(gem.type)}`, gem.color);
+    }
+  }
+
+  defeatEnemy(enemy) {
+    this.score += enemy.rank === 'elite' ? 50 : enemy.rank === 'support' ? 35 : 20;
+    this.particles.burst(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, enemy.color, enemy.rank === 'elite' ? 18 : 10);
+
+    const comboReward = this.combo.recordKill(this.worldTimeMs);
+    if (comboReward) {
+      this.addGems(comboReward);
+      this.particles.text(enemy.x, enemy.y - 12, `${this.combo.count}连击奖励`, '#ffffff');
+    }
+
+    for (const type of getEnemyGemDrops(enemy)) {
+      const x = type === 'shield' ? enemy.x + 14 : enemy.x;
+      this.dropGem(x, enemy.y, type);
+    }
+  }
+
+  defeatBoss() {
+    const boss = this.boss;
+    this.score += 300 + this.level * 20;
+    this.particles.burst(boss.x + boss.width / 2, boss.y + boss.height / 2, boss.color, 40, { lifeMs: 900 });
+    for (const drop of getBossGemDrops()) {
+      this.dropGem(boss.x + drop.offsetX, boss.y + drop.offsetY, drop.type);
+    }
+    this.catalysts.push('speed_core', 'precision_core', 'magnet_core');
+    this.boss = null;
+    this.message = 'Boss 击破，获得进化核心。';
+  }
+
+  dropGem(x, y, type) {
+    this.gemsOnMap.push(createGemDrop(x, y, type));
+  }
+
+  addGems(reward) {
+    addGemReward(this.gems, reward);
+  }
+
+  advanceLevelIfClear(deltaMs) {
+    if (this.enemies.length > 0 || this.boss) {
+      return;
+    }
+
+    if (this.nextLevelDelayMs === 0) {
+      this.nextLevelDelayMs = this.mode === 'survival' ? 2400 : 1600;
+      this.message = '区域清理完成，下一波准备中。';
+    }
+
+    this.nextLevelDelayMs -= deltaMs;
+    if (this.nextLevelDelayMs <= 0) {
+      this.level += 1;
+      this.spawnLevel();
+    }
+  }
+
+  performUpgrade(upgradeId) {
+    this.progression.weaponLevel = this.weaponLevels[this.activeWeaponId];
+    const result = applyUpgrade(this.progression, this.gems, upgradeId);
+    if (!result.applied) {
+      this.message = '宝石不足，无法升级。';
+      this.ui.updateUpgradeOptions(this.gems, this.progression);
+      return;
+    }
+
+    if (upgradeId === 'weapon') {
+      this.weaponLevels[this.activeWeaponId] = this.progression.weaponLevel;
+      const evolution = tryEvolveWeapon(this.activeWeaponId, this.weaponLevels[this.activeWeaponId], this.catalysts);
+      if (evolution) {
+        this.weaponEvolutions[this.activeWeaponId] = evolution;
+        this.message = `武器进化：${evolution.name}`;
+      } else {
+        this.message = `${this.getWeaponDisplay().name} 升至 Lv.${this.weaponLevels[this.activeWeaponId]}`;
+      }
+    } else {
+      this.syncPlayerProgression(upgradeId);
+      this.message = `${result.upgrade.label} 已升级。`;
+    }
+
+    this.ui.updateUpgradeOptions(this.gems, this.progression);
+  }
+
+  syncPlayerProgression(upgradeId) {
+    this.player.maxHealth = this.progression.maxHealth;
+    if (upgradeId === 'health') {
+      this.player.health = Math.min(this.player.maxHealth, this.player.health + 20);
+    }
+    if (upgradeId === 'shield') {
+      this.player.shieldCharges = this.progression.shieldCharges;
+    }
+  }
+
+  getNearestTarget(origin) {
+    const targets = [
+      ...this.enemies.map((enemy) => ({
+        x: enemy.x + enemy.width / 2,
+        y: enemy.y + enemy.height / 2
+      })),
+      ...(this.boss ? [{ x: this.boss.x + this.boss.width / 2, y: this.boss.y + this.boss.height / 2 }] : [])
+    ];
+
+    targets.sort((a, b) => distance(origin, a) - distance(origin, b));
+    return targets[0] ?? null;
+  }
+
+  getTheme() {
+    return getThemeForLevel(this.level);
+  }
+
+  getWeaponDisplay() {
+    const base = getWeaponStats(this.activeWeaponId, this.weaponLevels[this.activeWeaponId]);
+    const evolution = this.weaponEvolutions[this.activeWeaponId];
+    return evolution ? { ...base, name: evolution.name, color: evolution.color } : base;
+  }
+
+  exportDiagnostics(download) {
+    const snapshot = this.getSnapshot();
+    if (!download) {
+      console.log('Pixel Shooting Adventure diagnostics', snapshot);
+      this.message = '诊断数据已输出到控制台。';
+      return;
+    }
+
+    const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `pixel-shooting-diagnostics-${Date.now()}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  getSnapshot() {
+    return {
+      mode: this.mode,
+      state: this.state,
+      level: this.level,
+      score: this.score,
+      theme: this.getTheme(),
+      player: this.player,
+      progression: this.progression,
+      gems: this.gems,
+      weapon: this.getWeaponDisplay(),
+      combo: this.combo,
+      threat: this.threat,
+      time: this.timeState,
+      worldTimeMs: this.worldTimeMs,
+      playerProjectiles: this.playerProjectiles,
+      enemyProjectiles: this.enemyProjectiles,
+      enemies: this.enemies,
+      gemsOnMap: this.gemsOnMap,
+      boss: this.boss,
+      particles: this.particles.particles,
+      floaters: this.particles.floaters,
+      message: this.message
+    };
+  }
+}
