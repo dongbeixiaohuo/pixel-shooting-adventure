@@ -16,17 +16,39 @@ test('normal levels generate enemies without a boss', () => {
   assert.equal(encounter.theme.name, '森林');
   assert.equal(encounter.boss, null);
   assert.ok(encounter.enemies.length >= 5);
+  assert.equal(encounter.recipeId, 'sniper_intro');
+  assert.ok(encounter.enemies.some((enemy) => enemy.type === 'sniper'));
   assert.ok(encounter.message.includes('第 4 关'));
 });
 
-test('every fifth level generates a themed boss and reduced enemy wave', () => {
+test('the fifth level generates the rhythm gatekeeper boss prototype', () => {
   const encounter = buildEncounter({ level: 5, mode: 'normal' });
 
   assert.ok(encounter.boss);
   assert.equal(encounter.boss.rank, 'boss');
-  assert.equal(encounter.boss.name, '森林守护者');
+  assert.equal(encounter.boss.name, '节奏守门人');
+  assert.equal(encounter.boss.archetype, 'rhythm_gatekeeper');
+  assert.equal(encounter.recipeId, 'rhythm_gatekeeper');
   assert.ok(encounter.enemies.length >= 4);
   assert.ok(encounter.message.includes('出现'));
+});
+
+test('priority lanes combine support and shield enemies before time warpers', () => {
+  const encounter = buildEncounter({ level: 8, mode: 'normal' });
+  const types = new Set(encounter.enemies.map((enemy) => enemy.type));
+
+  assert.equal(encounter.recipeId, 'priority_lanes');
+  assert.ok(types.has('support'));
+  assert.ok(types.has('shield_guard'));
+});
+
+test('time pollution intro combines time warpers with speed pressure', () => {
+  const encounter = buildEncounter({ level: 9, mode: 'normal' });
+  const types = new Set(encounter.enemies.map((enemy) => enemy.type));
+
+  assert.equal(encounter.recipeId, 'time_pollution_intro');
+  assert.ok(types.has('time_warper'));
+  assert.ok(types.has('speedster'));
 });
 
 test('survival encounters scale enemy count faster than normal mode', () => {

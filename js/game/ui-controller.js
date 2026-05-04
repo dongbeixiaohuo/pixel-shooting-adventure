@@ -99,8 +99,9 @@ export class UIController {
     }
   }
 
-  updateUpgradeOptions(gems, progression) {
-    this.refs.upgradeOptions.innerHTML = Object.entries(UPGRADE_DEFINITIONS).map(([id, upgrade]) => {
+  updateUpgradeOptions(gems, progression, weaponUpgrade = null) {
+    const weaponCard = weaponUpgrade ? renderWeaponUpgradeCard(gems, weaponUpgrade) : '';
+    const regularOptions = Object.entries(UPGRADE_DEFINITIONS).filter(([id]) => id !== 'weapon').map(([id, upgrade]) => {
       const affordable = (gems[upgrade.gemType] ?? 0) >= upgrade.cost;
       const value = getUpgradeValue(id, progression);
       return `
@@ -113,6 +114,8 @@ export class UIController {
         </button>
       `;
     }).join('');
+
+    this.refs.upgradeOptions.innerHTML = `${weaponCard}${regularOptions}`;
   }
 
   updateDiagnostics(snapshot, fps) {
@@ -145,4 +148,64 @@ function getUpgradeValue(id, progression) {
   if (id === 'health') return `上限 ${progression.maxHealth}`;
   if (id === 'shield') return `充能 ${progression.shieldCharges}`;
   return '';
+}
+
+function renderWeaponUpgradeCard(gems, weapon) {
+  const upgrade = UPGRADE_DEFINITIONS.weapon;
+  const owned = gems[upgrade.gemType] ?? 0;
+  const affordable = owned >= upgrade.cost;
+  const maxed = weapon.level >= weapon.maxLevel;
+  const disabled = !affordable || maxed;
+  const nextLevel = weapon.next ? `Lv.${weapon.level} → Lv.${weapon.next.level}` : `Lv.${weapon.level}`;
+  const actionLabel = maxed ? '已满级' : affordable ? '升级当前武器' : `还差 ${upgrade.cost - owned}`;
+  const evolutionLine = getEvolutionLine(weapon);
+
+  return `
+    <button class="weapon-upgrade-card" data-upgrade="weapon" ${disabled ? 'disabled' : ''}>
+      <span class="weapon-upgrade-main">
+        <small>当前武器</small>
+        <strong>${escapeHtml(weapon.name)} ${nextLevel}</strong>
+        <small>${getWeaponStatLine(weapon)}</small>
+        <small>${escapeHtml(evolutionLine)}</small>
+      </span>
+      <span class="weapon-upgrade-action">
+        <strong>${actionLabel}</strong>
+        <span class="cost">${gemLabel(upgrade.gemType)} x${upgrade.cost}</span>
+      </span>
+    </button>
+  `;
+}
+
+function getWeaponStatLine(weapon) {
+  if (!weapon.next) {
+    return `伤害 ${weapon.current.damage} / 弹数 ${weapon.current.projectileCount} / 冷却 ${weapon.current.cooldownMs}ms`;
+  }
+
+  return [
+    `伤害 ${weapon.current.damage}→${weapon.next.damage}`,
+    `弹数 ${weapon.current.projectileCount}→${weapon.next.projectileCount}`,
+    `冷却 ${weapon.current.cooldownMs}→${weapon.next.cooldownMs}ms`
+  ].join(' / ');
+}
+
+function getEvolutionLine(weapon) {
+  if (!weapon.evolution) {
+    return 'Lv.5 后根据进化核心解锁形态';
+  }
+
+  if (weapon.evolutionState === 'active') {
+    return `已进化：${weapon.evolution.name}`;
+  }
+
+  return `本次满级进化：${weapon.evolution.name}`;
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[char]));
 }

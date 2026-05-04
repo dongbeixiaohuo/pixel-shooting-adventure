@@ -1,42 +1,115 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { ACTION_COSTS, getActionTimeMs } from '../js/core/action-cost-table.js';
 import { TimeController } from '../js/core/time-controller.js';
 import { calculateThreat } from '../js/core/threat-system.js';
 import { createProjectiles, getWeaponStats, tryEvolveWeapon } from '../js/core/weapon-system.js';
 import { applyUpgrade, createPlayerProgression } from '../js/core/progression.js';
 import { ComboTracker } from '../js/core/combo-tracker.js';
+import { GameEngine, getGemPickupAction } from '../js/game/game-engine.js';
+import { WORLD } from '../js/game/world-data.js';
 
-test('world time advances only while movement input is active', () => {
+test('world time advances from actual movement distance', () => {
   const time = new TimeController();
 
-  const frozen = time.update(100, { moving: false, sprinting: false });
+  const frozen = time.update(100, { movementDistance: 0, sprinting: false });
   assert.equal(frozen.scale, 0);
   assert.equal(frozen.label, '时间静止');
   assert.equal(time.worldTimeMs, 0);
 
-  const flowing = time.update(100, { moving: true, sprinting: false });
+  const flowing = time.update(100, { movementDistance: 20, sprinting: false });
   assert.equal(flowing.scale, 1);
   assert.equal(flowing.label, '时间流动中...');
   assert.equal(time.worldTimeMs, 100);
+  assert.equal(flowing.movementDistance, 20);
+  assert.equal(flowing.actionPulseMs, 0);
 
-  const sprinting = time.update(100, { moving: true, sprinting: true });
+  const sprinting = time.update(100, { movementDistance: 20, sprinting: true });
   assert.equal(sprinting.scale, 1.35);
   assert.equal(time.worldTimeMs, 235);
+});
+
+test('movement key without displacement does not advance world time or clear pressure', () => {
+  const time = new TimeController({ stillnessGraceMs: 200 });
+
+  time.update(260, { movementDistance: 0, moving: true });
+  assert.equal(time.worldTimeMs, 0);
+  assert.ok(time.pressure > 0);
+
+  const blocked = time.update(100, { movementDistance: 0, moving: true });
+  assert.equal(blocked.scale, 0);
+  assert.equal(time.worldTimeMs, 0);
+  assert.ok(time.pressure > 0);
+});
+
+test('queued action time advances less than equivalent movement time', () => {
+  const time = new TimeController();
+  const fullMovementMs = 20 * ACTION_COSTS.moveMsPerPixel;
+  const shootPulseMs = getActionTimeMs('shoot');
+
+  assert.ok(shootPulseMs > 0);
+  assert.ok(shootPulseMs < fullMovementMs);
+
+  time.queueActionTime(shootPulseMs);
+  const state = time.update(100, { movementDistance: 0 });
+
+  assert.equal(state.movementDistance, 0);
+  assert.equal(state.actionPulseMs, shootPulseMs);
+  assert.equal(time.worldTimeMs, shootPulseMs);
+  assert.equal(state.label, '时间流动中...');
+});
+
+test('weapon skill action cost is heavier than shooting but still below full movement', () => {
+  const shootPulseMs = getActionTimeMs('shoot');
+  const skillPulseMs = getActionTimeMs('weaponSkill');
+  const fullMovementMs = 20 * ACTION_COSTS.moveMsPerPixel;
+
+  assert.ok(skillPulseMs > shootPulseMs);
+  assert.ok(skillPulseMs < fullMovementMs);
+});
+
+test('game engine reports actual player displacement for time accounting', () => {
+  const engine = makeMovementEngine({ movement: { x: 1, y: 0 } });
+
+  const movementDistance = engine.movePlayer(100);
+
+  assert.equal(movementDistance, 20);
+  assert.equal(engine.player.x, 120);
+  assert.equal(engine.player.y, 100);
+});
+
+test('clamped movement does not count as time movement', () => {
+  const engine = makeMovementEngine({
+    x: WORLD.width - 20,
+    movement: { x: 1, y: 0 }
+  });
+
+  const movementDistance = engine.movePlayer(100);
+
+  assert.equal(movementDistance, 0);
+  assert.equal(engine.player.x, WORLD.width - 20);
+});
+
+test('only high value gem pickups create action time pulses', () => {
+  assert.equal(getGemPickupAction('normal'), null);
+  assert.equal(getGemPickupAction('ultimate'), 'pickupUltimateGem');
+  assert.equal(getGemPickupAction('advanced'), 'pickupAdvancedGem');
+  assert.equal(getGemPickupAction('shield'), 'pickupShieldGem');
 });
 
 test('stillness pressure accumulates without advancing world time', () => {
   const time = new TimeController({ stillnessGraceMs: 500 });
 
-  time.update(400, { moving: false });
+  time.update(400, { movementDistance: 0 });
   assert.equal(time.worldTimeMs, 0);
   assert.equal(time.pressure, 0);
 
-  time.update(300, { moving: false });
+  time.update(300, { movementDistance: 0 });
   assert.equal(time.worldTimeMs, 0);
   assert.equal(time.pressure, 0.2);
 
-  time.update(100, { moving: true });
+  time.update(100, { movementDistance: 20 });
   assert.equal(time.pressure, 0);
 });
 
@@ -117,6 +190,19 @@ test('upgrades consume the correct gem type and refuse unaffordable upgrades', (
   assert.equal(progression.maxHealth, 100);
 });
 
+test('max level weapon upgrades do not consume ultimate gems', () => {
+  const progression = createPlayerProgression();
+  const gems = { normal: 0, ultimate: 2, advanced: 0, shield: 0 };
+  progression.weaponLevel = 5;
+
+  const result = applyUpgrade(progression, gems, 'weapon');
+
+  assert.equal(result.applied, false);
+  assert.equal(result.reason, 'max-level');
+  assert.equal(progression.weaponLevel, 5);
+  assert.equal(gems.ultimate, 2);
+});
+
 test('combo tracker grants milestone rewards and resets after the combo window', () => {
   const combo = new ComboTracker({ windowMs: 3000 });
   let reward = null;
@@ -133,3 +219,29 @@ test('combo tracker grants milestone rewards and resets after the combo window',
   combo.update(4601);
   assert.equal(combo.count, 0);
 });
+
+function makeMovementEngine({
+  x = 100,
+  y = 100,
+  movement = { x: 0, y: 0 },
+  speed = 200,
+  playerSpeedMultiplier = 1
+} = {}) {
+  const engine = Object.create(GameEngine.prototype);
+  engine.input = {
+    getMovementVector: () => movement
+  };
+  engine.progression = { speed };
+  engine.threat = {
+    modifiers: {
+      playerSpeedMultiplier
+    }
+  };
+  engine.player = {
+    x,
+    y,
+    width: 20,
+    height: 20
+  };
+  return engine;
+}

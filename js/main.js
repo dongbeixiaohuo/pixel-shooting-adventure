@@ -15,7 +15,7 @@ ui.bind({
   upgrade: (upgradeId) => game.performUpgrade(upgradeId)
 });
 
-ui.updateUpgradeOptions(game.gems, game.progression);
+ui.updateUpgradeOptions(game.gems, game.progression, game.getWeaponUpgradeState());
 ui.showMenu(true);
 game.startLoop();
 

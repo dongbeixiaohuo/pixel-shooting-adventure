@@ -1,4 +1,5 @@
 import { ComboTracker } from '../core/combo-tracker.js';
+import { getActionTimeMs } from '../core/action-cost-table.js';
 import { calculateThreat } from '../core/threat-system.js';
 import { TimeController } from '../core/time-controller.js';
 import { createPlayerProgression, applyUpgrade } from '../core/progression.js';
@@ -98,7 +99,7 @@ export class GameEngine {
     }
 
     this.upgradeOpen = true;
-    this.ui.updateUpgradeOptions(this.gems, this.progression);
+    this.refreshUpgradeOptions();
     this.ui.showUpgrade(true);
   }
 
@@ -195,22 +196,21 @@ export class GameEngine {
   }
 
   update(deltaMs) {
-    this.movePlayer(deltaMs);
+    const movementDistance = this.movePlayer(deltaMs);
 
-    const moving = this.input.isMoving();
+    if (this.input.wantsShoot()) {
+      this.tryShoot();
+    }
+
     this.timeState = this.time.update(deltaMs, {
-      moving,
+      movementDistance,
       sprinting: this.input.isAnyDown(['ShiftLeft', 'ShiftRight'])
     });
 
     this.worldTimeMs = this.time.worldTimeMs;
     this.recalculateThreat();
 
-    if (this.input.wantsShoot()) {
-      this.tryShoot();
-    }
-
-    const worldDeltaMs = deltaMs * this.timeState.scale;
+    const worldDeltaMs = this.timeState.worldDeltaMs;
     if (worldDeltaMs <= 0) {
       return;
     }
@@ -235,7 +235,8 @@ export class GameEngine {
       deltaMs: worldDeltaMs,
       worldTimeMs: this.worldTimeMs,
       level: this.level,
-      theme: this.getTheme()
+      theme: this.getTheme(),
+      timeState: this.timeState
     });
     updateGems(this.gemsOnMap, worldDeltaMs, this.player);
     this.particles.update(worldDeltaMs);
@@ -247,8 +248,10 @@ export class GameEngine {
   movePlayer(deltaMs) {
     const movement = this.input.getMovementVector();
     const speed = this.progression.speed * this.threat.modifiers.playerSpeedMultiplier;
+    const previous = { x: this.player.x, y: this.player.y };
     this.player.x = clamp(this.player.x + movement.x * speed * deltaMs / 1000, 0, WORLD.width - this.player.width);
     this.player.y = clamp(this.player.y + movement.y * speed * deltaMs / 1000, 0, WORLD.height - this.player.height);
+    return distance(previous, this.player);
   }
 
   updateTimers(deltaMs) {
@@ -307,6 +310,7 @@ export class GameEngine {
     }
 
     this.particles.burst(origin.x, origin.y, stats.color, 4, { size: 2, lifeMs: 220 });
+    this.queueAction('shoot');
   }
 
   useWeaponSkill() {
@@ -334,6 +338,7 @@ export class GameEngine {
 
     this.particles.burst(center.x, center.y, '#ffffff', 28, { lifeMs: 500 });
     this.message = '武器技能释放。';
+    this.queueAction('weaponSkill');
   }
 
   switchWeapon() {
@@ -344,6 +349,11 @@ export class GameEngine {
     this.activeWeaponId = next;
     this.progression.weaponLevel = this.weaponLevels[this.activeWeaponId];
     this.message = `切换武器：${this.getWeaponDisplay().name}`;
+    this.queueAction('switchWeapon');
+  }
+
+  queueAction(action) {
+    this.time.queueActionTime(getActionTimeMs(action));
   }
 
   spawnLevel() {
@@ -408,6 +418,10 @@ export class GameEngine {
     for (const gem of collected) {
       this.particles.burst(gem.x, gem.y, gem.color, 8, { lifeMs: 360 });
       this.particles.text(gem.x, gem.y, `+1 ${getGemName(gem.type)}`, gem.color);
+      const action = getGemPickupAction(gem.type);
+      if (action) {
+        this.queueAction(action);
+      }
     }
   }
 
@@ -465,11 +479,11 @@ export class GameEngine {
   }
 
   performUpgrade(upgradeId) {
-    this.progression.weaponLevel = this.weaponLevels[this.activeWeaponId];
+    this.syncActiveWeaponProgression();
     const result = applyUpgrade(this.progression, this.gems, upgradeId);
     if (!result.applied) {
-      this.message = '宝石不足，无法升级。';
-      this.ui.updateUpgradeOptions(this.gems, this.progression);
+      this.message = result.reason === 'max-level' ? '当前武器已满级。' : '宝石不足，无法升级。';
+      this.refreshUpgradeOptions();
       return;
     }
 
@@ -487,7 +501,16 @@ export class GameEngine {
       this.message = `${result.upgrade.label} 已升级。`;
     }
 
-    this.ui.updateUpgradeOptions(this.gems, this.progression);
+    this.refreshUpgradeOptions();
+  }
+
+  refreshUpgradeOptions() {
+    this.syncActiveWeaponProgression();
+    this.ui.updateUpgradeOptions(this.gems, this.progression, this.getWeaponUpgradeState());
+  }
+
+  syncActiveWeaponProgression() {
+    this.progression.weaponLevel = this.weaponLevels[this.activeWeaponId];
   }
 
   syncPlayerProgression(upgradeId) {
@@ -521,6 +544,37 @@ export class GameEngine {
     const base = getWeaponStats(this.activeWeaponId, this.weaponLevels[this.activeWeaponId]);
     const evolution = this.weaponEvolutions[this.activeWeaponId];
     return evolution ? { ...base, name: evolution.name, color: evolution.color } : base;
+  }
+
+  getWeaponUpgradeState() {
+    const currentLevel = this.weaponLevels[this.activeWeaponId];
+    const nextLevel = Math.min(5, currentLevel + 1);
+    const current = getWeaponStats(this.activeWeaponId, currentLevel);
+    const next = currentLevel < 5 ? getWeaponStats(this.activeWeaponId, nextLevel) : null;
+    const activeEvolution = this.weaponEvolutions[this.activeWeaponId] ?? null;
+    const nextEvolution = !activeEvolution && next ? tryEvolveWeapon(this.activeWeaponId, next.level, this.catalysts) : null;
+
+    return {
+      id: this.activeWeaponId,
+      name: current.name,
+      level: currentLevel,
+      maxLevel: 5,
+      current: {
+        damage: current.damage,
+        projectileCount: current.projectileCount,
+        cooldownMs: current.cooldownMs,
+        projectileSpeed: current.projectileSpeed
+      },
+      next: next ? {
+        level: next.level,
+        damage: next.damage,
+        projectileCount: next.projectileCount,
+        cooldownMs: next.cooldownMs,
+        projectileSpeed: next.projectileSpeed
+      } : null,
+      evolution: activeEvolution ?? nextEvolution,
+      evolutionState: activeEvolution ? 'active' : nextEvolution ? 'ready' : 'locked'
+    };
   }
 
   exportDiagnostics(download) {
@@ -565,4 +619,12 @@ export class GameEngine {
       message: this.message
     };
   }
+}
+
+export function getGemPickupAction(type) {
+  return {
+    ultimate: 'pickupUltimateGem',
+    advanced: 'pickupAdvancedGem',
+    shield: 'pickupShieldGem'
+  }[type] ?? null;
 }

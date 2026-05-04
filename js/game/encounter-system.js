@@ -1,5 +1,6 @@
 import { randomBetween } from '../core/math.js';
 import { ENEMY_TYPES, THEMES, WORLD } from './world-data.js';
+import { buildEnemyTypePlan, getBossSpec, getEncounterRecipe, getEnemyRole } from './encounter-grammar.js';
 
 export function getThemeForLevel(level) {
   return THEMES[Math.floor((level - 1) / 10) % THEMES.length];
@@ -7,24 +8,27 @@ export function getThemeForLevel(level) {
 
 export function buildEncounter({ level, mode }) {
   const theme = getThemeForLevel(level);
+  const recipe = getEncounterRecipe(level);
   const bossLevel = level % 5 === 0;
   const baseCount = mode === 'survival'
     ? Math.min(20, 7 + level * 2)
     : Math.min(20, 5 + Math.floor(level * 1.15));
   const enemyCount = bossLevel ? Math.max(4, Math.floor(baseCount * 0.55)) : baseCount;
   const enemies = [];
+  const enemyTypePlan = buildEnemyTypePlan({ level, mode, count: enemyCount });
 
-  for (let index = 0; index < enemyCount; index += 1) {
-    enemies.push(createEnemy(pickEnemyType(level), { level, index, theme }));
+  for (let index = 0; index < enemyTypePlan.length; index += 1) {
+    enemies.push(createEnemy(enemyTypePlan[index], { level, index, theme }));
   }
 
-  const boss = bossLevel ? createBoss({ level, theme }) : null;
+  const boss = bossLevel ? createBoss({ level, theme, spec: getBossSpec(level, theme) }) : null;
 
   return {
     theme,
+    recipeId: recipe.id,
     enemies,
     boss,
-    message: boss ? `${theme.boss} 出现。` : `${theme.name}区域，第 ${level} 关。`
+    message: boss ? `${boss.name} 出现：${recipe.summary}` : `${theme.name}区域，第 ${level} 关：${recipe.summary}`
   };
 }
 
@@ -55,6 +59,7 @@ export function createEnemy(typeId, { level, index, theme }) {
     type: typeId,
     name: base.name,
     rank: base.rank,
+    role: getEnemyRole(typeId),
     x: randomBetween(WORLD.width + 30, WORLD.width + 300) + index * 12,
     y: randomBetween(70, WORLD.height - 70),
     width: size,
@@ -71,17 +76,20 @@ export function createEnemy(typeId, { level, index, theme }) {
     shieldDamageReduction: base.shieldDamageReduction ?? 0,
     splitChildren: base.splitChildren ?? 0,
     splitGeneration: 0,
+    telegraph: null,
     fireCooldownMs: randomBetween(900, 2200),
     specialCooldownMs: randomBetween(1400, 3600),
     phase: Math.random() * Math.PI * 2
   };
 }
 
-export function createBoss({ level, theme }) {
+export function createBoss({ level, theme, spec = getBossSpec(level, theme) }) {
   const maxHealth = 180 + level * 34 + THEMES.indexOf(theme) * 80;
   return {
-    name: theme.boss,
+    name: spec.name,
     rank: 'boss',
+    archetype: spec.archetype,
+    timeRule: spec.timeRule,
     x: WORLD.width + 80,
     y: WORLD.height / 2 - 40,
     width: 72,
@@ -89,8 +97,9 @@ export function createBoss({ level, theme }) {
     health: maxHealth,
     maxHealth,
     damage: 22 + level,
-    color: theme.enemyColor,
+    color: spec.color ?? theme.enemyColor,
     phase: 1,
+    telegraphs: [],
     fireCooldownMs: 900,
     summonCooldownMs: 4200,
     rotation: 0

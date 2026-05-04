@@ -320,6 +320,52 @@ h2 {
   gap: 10px;
 }
 
+.weapon-upgrade-card {
+  grid-column: 1 / -1;
+  min-height: 116px;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 16px;
+  text-align: left;
+  border-color: rgba(73, 167, 255, 0.78);
+  background:
+    linear-gradient(135deg, rgba(73, 167, 255, 0.2), rgba(0, 255, 136, 0.08)),
+    rgba(8, 20, 36, 0.92);
+}
+
+.weapon-upgrade-main {
+  display: grid;
+  align-content: center;
+  gap: 6px;
+}
+
+.weapon-upgrade-main strong {
+  font-size: 18px;
+}
+
+.weapon-upgrade-main small {
+  max-width: 440px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.weapon-upgrade-action {
+  min-width: 132px;
+  display: grid;
+  align-content: center;
+  justify-items: end;
+  gap: 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  padding-left: 16px;
+}
+
+.weapon-upgrade-action strong {
+  color: var(--yellow);
+}
+
 .upgrade-option {
   min-height: 76px;
   display: flex;

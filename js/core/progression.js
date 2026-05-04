@@ -53,6 +53,14 @@ export function applyUpgrade(progression, gems, upgradeId) {
     return { applied: false, reason: 'unknown-upgrade' };
   }
 
+  if (upgradeId === 'weapon' && progression.weaponLevel >= 5) {
+    return {
+      applied: false,
+      reason: 'max-level',
+      required: definition
+    };
+  }
+
   if ((gems[definition.gemType] ?? 0) < definition.cost) {
     return {
       applied: false,

@@ -18,6 +18,7 @@ export class Renderer {
     ctx.save();
     ctx.translate(offsetX, offsetY);
     this.drawBackground(state);
+    this.drawTelegraphs(state);
     this.drawGems(state.gemsOnMap);
     this.drawProjectiles(state.enemyProjectiles);
     this.drawEnemies(state.enemies);
@@ -90,6 +91,34 @@ export class Renderer {
       ctx.fillRect(player.x + player.width + 2, player.y + 3, 2, player.height - 6);
     }
     ctx.restore();
+  }
+
+  drawTelegraphs(state) {
+    const telegraphs = [
+      ...state.enemies.map((enemy) => enemy.telegraph).filter(Boolean),
+      ...(state.boss?.telegraphs ?? [])
+    ];
+
+    for (const telegraph of telegraphs) {
+      if (telegraph.type !== 'line') continue;
+      const progress = clamp(telegraph.ageMs / telegraph.chargeMs, 0, 1);
+
+      this.ctx.save();
+      this.ctx.globalAlpha = 0.35 + progress * 0.5;
+      this.ctx.strokeStyle = telegraph.color;
+      this.ctx.lineWidth = telegraph.width + progress * 2;
+      this.ctx.setLineDash([16, 10]);
+      this.ctx.beginPath();
+      this.ctx.moveTo(telegraph.x1, telegraph.y1);
+      this.ctx.lineTo(telegraph.x2, telegraph.y2);
+      this.ctx.stroke();
+      this.ctx.setLineDash([]);
+      this.ctx.fillStyle = '#fff8d8';
+      this.ctx.beginPath();
+      this.ctx.arc(telegraph.x1, telegraph.y1, 4 + progress * 4, 0, Math.PI * 2);
+      this.ctx.fill();
+      this.ctx.restore();
+    }
   }
 
   drawProjectiles(projectiles) {

@@ -1,5 +1,6 @@
 import { clamp, distance, normalize, randomBetween } from '../core/math.js';
 import { createEnemy, pickEnemyType } from './encounter-system.js';
+import { advanceTelegraph, advanceTelegraphGroup, createAimedTelegraph, createSpreadTelegraphs } from './telegraph-system.js';
 import { WORLD } from './world-data.js';
 
 export function updateEnemies(options) {
@@ -19,10 +20,20 @@ export function updateEnemies(options) {
     if (enemy.type === 'sniper') {
       enemy.x -= enemy.speed * 0.35 * aggression * deltaMs / 1000;
       enemy.y += Math.sin(enemy.phase) * 35 * deltaMs / 1000;
-      enemy.fireCooldownMs -= deltaMs * aggression;
-      if (enemy.fireCooldownMs <= 0) {
+      if (advanceTelegraph(enemy, deltaMs * aggression)) {
         enemyProjectiles.push(createEnemyShot(enemy, player, 360, enemy.damage, '#ffcd54'));
+        enemy.telegraph = null;
         enemy.fireCooldownMs = randomBetween(1300, 2200);
+      } else if (!enemy.telegraph) {
+        enemy.fireCooldownMs -= deltaMs * aggression;
+        if (enemy.fireCooldownMs <= 0) {
+          enemy.telegraph = createAimedTelegraph(enemy, player, {
+            kind: 'sniper',
+            color: '#ffcd54',
+            chargeMs: 520,
+            width: 3
+          });
+        }
       }
     } else if (enemy.type === 'dodger') {
       enemy.x += toPlayer.x * enemy.speed * 0.45 * aggression * deltaMs / 1000;
@@ -47,13 +58,23 @@ export function updateEnemies(options) {
     } else if (enemy.type === 'time_warper') {
       enemy.x += toPlayer.x * enemy.speed * 0.24 * aggression * deltaMs / 1000;
       enemy.y += Math.sin(enemy.phase) * 54 * deltaMs / 1000;
-      enemy.fireCooldownMs -= deltaMs * aggression;
-      if (enemy.fireCooldownMs <= 0) {
+      if (advanceTelegraph(enemy, deltaMs * aggression)) {
         const shot = createEnemyShot(enemy, player, 150, enemy.damage, '#ffd166', 18);
         shot.timeWarp = true;
         shot.lifeMs = 3800;
         enemyProjectiles.push(shot);
+        enemy.telegraph = null;
         enemy.fireCooldownMs = randomBetween(1800, 2800);
+      } else if (!enemy.telegraph) {
+        enemy.fireCooldownMs -= deltaMs * aggression;
+        if (enemy.fireCooldownMs <= 0) {
+          enemy.telegraph = createAimedTelegraph(enemy, player, {
+            kind: 'time_warp',
+            color: '#5ee7ff',
+            chargeMs: 680,
+            width: 5
+          });
+        }
       }
     } else if (enemy.type === 'hazard') {
       enemy.x += toPlayer.x * enemy.speed * 0.2 * aggression * deltaMs / 1000;
@@ -77,6 +98,17 @@ export function updateBoss(options) {
   const { boss, enemies, enemyProjectiles, player, threat, deltaMs, worldTimeMs, level, theme } = options;
   if (!boss) return;
 
+  updateBossPose(boss, deltaMs, worldTimeMs);
+
+  if (boss.archetype === 'rhythm_gatekeeper') {
+    updateRhythmGatekeeper(options);
+    return;
+  }
+
+  updateGenericBoss({ boss, enemies, enemyProjectiles, player, threat, deltaMs, level, theme });
+}
+
+function updateBossPose(boss, deltaMs, worldTimeMs) {
   boss.rotation += deltaMs / 1300;
   boss.x += (WORLD.width - 150 - boss.x) * Math.min(1, deltaMs / 1200);
   boss.y += Math.sin(worldTimeMs / 480) * 42 * deltaMs / 1000;
@@ -84,6 +116,38 @@ export function updateBoss(options) {
 
   const healthRatio = boss.health / boss.maxHealth;
   boss.phase = healthRatio < 0.34 ? 3 : healthRatio < 0.67 ? 2 : 1;
+}
+
+function updateRhythmGatekeeper(options) {
+  const { boss, enemyProjectiles, player, threat, deltaMs, timeState = {} } = options;
+  const aggression = threat.modifiers.enemyAggression;
+  const actionChargeMs = (timeState.actionPulseMs ?? 0) * 0.8;
+
+  if (boss.telegraphs.length > 0) {
+    const ready = advanceTelegraphGroup(boss, boss.telegraphs, deltaMs * aggression + actionChargeMs);
+    if (ready) {
+      fireTelegraphedVolley(boss, enemyProjectiles);
+      boss.telegraphs = [];
+      boss.fireCooldownMs = 1250 - boss.phase * 110;
+    }
+    return;
+  }
+
+  boss.fireCooldownMs -= deltaMs * aggression + actionChargeMs;
+  if (boss.fireCooldownMs <= 0) {
+    boss.telegraphs = createSpreadTelegraphs(boss, player, {
+      kind: 'rhythm_gatekeeper',
+      color: boss.color,
+      count: 3 + boss.phase * 2,
+      spread: Math.PI / 2,
+      chargeMs: Math.max(420, 820 - (threat.score ?? 0) * 35),
+      width: 4
+    });
+  }
+}
+
+function updateGenericBoss(options) {
+  const { boss, enemies, enemyProjectiles, player, threat, deltaMs, level, theme } = options;
   boss.fireCooldownMs -= deltaMs * threat.modifiers.enemyAggression;
   boss.summonCooldownMs -= deltaMs;
 
@@ -115,6 +179,29 @@ export function updateBoss(options) {
       theme
     }));
     boss.summonCooldownMs = 5200 - boss.phase * 600;
+  }
+}
+
+function fireTelegraphedVolley(boss, enemyProjectiles) {
+  for (const telegraph of boss.telegraphs) {
+    const direction = normalize({
+      x: telegraph.x2 - telegraph.x1,
+      y: telegraph.y2 - telegraph.y1
+    });
+
+    enemyProjectiles.push({
+      owner: 'enemy',
+      x: telegraph.x1,
+      y: telegraph.y1,
+      width: 10,
+      height: 10,
+      vx: direction.x * 250,
+      vy: direction.y * 250,
+      damage: boss.damage,
+      color: boss.color,
+      lifeMs: 3000,
+      ageMs: 0
+    });
   }
 }
 
