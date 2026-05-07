@@ -1,4 +1,5 @@
 import { clamp } from '../core/math.js';
+import { getBossSprite, getEnemySprite, getPlayerSprite } from './sprite-assets.js';
 
 export class Renderer {
   constructor(canvas) {
@@ -67,29 +68,33 @@ export class Renderer {
 
   drawPlayer(player) {
     const { ctx } = this;
+    const sprite = getPlayerSprite();
+
     ctx.save();
+    ctx.translate(player.x + player.width / 2, player.y + player.height / 2);
     ctx.shadowBlur = 18;
     ctx.shadowColor = player.color;
-    ctx.fillStyle = player.color;
-    ctx.fillRect(player.x, player.y, player.width, player.height);
+    drawPixelSprite(ctx, sprite, Math.max(player.width, player.height) + 8);
 
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = '#e8fff8';
-    ctx.strokeRect(player.x - 2, player.y - 2, player.width + 4, player.height + 4);
-
     if (player.shieldCharges > 0) {
       ctx.strokeStyle = '#5ee7ff';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(player.x + player.width / 2, player.y + player.height / 2, 20, 0, Math.PI * 2);
+      ctx.arc(0, 0, 20, 0, Math.PI * 2);
       ctx.stroke();
     }
 
     if (player.dualWield) {
       ctx.fillStyle = '#ffffff';
-      ctx.fillRect(player.x - 4, player.y + 3, 2, player.height - 6);
-      ctx.fillRect(player.x + player.width + 2, player.y + 3, 2, player.height - 6);
+      ctx.fillRect(-player.width / 2 - 5, -player.height / 2 + 3, 2, player.height - 6);
+      ctx.fillRect(player.width / 2 + 3, -player.height / 2 + 3, 2, player.height - 6);
     }
+    ctx.restore();
+
+    ctx.save();
+    ctx.strokeStyle = '#e8fff8';
+    ctx.strokeRect(player.x - 2, player.y - 2, player.width + 4, player.height + 4);
     ctx.restore();
   }
 
@@ -184,29 +189,13 @@ export class Renderer {
   drawEnemies(enemies) {
     const { ctx } = this;
     for (const enemy of enemies) {
+      const sprite = getEnemySprite(enemy.type);
+
       ctx.save();
       ctx.translate(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2);
       ctx.shadowBlur = enemy.rank === 'elite' ? 18 : 8;
-      ctx.shadowColor = enemy.color;
-      ctx.fillStyle = enemy.color;
-      ctx.strokeStyle = enemy.outline ?? '#ffffff';
-      ctx.lineWidth = enemy.rank === 'elite' ? 3 : 1;
-
-      if (enemy.shape === 'diamond') {
-        drawDiamond(ctx, enemy.width);
-      } else if (enemy.shape === 'triangle') {
-        drawTriangle(ctx, enemy.width);
-      } else if (enemy.shape === 'circle') {
-        ctx.beginPath();
-        ctx.arc(0, 0, enemy.width / 2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      } else if (enemy.shape === 'cross') {
-        drawCross(ctx, enemy.width);
-      } else {
-        ctx.fillRect(-enemy.width / 2, -enemy.height / 2, enemy.width, enemy.height);
-        ctx.strokeRect(-enemy.width / 2, -enemy.height / 2, enemy.width, enemy.height);
-      }
+      ctx.shadowColor = sprite.glow ?? enemy.color;
+      drawPixelSprite(ctx, sprite, Math.max(enemy.width, enemy.height) + 8);
 
       ctx.shadowBlur = 0;
       if (enemy.shieldActive) {
@@ -228,15 +217,14 @@ export class Renderer {
 
   drawBoss(boss) {
     const { ctx } = this;
+    const sprite = getBossSprite(boss.archetype);
+
     ctx.save();
     ctx.translate(boss.x + boss.width / 2, boss.y + boss.height / 2);
     ctx.rotate(boss.rotation);
     ctx.shadowBlur = 26;
-    ctx.shadowColor = boss.color;
-    ctx.fillStyle = boss.color;
-    ctx.strokeStyle = '#fff1c2';
-    ctx.lineWidth = 4;
-    drawDiamond(ctx, boss.width);
+    ctx.shadowColor = sprite.glow ?? boss.color;
+    drawPixelSprite(ctx, sprite, Math.max(boss.width, boss.height) + 10);
     ctx.shadowBlur = 0;
     ctx.restore();
 
@@ -302,6 +290,24 @@ function drawDiamond(ctx, size) {
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
+}
+
+function drawPixelSprite(ctx, sprite, visualSize) {
+  const pixelSize = Math.max(1, Math.floor(visualSize / Math.max(sprite.width, sprite.height)));
+  const width = sprite.width * pixelSize;
+  const height = sprite.height * pixelSize;
+  const originX = Math.round(-width / 2);
+  const originY = Math.round(-height / 2);
+
+  for (let y = 0; y < sprite.pixels.length; y += 1) {
+    const row = sprite.pixels[y];
+    for (let x = 0; x < row.length; x += 1) {
+      const key = row[x];
+      if (key === '.') continue;
+      ctx.fillStyle = sprite.palette[key];
+      ctx.fillRect(originX + x * pixelSize, originY + y * pixelSize, pixelSize, pixelSize);
+    }
+  }
 }
 
 function drawFilledDiamond(ctx, size) {
