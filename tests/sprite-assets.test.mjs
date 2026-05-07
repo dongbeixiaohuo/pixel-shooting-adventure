@@ -7,11 +7,18 @@ import {
   getBossSprite,
   getEnemySprite,
   getPlayerSprite,
+  PLAYER_POSES,
   validateSpriteAsset
 } from '../js/game/sprite-assets.js';
 
-test('player sprite is a valid pixel asset', () => {
-  assert.equal(validateSpriteAsset(getPlayerSprite()), true);
+test('player samurai poses are valid pixel assets', () => {
+  for (const pose of PLAYER_POSES) {
+    const sprite = getPlayerSprite(pose);
+
+    assert.equal(validateSpriteAsset(sprite), true, pose);
+    assert.equal(sprite.identity, 'human_samurai');
+    assert.equal(sprite.hasFrame, false);
+  }
 });
 
 test('every enemy type has a valid matching sprite', () => {

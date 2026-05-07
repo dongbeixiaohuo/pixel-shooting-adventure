@@ -68,7 +68,7 @@ export class Renderer {
 
   drawPlayer(player) {
     const { ctx } = this;
-    const sprite = getPlayerSprite();
+    const sprite = getPlayerSprite(player.pose ?? 'idle');
 
     ctx.save();
     ctx.translate(player.x + player.width / 2, player.y + player.height / 2);
@@ -86,15 +86,15 @@ export class Renderer {
     }
 
     if (player.dualWield) {
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(-player.width / 2 - 5, -player.height / 2 + 3, 2, player.height - 6);
-      ctx.fillRect(player.width / 2 + 3, -player.height / 2 + 3, 2, player.height - 6);
+      ctx.strokeStyle = '#f7fbff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-player.width / 2 - 7, -player.height / 2 + 4);
+      ctx.lineTo(-player.width / 2 - 1, -player.height / 2 - 4);
+      ctx.moveTo(player.width / 2 + 1, player.height / 2 - 2);
+      ctx.lineTo(player.width / 2 + 8, player.height / 2 + 5);
+      ctx.stroke();
     }
-    ctx.restore();
-
-    ctx.save();
-    ctx.strokeStyle = '#e8fff8';
-    ctx.strokeRect(player.x - 2, player.y - 2, player.width + 4, player.height + 4);
     ctx.restore();
   }
 
@@ -138,17 +138,44 @@ export class Renderer {
 
   drawPlayerProjectile(projectile) {
     const { ctx } = this;
-    const width = Math.max(4, projectile.width);
-    const height = Math.max(4, projectile.height);
+    const length = Math.max(16, projectile.width * 3.5);
+    const thickness = Math.max(6, projectile.height + 2);
+    const angle = Math.atan2(projectile.vy, projectile.vx);
 
     ctx.save();
-    ctx.shadowBlur = 8;
+    ctx.translate(projectile.x + projectile.width / 2, projectile.y + projectile.height / 2);
+    ctx.rotate(angle);
+    ctx.shadowBlur = 12;
     ctx.shadowColor = projectile.color;
+
+    ctx.globalAlpha = 0.42;
     ctx.fillStyle = projectile.color;
-    ctx.fillRect(projectile.x, projectile.y, width, height);
+    ctx.beginPath();
+    ctx.moveTo(-length * 0.72, -thickness * 0.55);
+    ctx.lineTo(-length * 0.12, -thickness * 0.2);
+    ctx.lineTo(-length * 0.12, thickness * 0.2);
+    ctx.lineTo(-length * 0.72, thickness * 0.55);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#f7fbff';
+    ctx.beginPath();
+    ctx.moveTo(-length * 0.5, -thickness * 0.36);
+    ctx.lineTo(length * 0.34, -thickness * 0.24);
+    ctx.lineTo(length * 0.58, 0);
+    ctx.lineTo(length * 0.34, thickness * 0.24);
+    ctx.lineTo(-length * 0.5, thickness * 0.36);
+    ctx.closePath();
+    ctx.fill();
+
     ctx.shadowBlur = 0;
-    ctx.fillStyle = '#fff7c8';
-    ctx.fillRect(projectile.x + width - 2, projectile.y, 2, height);
+    ctx.fillStyle = projectile.color;
+    ctx.fillRect(-length * 0.46, -1, length * 0.86, 2);
+    ctx.fillStyle = '#071018';
+    ctx.fillRect(-length * 0.58, -thickness * 0.45, 4, thickness * 0.9);
+    ctx.fillStyle = '#ffcd54';
+    ctx.fillRect(-length * 0.64, -thickness * 0.3, 3, thickness * 0.6);
     ctx.restore();
   }
 
@@ -239,6 +266,13 @@ export class Renderer {
       ctx.rotate(gem.rotation);
       ctx.shadowBlur = 8;
       ctx.shadowColor = gem.color;
+
+      if (gem.type === 'weapon') {
+        this.drawWeaponGem(gem);
+        ctx.restore();
+        continue;
+      }
+
       ctx.fillStyle = '#06130d';
       ctx.strokeStyle = '#f2fff7';
       ctx.lineWidth = 2;
@@ -256,6 +290,39 @@ export class Renderer {
       ctx.fillRect(-2, Math.floor(gem.height * 0.18), 4, 3);
       ctx.restore();
     }
+  }
+
+  drawWeaponGem(gem) {
+    const { ctx } = this;
+    const size = gem.width + 10;
+
+    ctx.fillStyle = '#070c16';
+    ctx.strokeStyle = '#f7fbff';
+    ctx.lineWidth = 2;
+    drawHex(ctx, size);
+
+    ctx.fillStyle = gem.color;
+    ctx.strokeStyle = '#061018';
+    ctx.lineWidth = 2;
+    drawHex(ctx, size - 7);
+
+    ctx.rotate(-Math.PI * 0.25);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#f7fbff';
+    ctx.beginPath();
+    ctx.moveTo(-3, -12);
+    ctx.lineTo(4, -12);
+    ctx.lineTo(3, 7);
+    ctx.lineTo(0, 12);
+    ctx.lineTo(-3, 7);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#071018';
+    ctx.fillRect(-6, 7, 12, 3);
+    ctx.fillRect(-2, 10, 4, 7);
+    ctx.fillStyle = '#ffcd54';
+    ctx.fillRect(-1, -10, 2, 16);
   }
 
   drawParticles(particles, floaters) {
@@ -319,6 +386,24 @@ function drawFilledDiamond(ctx, size) {
   ctx.lineTo(-half, 0);
   ctx.closePath();
   ctx.fill();
+}
+
+function drawHex(ctx, size) {
+  const radius = size / 2;
+  ctx.beginPath();
+  for (let i = 0; i < 6; i += 1) {
+    const angle = Math.PI / 6 + i * Math.PI / 3;
+    const x = Math.cos(angle) * radius;
+    const y = Math.sin(angle) * radius;
+    if (i === 0) {
+      ctx.moveTo(x, y);
+    } else {
+      ctx.lineTo(x, y);
+    }
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
 }
 
 function drawTriangle(ctx, size) {

@@ -3,7 +3,7 @@ import { getActionTimeMs } from '../core/action-cost-table.js';
 import { calculateThreat } from '../core/threat-system.js';
 import { TimeController } from '../core/time-controller.js';
 import { createPlayerProgression, applyUpgrade } from '../core/progression.js';
-import { createProjectiles, getNextWeaponId, getWeaponStats, tryEvolveWeapon, WEAPON_ORDER } from '../core/weapon-system.js';
+import { applyWeaponGemPickup, createProjectiles, getNextWeaponId, getWeaponStats, tryEvolveWeapon, WEAPON_ORDER } from '../core/weapon-system.js';
 import { clamp, distance, normalize } from '../core/math.js';
 import { resolveIncomingDamage, resolvePlayerProjectileHits } from './combat-system.js';
 import { updateBoss as updateBossBehavior, updateEnemies as updateEnemyBehaviors } from './enemy-ai-system.js';
@@ -12,7 +12,7 @@ import { InputManager } from './input-manager.js';
 import { updateGems, updateProjectiles } from './motion-system.js';
 import { ParticleSystem } from './particle-system.js';
 import { Renderer } from './renderer.js';
-import { addGems as addGemReward, collectGems, createGemDrop, getBossGemDrops, getEnemyGemDrops, getGemName } from './resource-system.js';
+import { addGems as addGemReward, collectGems, createGemDrop, createWeaponGemDrop, getBossGemDrops, getEnemyGemDrops, getGemName } from './resource-system.js';
 import { WORLD } from './world-data.js';
 
 export class GameEngine {
@@ -141,7 +141,9 @@ export class GameEngine {
       shieldCharges: 0,
       invulnerableMs: 0,
       dualWield: false,
-      dualWieldMs: 0
+      dualWieldMs: 0,
+      pose: 'idle',
+      poseMs: 0
     };
   }
 
@@ -201,6 +203,8 @@ export class GameEngine {
     if (this.input.wantsShoot()) {
       this.tryShoot();
     }
+
+    this.updatePlayerPose(deltaMs, movementDistance);
 
     this.timeState = this.time.update(deltaMs, {
       movementDistance,
@@ -264,6 +268,15 @@ export class GameEngine {
     }
   }
 
+  updatePlayerPose(deltaMs, movementDistance) {
+    this.player.poseMs = Math.max(0, this.player.poseMs - deltaMs);
+    if (this.player.poseMs > 0) {
+      return;
+    }
+
+    this.player.pose = movementDistance > 0.01 ? 'move' : 'idle';
+  }
+
   recalculateThreat() {
     this.threat = calculateThreat({
       level: this.level,
@@ -285,6 +298,8 @@ export class GameEngine {
     }
 
     this.lastShotAt = this.worldTimeMs;
+    this.player.pose = 'shoot';
+    this.player.poseMs = 150;
     const origin = {
       x: this.player.x + this.player.width + 4,
       y: this.player.y + this.player.height / 2
@@ -367,6 +382,10 @@ export class GameEngine {
     this.enemies = encounter.enemies;
     this.boss = encounter.boss;
     this.message = encounter.message;
+
+    if (this.level === 1) {
+      this.dropGem(210, this.player.y + 2, 'weapon', { weaponId: this.activeWeaponId });
+    }
   }
 
   handleCollisions() {
@@ -416,6 +435,14 @@ export class GameEngine {
     });
 
     for (const gem of collected) {
+      if (gem.type === 'weapon') {
+        this.applyWeaponGem(gem.weaponId);
+        const weapon = getWeaponStats(gem.weaponId, this.weaponLevels[gem.weaponId] ?? 1);
+        this.particles.burst(gem.x, gem.y, gem.color, 12, { lifeMs: 420 });
+        this.particles.text(gem.x, gem.y, `${weapon.name}宝石`, gem.color);
+        continue;
+      }
+
       this.particles.burst(gem.x, gem.y, gem.color, 8, { lifeMs: 360 });
       this.particles.text(gem.x, gem.y, `+1 ${getGemName(gem.type)}`, gem.color);
       const action = getGemPickupAction(gem.type);
@@ -439,26 +466,61 @@ export class GameEngine {
       const x = type === 'shield' ? enemy.x + 14 : enemy.x;
       this.dropGem(x, enemy.y, type);
     }
+
+    if (enemy.rank === 'elite' && Math.random() < 0.14) {
+      this.dropGem(enemy.x + 22, enemy.y + 8, 'weapon', { weaponId: this.getWeaponGemDropId() });
+    }
   }
 
   defeatBoss() {
     const boss = this.boss;
     this.score += 300 + this.level * 20;
     this.particles.burst(boss.x + boss.width / 2, boss.y + boss.height / 2, boss.color, 40, { lifeMs: 900 });
-    for (const drop of getBossGemDrops()) {
-      this.dropGem(boss.x + drop.offsetX, boss.y + drop.offsetY, drop.type);
+    for (const drop of getBossGemDrops(this.level)) {
+      this.dropGem(boss.x + drop.offsetX, boss.y + drop.offsetY, drop.type, drop);
     }
     this.catalysts.push('speed_core', 'precision_core', 'magnet_core');
     this.boss = null;
     this.message = 'Boss 击破，获得进化核心。';
   }
 
-  dropGem(x, y, type) {
+  dropGem(x, y, type, options = {}) {
+    if (type === 'weapon') {
+      this.gemsOnMap.push(createWeaponGemDrop(x, y, options.weaponId ?? this.activeWeaponId));
+      return;
+    }
+
     this.gemsOnMap.push(createGemDrop(x, y, type));
   }
 
   addGems(reward) {
     addGemReward(this.gems, reward);
+  }
+
+  applyWeaponGem(weaponId) {
+    const result = applyWeaponGemPickup(this, weaponId);
+    this.syncActiveWeaponProgression();
+    const weapon = getWeaponStats(this.activeWeaponId, this.weaponLevels[this.activeWeaponId]);
+
+    if (result.mode === 'reinforce') {
+      this.message = `${weapon.name} 强化至 Lv.${result.level}`;
+      return;
+    }
+
+    if (result.mode === 'overflow') {
+      this.addGems({ normal: 0, ultimate: 1, advanced: 0, shield: 0 });
+      this.message = `${weapon.name} 已满级，武器宝石转化为终极宝石。`;
+      return;
+    }
+
+    this.message = `切换武器：${weapon.name} Lv.${result.level}，异色宝石降 1 级。`;
+    this.queueAction('switchWeapon');
+  }
+
+  getWeaponGemDropId() {
+    const activeIndex = WEAPON_ORDER.indexOf(this.activeWeaponId);
+    const nextIndex = (activeIndex + 1) % WEAPON_ORDER.length;
+    return Math.random() < 0.72 ? this.activeWeaponId : WEAPON_ORDER[nextIndex];
   }
 
   advanceLevelIfClear(deltaMs) {
@@ -557,6 +619,8 @@ export class GameEngine {
     return {
       id: this.activeWeaponId,
       name: current.name,
+      branchName: current.branchName,
+      branchColor: current.branchColor,
       level: currentLevel,
       maxLevel: 5,
       current: {

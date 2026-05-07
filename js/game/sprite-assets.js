@@ -9,21 +9,63 @@ const BASE_PALETTE = Object.freeze({
   P: '#8d7cff',
   M: '#ff58d2',
   T: '#74ffd6',
-  Y: '#ffcd54'
+  Y: '#ffcd54',
+  S: '#f0b889'
+});
+
+export const PLAYER_POSES = Object.freeze(['idle', 'move', 'shoot']);
+
+const PLAYER_SPRITES = Object.freeze({
+  idle: makeSprite([
+    '....K.....',
+    '...KKK....',
+    '..KSSSK...',
+    '..SWWWS.Y.',
+    '.GGWGG.YY.',
+    'GGGKG.YY..',
+    '.GGGGY....',
+    '..K.K.....',
+    '.K...K....',
+    'C.....C...'
+  ], '#00ff88', {
+    identity: 'human_samurai',
+    hasFrame: false
+  }),
+
+  move: makeSprite([
+    '....K.....',
+    '...KKK....',
+    '..KSSSK...',
+    '..SWWWSY..',
+    '..GGWGGYY.',
+    '.GGGKGY...',
+    'GGGGY.....',
+    '..KK......',
+    '.K..K.....',
+    'C....C....'
+  ], '#00ff88', {
+    identity: 'human_samurai',
+    hasFrame: false
+  }),
+
+  shoot: makeSprite([
+    '....K.....',
+    '...KKK....',
+    '..KSSSK...',
+    '..SWWWS...',
+    '.GGWGGYYYY',
+    'GGGKG..YY.',
+    '.GGGG.....',
+    '..K.K.....',
+    '.K...K....',
+    'C.....C...'
+  ], '#00ff88', {
+    identity: 'human_samurai',
+    hasFrame: false
+  }),
 });
 
 const SPRITES = Object.freeze({
-  player: makeSprite([
-    '........',
-    '..CCCC..',
-    '.CWWWWC.',
-    '.CGGGGC.',
-    'CCGKKGCC',
-    '.CGGGGC.',
-    '..CBBCC.',
-    '.C....C.'
-  ], '#00ff88'),
-
   charger: makeSprite([
     'R......R',
     'RRRKKRRR',
@@ -183,8 +225,8 @@ const BOSS_SPRITES = Object.freeze({
 
 export const BOSS_SPRITE_KEYS = Object.freeze(Object.keys(BOSS_SPRITES));
 
-export function getPlayerSprite() {
-  return SPRITES.player;
+export function getPlayerSprite(pose = 'idle') {
+  return PLAYER_SPRITES[pose] ?? PLAYER_SPRITES.idle;
 }
 
 export function getEnemySprite(type) {
@@ -210,12 +252,13 @@ export function validateSpriteAsset(sprite) {
   });
 }
 
-function makeSprite(pixels, glow) {
+function makeSprite(pixels, glow, metadata = {}) {
   return Object.freeze({
     width: pixels[0].length,
     height: pixels.length,
     pixels: Object.freeze(pixels),
     palette: BASE_PALETTE,
-    glow
+    glow,
+    ...metadata
   });
 }

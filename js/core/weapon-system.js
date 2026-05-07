@@ -3,7 +3,9 @@ import { clamp, normalize, rotate } from './math.js';
 export const WEAPONS = {
   basic_knife: {
     id: 'basic_knife',
-    name: '基础刀',
+    name: '风刃',
+    branchName: '风刃',
+    branchColor: '#5ee7ff',
     baseDamage: 5,
     baseCooldownMs: 200,
     baseProjectileSpeed: 800,
@@ -18,7 +20,9 @@ export const WEAPONS = {
   },
   combat_knife: {
     id: 'combat_knife',
-    name: '战斗刀',
+    name: '雷切',
+    branchName: '雷切',
+    branchColor: '#ffcd54',
     baseDamage: 8,
     baseCooldownMs: 180,
     baseProjectileSpeed: 1000,
@@ -33,7 +37,9 @@ export const WEAPONS = {
   },
   pierce_lance: {
     id: 'pierce_lance',
-    name: '穿刺矛',
+    name: '炎断',
+    branchName: '炎断',
+    branchColor: '#ff8a5c',
     baseDamage: 12,
     baseCooldownMs: 320,
     baseProjectileSpeed: 900,
@@ -49,7 +55,9 @@ export const WEAPONS = {
   },
   orbit_blade: {
     id: 'orbit_blade',
-    name: '回旋刃',
+    name: '影轮',
+    branchName: '影轮',
+    branchColor: '#8d7cff',
     baseDamage: 7,
     baseCooldownMs: 420,
     baseProjectileSpeed: 620,
@@ -75,6 +83,8 @@ export function getWeaponStats(weaponId, level = 1, modifiers = {}) {
   return {
     id: weapon.id,
     name: weapon.name,
+    branchName: weapon.branchName,
+    branchColor: weapon.branchColor,
     level: safeLevel,
     damage: weapon.baseDamage + (safeLevel - 1) * 5,
     cooldownMs: Math.max(80, Math.round((weapon.baseCooldownMs - (safeLevel - 1) * 18) * cooldownMultiplier)),
@@ -84,6 +94,35 @@ export function getWeaponStats(weaponId, level = 1, modifiers = {}) {
     color: weapon.color,
     pierce: weapon.pierce ?? 1,
     returns: Boolean(weapon.returns)
+  };
+}
+
+export function applyWeaponGemPickup(loadout, weaponId) {
+  const weapon = getWeapon(weaponId);
+  const currentId = loadout.activeWeaponId;
+  const currentLevel = clamp(Math.floor(loadout.weaponLevels[currentId] ?? 1), 1, 5);
+
+  if (weaponId === currentId) {
+    const nextLevel = Math.min(5, currentLevel + 1);
+    loadout.weaponLevels[weaponId] = nextLevel;
+    return {
+      mode: nextLevel === currentLevel ? 'overflow' : 'reinforce',
+      weaponId,
+      level: nextLevel,
+      weapon
+    };
+  }
+
+  const switchedLevel = Math.max(1, currentLevel - 1);
+  loadout.activeWeaponId = weaponId;
+  loadout.weaponLevels[weaponId] = switchedLevel;
+
+  return {
+    mode: 'switch',
+    weaponId,
+    previousWeaponId: currentId,
+    level: switchedLevel,
+    weapon
   };
 }
 

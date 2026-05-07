@@ -150,29 +150,25 @@ function getUpgradeValue(id, progression) {
   return '';
 }
 
-function renderWeaponUpgradeCard(gems, weapon) {
-  const upgrade = UPGRADE_DEFINITIONS.weapon;
-  const owned = gems[upgrade.gemType] ?? 0;
-  const affordable = owned >= upgrade.cost;
-  const maxed = weapon.level >= weapon.maxLevel;
-  const disabled = !affordable || maxed;
+function renderWeaponUpgradeCard(_gems, weapon) {
   const nextLevel = weapon.next ? `Lv.${weapon.level} → Lv.${weapon.next.level}` : `Lv.${weapon.level}`;
-  const actionLabel = maxed ? '已满级' : affordable ? '升级当前武器' : `还差 ${upgrade.cost - owned}`;
   const evolutionLine = getEvolutionLine(weapon);
+  const branchColor = escapeHtml(weapon.branchColor ?? '#49a7ff');
 
   return `
-    <button class="weapon-upgrade-card" data-upgrade="weapon" ${disabled ? 'disabled' : ''}>
+    <div class="weapon-upgrade-card weapon-branch-card" style="--branch-color: ${branchColor}">
       <span class="weapon-upgrade-main">
-        <small>当前武器</small>
+        <small>当前流派：${escapeHtml(weapon.branchName ?? weapon.name)}</small>
         <strong>${escapeHtml(weapon.name)} ${nextLevel}</strong>
         <small>${getWeaponStatLine(weapon)}</small>
         <small>${escapeHtml(evolutionLine)}</small>
       </span>
       <span class="weapon-upgrade-action">
-        <strong>${actionLabel}</strong>
-        <span class="cost">${gemLabel(upgrade.gemType)} x${upgrade.cost}</span>
+        <strong>武器宝石</strong>
+        <span class="branch-rule">同流派 +1 级</span>
+        <span class="branch-rule">异流派切换 -1 级</span>
       </span>
-    </button>
+    </div>
   `;
 }
 

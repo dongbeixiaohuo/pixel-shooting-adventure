@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { ACTION_COSTS, getActionTimeMs } from '../js/core/action-cost-table.js';
 import { TimeController } from '../js/core/time-controller.js';
 import { calculateThreat } from '../js/core/threat-system.js';
-import { createProjectiles, getWeaponStats, tryEvolveWeapon } from '../js/core/weapon-system.js';
+import { applyWeaponGemPickup, createProjectiles, getWeaponStats, tryEvolveWeapon } from '../js/core/weapon-system.js';
 import { applyUpgrade, createPlayerProgression } from '../js/core/progression.js';
 import { ComboTracker } from '../js/core/combo-tracker.js';
 import { GameEngine, getGemPickupAction } from '../js/game/game-engine.js';
@@ -163,6 +163,38 @@ test('weapon levels add damage, speed, and capped multishot projectiles', () => 
   assert.deepEqual(bullets.map((bullet) => bullet.damage), [25, 25, 25]);
   assert.ok(bullets[0].vy < bullets[1].vy);
   assert.ok(bullets[2].vy > bullets[1].vy);
+});
+
+test('matching weapon gems reinforce the current branch', () => {
+  const loadout = {
+    activeWeaponId: 'basic_knife',
+    weaponLevels: {
+      basic_knife: 2,
+      combat_knife: 1
+    }
+  };
+
+  const result = applyWeaponGemPickup(loadout, 'basic_knife');
+
+  assert.equal(result.mode, 'reinforce');
+  assert.equal(loadout.activeWeaponId, 'basic_knife');
+  assert.equal(loadout.weaponLevels.basic_knife, 3);
+});
+
+test('different weapon gems switch branch and lower one level', () => {
+  const loadout = {
+    activeWeaponId: 'basic_knife',
+    weaponLevels: {
+      basic_knife: 5,
+      combat_knife: 1
+    }
+  };
+
+  const result = applyWeaponGemPickup(loadout, 'combat_knife');
+
+  assert.equal(result.mode, 'switch');
+  assert.equal(loadout.activeWeaponId, 'combat_knife');
+  assert.equal(loadout.weaponLevels.combat_knife, 4);
 });
 
 test('weapon evolution requires the paired catalyst and max weapon level', () => {

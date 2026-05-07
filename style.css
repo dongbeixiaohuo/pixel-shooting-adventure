@@ -329,9 +329,12 @@ h2 {
   gap: 18px;
   padding: 16px;
   text-align: left;
-  border-color: rgba(73, 167, 255, 0.78);
+  color: var(--text);
+  border: 1px solid rgba(73, 167, 255, 0.78);
+  border-color: var(--branch-color, rgba(73, 167, 255, 0.78));
+  border-radius: 8px;
   background:
-    linear-gradient(135deg, rgba(73, 167, 255, 0.2), rgba(0, 255, 136, 0.08)),
+    linear-gradient(135deg, color-mix(in srgb, var(--branch-color, #49a7ff) 28%, transparent), rgba(0, 255, 136, 0.08)),
     rgba(8, 20, 36, 0.92);
 }
 
@@ -364,6 +367,12 @@ h2 {
 
 .weapon-upgrade-action strong {
   color: var(--yellow);
+}
+
+.branch-rule {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
 }
 
 .upgrade-option {

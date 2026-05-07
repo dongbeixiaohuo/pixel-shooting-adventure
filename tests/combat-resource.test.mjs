@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { applyPlayerDamage, resolvePlayerProjectileHits } from '../js/game/combat-system.js';
-import { addGems, collectGems, createGemDrop, getEnemyGemDrops } from '../js/game/resource-system.js';
+import { addGems, collectGems, createGemDrop, createWeaponGemDrop, getBossGemDrops, getEnemyGemDrops } from '../js/game/resource-system.js';
 
 test('shield charge absorbs one player hit before health is reduced', () => {
   const player = { health: 100, shieldCharges: 1, invulnerableMs: 0 };
@@ -40,6 +40,28 @@ test('gem drops use metadata and collection mutates inventory and map', () => {
   assert.equal(collected[0].type, 'ultimate');
   assert.equal(gems.ultimate, 1);
   assert.equal(gemsOnMap.length, 0);
+});
+
+test('weapon gems are collected without mutating currency inventory', () => {
+  const gems = { normal: 0, ultimate: 0, advanced: 0, shield: 0 };
+  const gemsOnMap = [createWeaponGemDrop(10, 10, 'combat_knife', () => 0)];
+  const player = { x: 0, y: 0, width: 30, height: 30 };
+
+  const collected = collectGems({ player, gemsOnMap, gems });
+
+  assert.equal(collected.length, 1);
+  assert.equal(collected[0].type, 'weapon');
+  assert.equal(collected[0].weaponId, 'combat_knife');
+  assert.deepEqual(gems, { normal: 0, ultimate: 0, advanced: 0, shield: 0 });
+  assert.equal(gemsOnMap.length, 0);
+});
+
+test('boss drops rotate weapon branch gems by boss tier', () => {
+  const firstBossDrops = getBossGemDrops(5);
+  const secondBossDrops = getBossGemDrops(10);
+
+  assert.equal(firstBossDrops.find((drop) => drop.type === 'weapon')?.weaponId, 'combat_knife');
+  assert.equal(secondBossDrops.find((drop) => drop.type === 'weapon')?.weaponId, 'pierce_lance');
 });
 
 test('enemy gem drop policy is deterministic when random is injected', () => {
