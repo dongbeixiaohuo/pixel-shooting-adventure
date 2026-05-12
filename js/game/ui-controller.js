@@ -1,4 +1,5 @@
 import { UPGRADE_DEFINITIONS } from '../core/progression.js';
+import { GEM_LABELS } from './narrative-data.js';
 
 export class UIController {
   constructor() {
@@ -21,12 +22,15 @@ export class UIController {
       'ultimateGems',
       'advancedGems',
       'shieldGems',
+      'chapterValue',
+      'protocolValue',
       'weaponValue',
       'comboValue',
       'threatValue',
       'threatFill',
       'messageLine',
       'finalStats',
+      'upgradeFeedback',
       'upgradeOptions'
     ];
 
@@ -68,6 +72,18 @@ export class UIController {
 
   showUpgrade(visible) {
     this.refs.upgradePanel.classList.toggle('hidden', !visible);
+    if (visible) {
+      this.setUpgradeFeedback('选择一项强化，消耗对应晶体。', 'idle');
+    }
+  }
+
+  setUpgradeFeedback(message, tone = 'info') {
+    if (!this.refs.upgradeFeedback) {
+      return;
+    }
+
+    this.refs.upgradeFeedback.textContent = message;
+    this.refs.upgradeFeedback.dataset.tone = tone;
   }
 
   showDiagnostics(visible) {
@@ -83,6 +99,8 @@ export class UIController {
     this.refs.ultimateGems.textContent = snapshot.gems.ultimate;
     this.refs.advancedGems.textContent = snapshot.gems.advanced;
     this.refs.shieldGems.textContent = snapshot.gems.shield;
+    this.refs.chapterValue.textContent = snapshot.chapter.shortName;
+    this.refs.protocolValue.textContent = snapshot.chapter.protocol;
     this.refs.weaponValue.textContent = `${snapshot.weapon.name} Lv.${snapshot.weapon.level}`;
     this.refs.comboValue.textContent = `${snapshot.combo.count}x`;
     this.refs.threatValue.textContent = `${snapshot.threat.label} ${snapshot.threat.score.toFixed(1)}`;
@@ -92,7 +110,9 @@ export class UIController {
     this.refs.timeBadge.dataset.state = snapshot.time.tone;
     this.refs.timeBadge.dataset.pressure = snapshot.time.pressure > 0 ? 'active' : 'idle';
 
-    if (snapshot.time.pressure > 0) {
+    if (snapshot.messagePriorityMs > 0) {
+      this.refs.messageLine.textContent = snapshot.message;
+    } else if (snapshot.time.pressure > 0) {
       this.refs.messageLine.textContent = `静止压力 ${snapshot.time.pressure.toFixed(1)}：下一次移动会提高威胁。`;
     } else {
       this.refs.messageLine.textContent = snapshot.message;
@@ -105,7 +125,7 @@ export class UIController {
       const affordable = (gems[upgrade.gemType] ?? 0) >= upgrade.cost;
       const value = getUpgradeValue(id, progression);
       return `
-        <button class="upgrade-option" data-upgrade="${id}" ${affordable ? '' : 'disabled'}>
+        <button class="upgrade-option" data-upgrade="${id}" data-affordable="${affordable ? 'true' : 'false'}">
           <span>
             <strong>${upgrade.label}</strong>
             <small>${value}</small>
@@ -132,17 +152,12 @@ export class UIController {
 }
 
 function gemLabel(type) {
-  return {
-    normal: '普通宝石',
-    ultimate: '终极宝石',
-    advanced: '高级宝石',
-    shield: '护盾宝石'
-  }[type] ?? type;
+  return GEM_LABELS[type] ?? type;
 }
 
 function getUpgradeValue(id, progression) {
   if (id === 'speed') return `当前 ${Math.round(progression.speed)} px/s`;
-  if (id === 'bulletSize') return `加成 +${progression.bulletSizeBonus}`;
+  if (id === 'bulletSize') return `命中范围 +${progression.bulletSizeBonus}px`;
   if (id === 'weapon') return `当前 Lv.${progression.weaponLevel}`;
   if (id === 'shootingSpeed') return `间隔 ${progression.shootCooldownMs}ms`;
   if (id === 'health') return `上限 ${progression.maxHealth}`;
@@ -186,7 +201,7 @@ function getWeaponStatLine(weapon) {
 
 function getEvolutionLine(weapon) {
   if (!weapon.evolution) {
-    return 'Lv.5 后根据进化核心解锁形态';
+    return 'Lv.5 后根据协议密钥解锁形态';
   }
 
   if (weapon.evolutionState === 'active') {

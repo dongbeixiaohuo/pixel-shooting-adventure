@@ -1,9 +1,10 @@
 import { randomBetween } from '../core/math.js';
 import { ENEMY_TYPES, THEMES, WORLD } from './world-data.js';
 import { buildEnemyTypePlan, getBossSpec, getEncounterRecipe, getEnemyRole } from './encounter-grammar.js';
+import { getChapterTheme } from './narrative-data.js';
 
 export function getThemeForLevel(level) {
-  return THEMES[Math.floor((level - 1) / 10) % THEMES.length];
+  return getChapterTheme(level);
 }
 
 export function buildEncounter({ level, mode }) {
@@ -28,7 +29,9 @@ export function buildEncounter({ level, mode }) {
     recipeId: recipe.id,
     enemies,
     boss,
-    message: boss ? `${boss.name} 出现：${recipe.summary}` : `${theme.name}区域，第 ${level} 关：${recipe.summary}`
+    message: boss
+      ? `${theme.protocol}异常：${boss.name} 出现。${recipe.summary}`
+      : `${theme.name}，第 ${level} 关：${recipe.summary}`
   };
 }
 
@@ -84,7 +87,8 @@ export function createEnemy(typeId, { level, index, theme }) {
 }
 
 export function createBoss({ level, theme, spec = getBossSpec(level, theme) }) {
-  const maxHealth = 180 + level * 34 + THEMES.indexOf(theme) * 80;
+  const themeIndex = Math.max(0, THEMES.findIndex((candidate) => candidate.name === theme.name));
+  const maxHealth = 180 + level * 34 + themeIndex * 80;
   return {
     name: spec.name,
     rank: 'boss',

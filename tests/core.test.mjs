@@ -203,7 +203,7 @@ test('weapon evolution requires the paired catalyst and max weapon level', () =>
 
   const evolved = tryEvolveWeapon('basic_knife', 5, ['attack_core']);
   assert.equal(evolved.id, 'wind_blade_array');
-  assert.equal(evolved.name, '疾风刀阵');
+  assert.equal(evolved.name, '绿焰刀阵');
 });
 
 test('upgrades consume the correct gem type and refuse unaffordable upgrades', () => {
@@ -233,6 +233,98 @@ test('max level weapon upgrades do not consume ultimate gems', () => {
   assert.equal(result.reason, 'max-level');
   assert.equal(progression.weaponLevel, 5);
   assert.equal(gems.ultimate, 2);
+});
+
+test('time blade size upgrade visibly enlarges blades without resizing the player', () => {
+  const engine = Object.create(GameEngine.prototype);
+  engine.progression = createPlayerProgression();
+  engine.gems = { normal: 2, ultimate: 0, advanced: 0, shield: 0 };
+  engine.player = {
+    x: 100,
+    y: 100,
+    width: 20,
+    height: 20,
+    dualWield: false,
+    pose: 'idle',
+    poseMs: 0
+  };
+  engine.activeWeaponId = 'basic_knife';
+  engine.weaponLevels = { basic_knife: 1 };
+  engine.weaponEvolutions = {};
+  engine.enemyProjectiles = [];
+  engine.playerProjectiles = [];
+  engine.enemies = [];
+  engine.boss = null;
+  engine.worldTimeMs = 1000;
+  engine.lastShotAt = -Infinity;
+  engine.threat = {
+    modifiers: {
+      playerCooldownMultiplier: 1
+    }
+  };
+  engine.particles = {
+    burst() {},
+    text() {}
+  };
+  engine.time = {
+    queueActionTime() {}
+  };
+  engine.ui = {
+    updateUpgradeOptions() {},
+    setUpgradeFeedback() {}
+  };
+
+  engine.performUpgrade('bulletSize');
+  engine.tryShoot();
+
+  const baseSize = getWeaponStats('basic_knife', 1).projectileSize;
+  assert.equal(engine.progression.bulletSizeBonus, 2);
+  assert.equal(engine.player.width, 20);
+  assert.equal(engine.player.height, 20);
+  assert.equal(engine.playerProjectiles[0].width, baseSize + 2);
+  assert.equal(engine.playerProjectiles[0].height, baseSize + 2);
+});
+
+test('upgrade menu can be toggled closed with U while it is open', () => {
+  const engine = Object.create(GameEngine.prototype);
+  let visible = true;
+
+  engine.state = 'playing';
+  engine.paused = false;
+  engine.upgradeOpen = true;
+  engine.input = {
+    consume: (code) => code === 'KeyU'
+  };
+  engine.ui = {
+    showUpgrade(nextVisible) {
+      visible = nextVisible;
+    }
+  };
+
+  engine.handleGlobalInput();
+
+  assert.equal(engine.upgradeOpen, false);
+  assert.equal(visible, false);
+});
+
+test('resetting a run clears shot cooldown so restarted games can fire immediately', () => {
+  const engine = Object.create(GameEngine.prototype);
+  engine.messagePriorityMs = 0;
+  engine.lastShotAt = 5000;
+  engine.skillReadyAt = 8000;
+  engine.particles = {
+    burst() {},
+    text() {}
+  };
+
+  engine.resetRun('normal');
+
+  assert.equal(engine.lastShotAt, -Infinity);
+  assert.equal(engine.skillReadyAt, 0);
+
+  engine.tryShoot();
+
+  assert.ok(engine.playerProjectiles.length > 0);
 });
 
 test('combo tracker grants milestone rewards and resets after the combo window', () => {

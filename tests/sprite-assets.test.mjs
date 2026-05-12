@@ -11,12 +11,13 @@ import {
   validateSpriteAsset
 } from '../js/game/sprite-assets.js';
 
-test('player samurai poses are valid pixel assets', () => {
+test('player anchor zero poses are valid pixel assets', () => {
   for (const pose of PLAYER_POSES) {
     const sprite = getPlayerSprite(pose);
 
     assert.equal(validateSpriteAsset(sprite), true, pose);
-    assert.equal(sprite.identity, 'human_samurai');
+    assert.equal(sprite.identity, 'anchor_zero');
+    assert.equal(sprite.core, '静止核心');
     assert.equal(sprite.hasFrame, false);
   }
 });

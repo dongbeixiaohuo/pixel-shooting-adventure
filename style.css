@@ -94,7 +94,7 @@ button:disabled {
   top: 16px;
   left: 50%;
   transform: translateX(-50%);
-  width: min(760px, calc(100vw - 24px));
+  width: min(792px, calc(100vw - 24px));
   display: flex;
   justify-content: space-between;
   gap: 12px;
@@ -120,6 +120,15 @@ button:disabled {
   color: #dcefff;
   font-size: 12px;
   line-height: 1;
+}
+
+.chapter-hud {
+  gap: 8px;
+  color: #bdd6cd;
+}
+
+.chapter-hud strong {
+  color: var(--yellow);
 }
 
 .health {
@@ -281,6 +290,21 @@ h2 {
   line-height: 1.6;
 }
 
+.prologue {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid rgba(151, 255, 214, 0.22);
+  color: #bdd6cd;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.prologue p {
+  margin: 0;
+}
+
 .menu-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -304,7 +328,30 @@ h2 {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 18px;
+  margin-bottom: 12px;
+}
+
+.upgrade-feedback {
+  min-height: 36px;
+  margin: 0 0 14px;
+  padding: 9px 11px;
+  border: 1px solid rgba(151, 255, 214, 0.18);
+  background: rgba(8, 20, 36, 0.72);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.upgrade-feedback[data-tone="success"] {
+  border-color: rgba(0, 255, 136, 0.54);
+  color: #c9ffdf;
+  background: rgba(0, 255, 136, 0.11);
+}
+
+.upgrade-feedback[data-tone="error"] {
+  border-color: rgba(255, 61, 90, 0.58);
+  color: #ffd1d8;
+  background: rgba(255, 61, 90, 0.12);
 }
 
 .icon-button {
@@ -383,6 +430,17 @@ h2 {
   gap: 12px;
   padding: 12px;
   text-align: left;
+}
+
+.upgrade-option[data-affordable="false"] {
+  color: #50635e;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.upgrade-option[data-affordable="false"]:hover {
+  border-color: rgba(255, 61, 90, 0.42);
+  background: rgba(255, 61, 90, 0.08);
+  transform: none;
 }
 
 .upgrade-option span {

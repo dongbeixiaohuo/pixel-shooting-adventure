@@ -1,3 +1,5 @@
+import { getBossSpecForLevel } from './narrative-data.js';
+
 const RECIPES = [
   {
     minLevel: 1,
@@ -94,39 +96,7 @@ export function buildEnemyTypePlan({ level, mode, count }) {
 }
 
 export function getBossSpec(level, theme) {
-  if (level === 5) {
-    return {
-      name: '节奏守门人',
-      archetype: 'rhythm_gatekeeper',
-      color: '#ffcd54',
-      timeRule: 'shooting_charges_boss'
-    };
-  }
-
-  if (level === 10) {
-    return {
-      name: '时间裂隙守卫',
-      archetype: 'time_combo_gate',
-      color: '#ffd166',
-      timeRule: 'warped_sniper_lines'
-    };
-  }
-
-  if (level === 15) {
-    return {
-      name: '森林守护者',
-      archetype: 'forest_guardian_trial',
-      color: '#31d17f',
-      timeRule: 'pressure_vines'
-    };
-  }
-
-  return {
-    name: theme.boss,
-    archetype: 'theme_boss',
-    color: theme.enemyColor,
-    timeRule: 'phase_barrage'
-  };
+  return getBossSpecForLevel(level, theme);
 }
 
 export function getEnemyRole(type) {

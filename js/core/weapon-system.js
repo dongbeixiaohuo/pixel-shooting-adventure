@@ -3,8 +3,8 @@ import { clamp, normalize, rotate } from './math.js';
 export const WEAPONS = {
   basic_knife: {
     id: 'basic_knife',
-    name: '风刃',
-    branchName: '风刃',
+    name: '符文投射刃',
+    branchName: '生命系',
     branchColor: '#5ee7ff',
     baseDamage: 5,
     baseCooldownMs: 200,
@@ -14,14 +14,14 @@ export const WEAPONS = {
     catalyst: 'attack_core',
     evolution: {
       id: 'wind_blade_array',
-      name: '疾风刀阵',
+      name: '绿焰刀阵',
       color: '#96fff0'
     }
   },
   combat_knife: {
     id: 'combat_knife',
-    name: '雷切',
-    branchName: '雷切',
+    name: '棱镜战斗刃',
+    branchName: '奥术系',
     branchColor: '#ffcd54',
     baseDamage: 8,
     baseCooldownMs: 180,
@@ -31,14 +31,14 @@ export const WEAPONS = {
     catalyst: 'speed_core',
     evolution: {
       id: 'silver_tempest',
-      name: '银色风暴',
+      name: '棱镜风暴',
       color: '#f3f7ff'
     }
   },
   pierce_lance: {
     id: 'pierce_lance',
-    name: '炎断',
-    branchName: '炎断',
+    name: '炎阳断刃',
+    branchName: '炎阳系',
     branchColor: '#ff8a5c',
     baseDamage: 12,
     baseCooldownMs: 320,
@@ -55,8 +55,8 @@ export const WEAPONS = {
   },
   orbit_blade: {
     id: 'orbit_blade',
-    name: '影轮',
-    branchName: '影轮',
+    name: '回声轮刃',
+    branchName: '回声系',
     branchColor: '#8d7cff',
     baseDamage: 7,
     baseCooldownMs: 420,
@@ -67,7 +67,7 @@ export const WEAPONS = {
     catalyst: 'magnet_core',
     evolution: {
       id: 'permanent_orbit',
-      name: '永续轨道刃',
+      name: '永续回声环',
       color: '#42ffac'
     }
   }

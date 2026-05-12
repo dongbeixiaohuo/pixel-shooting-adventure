@@ -20,207 +20,272 @@ const PLAYER_SPRITES = Object.freeze({
     '....K.....',
     '...KKK....',
     '..KSSSK...',
-    '..SWWWS.Y.',
-    '.GGWGG.YY.',
-    'GGGKG.YY..',
-    '.GGGGY....',
+    '..SWCWS.Y.',
+    '.KWPCKW.YY',
+    'KKKWCW.YY.',
+    '.KWPYK....',
     '..K.K.....',
-    '.K...K....',
-    'C.....C...'
+    '.C...C....',
+    'C..P..C...'
   ], '#00ff88', {
-    identity: 'human_samurai',
-    hasFrame: false
+    identity: 'anchor_zero',
+    narrativeRole: '锚点零号',
+    protocolTag: 'zero_point',
+    hasFrame: false,
+    core: '静止核心'
   }),
 
   move: makeSprite([
     '....K.....',
     '...KKK....',
     '..KSSSK...',
-    '..SWWWSY..',
-    '..GGWGGYY.',
-    '.GGGKGY...',
-    'GGGGY.....',
+    '..SWCWSY..',
+    '..KWPCWYY.',
+    '.KKKWCY...',
+    'CKWPYK....',
     '..KK......',
-    '.K..K.....',
-    'C....C....'
+    '.C..K.....',
+    'C.P..C....'
   ], '#00ff88', {
-    identity: 'human_samurai',
-    hasFrame: false
+    identity: 'anchor_zero',
+    narrativeRole: '锚点零号',
+    protocolTag: 'zero_point',
+    hasFrame: false,
+    core: '静止核心'
   }),
 
   shoot: makeSprite([
     '....K.....',
     '...KKK....',
     '..KSSSK...',
-    '..SWWWS...',
-    '.GGWGGYYYY',
-    'GGGKG..YY.',
-    '.GGGG.....',
+    '..SWCWSYYY',
+    '.KWPCKWYYY',
+    'KKKWCWYYYY',
+    '.KWPYK.YY.',
     '..K.K.....',
-    '.K...K....',
-    'C.....C...'
+    '.C...C....',
+    'C..P..C...'
   ], '#00ff88', {
-    identity: 'human_samurai',
-    hasFrame: false
+    identity: 'anchor_zero',
+    narrativeRole: '锚点零号',
+    protocolTag: 'zero_point',
+    hasFrame: false,
+    core: '静止核心'
   }),
 });
 
 const SPRITES = Object.freeze({
   charger: makeSprite([
-    'R......R',
-    'RRRKKRRR',
-    'RROKKORR',
-    'RRRRRRRR',
-    '.RRRRRR.',
-    '.R.RR.R.',
-    'R..RR..R',
-    'R......R'
-  ], '#ff6f5c'),
+    'G..RR..G',
+    'GGRKKRGG',
+    'GRWKKWRG',
+    'RRRGGRRR',
+    '.RGGGRR.',
+    'G.RRR.G.',
+    'G..RR..G',
+    'G......G'
+  ], '#31d17f', {
+    narrativeRole: '裂根兽',
+    protocolTag: 'life',
+    silhouette: 'root_beast'
+  }),
 
   dodger: makeSprite([
-    '...P....',
-    '..PPP...',
-    '.PPKPP..',
-    'PPPKPPP.',
-    '.PPPPP..',
+    '...G....',
+    '..GPG...',
+    '.GPKPG..',
+    'GPPKPPG.',
+    '.GPPPG..',
     '..P.P...',
-    '.P...P..',
+    '.G...G..',
     '........'
-  ], '#8d7cff'),
+  ], '#8d7cff', {
+    narrativeRole: '闪叶猎手',
+    protocolTag: 'life',
+    silhouette: 'leaf_stalker'
+  }),
 
   sniper: makeSprite([
-    '....YY..',
-    '...YKY..',
-    '..YKKY..',
+    '..YYYY..',
+    '.YOKKOY.',
+    'YOKKKKOY',
     'YYYYYYYY',
     '..YKKY..',
-    '...YKY..',
+    '.Y.KK.Y.',
     '....Y...',
     '........'
-  ], '#ffcd54'),
+  ], '#ffcd54', {
+    narrativeRole: '日冕观测者',
+    protocolTag: 'sun',
+    silhouette: 'solar_scope'
+  }),
 
   tank: makeSprite([
-    '..MMMM..',
-    '.MKKKKM.',
-    'MMWMMWMM',
-    'MMMMMMMM',
-    'MMKMMKMM',
-    '.MMMMMM.',
-    '..M..M..',
-    '.M....M.'
-  ], '#f05c8a'),
+    '..GGGG..',
+    '.GKKKKG.',
+    'GGWGGWGG',
+    'GGMGGMGG',
+    'GGKGGKGG',
+    '.GGGGGG.',
+    '..G..G..',
+    '.G....G.'
+  ], '#31d17f', {
+    narrativeRole: '树甲守卫',
+    protocolTag: 'life',
+    silhouette: 'bark_armor'
+  }),
 
   speedster: makeSprite([
-    '..C.....',
-    '.CCC....',
-    '..CCC...',
-    '...CCC..',
-    '..CCC...',
-    '.CCC....',
-    'C..C....',
+    '..G.....',
+    '.GCG....',
+    '..GCG...',
+    '...GCG..',
+    '..GCG...',
+    '.GCG....',
+    'G..G....',
     '........'
-  ], '#5ee7ff'),
+  ], '#5ee7ff', {
+    narrativeRole: '绿焰幼体',
+    protocolTag: 'life',
+    silhouette: 'greenflame_runner'
+  }),
 
   support: makeSprite([
-    '...G....',
-    '..GGG...',
-    '.GWWWG..',
-    'GGWWWGG.',
-    '.GWWWG..',
-    '..GGG...',
-    '...G....',
-    '...G....'
-  ], '#7dff9b'),
+    '...Y....',
+    '..YGY...',
+    '.YGWGY..',
+    'GGWCWGG.',
+    '.YGWGY..',
+    '..YGY...',
+    '.G...G..',
+    '........'
+  ], '#7dff9b', {
+    narrativeRole: '灵蜂祭司',
+    protocolTag: 'life',
+    silhouette: 'spirit_bee'
+  }),
 
   shield_guard: makeSprite([
     '..TTTT..',
-    '.TWWWWT.',
+    '.TYWWYT.',
     'TWWKKWWT',
-    'TWWTTWWT',
+    'TTYCCYTT',
     '.TWWWWT.',
     '..TTTT..',
     '..T..T..',
     '.T....T.'
-  ], '#74ffd6'),
+  ], '#74ffd6', {
+    narrativeRole: '晶盾矿卫',
+    protocolTag: 'sun',
+    silhouette: 'crystal_shield'
+  }),
 
   hazard: makeSprite([
-    '..MMMM..',
+    '..MKKM..',
     '.MKKKKM.',
     'MMKWWKMM',
     'MKWMMWKM',
-    'MKWMMWKM',
+    'MKWPPWKM',
     'MMKWWKMM',
     '.MKKKKM.',
-    '..MMMM..'
-  ], '#ff58d2'),
+    '..MKKM..'
+  ], '#ff58d2', {
+    narrativeRole: '裂隙胃囊',
+    protocolTag: 'gravity',
+    silhouette: 'rift_maw'
+  }),
 
   splitter: makeSprite([
     '...C....',
-    '..CCC...',
-    '.CCWCC..',
-    'CCWKWCC.',
-    '.CCWCC..',
-    '..CCC...',
+    '..CPC...',
+    '.CPWPC..',
+    'CPWKWPC.',
+    '.CPWPC..',
+    '..CPC...',
     '.C.C.C..',
-    'C.....C.'
-  ], '#44f5ff'),
+    'C..P..C.'
+  ], '#44f5ff', {
+    narrativeRole: '回声复制体',
+    protocolTag: 'echo',
+    silhouette: 'memory_clone'
+  }),
 
   time_warper: makeSprite([
     '..YYYY..',
     '.YKKKKY.',
     'YKYWWKY.',
-    'YKYYYYY.',
-    'YKYYKKY.',
+    'YKYCYYK.',
+    'YKYYCKY.',
     'YKYWWKY.',
     '.YKKKKY.',
-    '..YYYY..'
-  ], '#ffd166')
+    '..Y..Y..'
+  ], '#ffd166', {
+    narrativeRole: '旧秒术士',
+    protocolTag: 'time',
+    silhouette: 'broken_clock'
+  })
 });
 
 const BOSS_SPRITES = Object.freeze({
   rhythm_gatekeeper: makeSprite([
-    '..YYYY..',
-    '.YWWWWY.',
-    'YWYKKYWY',
-    'YKKYYKKY',
-    'YKKYYKKY',
-    'YWYKKYWY',
-    '.YWWWWY.',
-    '..Y..Y..'
-  ], '#ffcd54'),
+    '..GGGG..',
+    '.GKKKKG.',
+    'GGYKKYGG',
+    'GKKCCKKG',
+    'GKGYYGKG',
+    'GGGKKGGG',
+    '.G.GG.G.',
+    'G......G'
+  ], '#31d17f', {
+    bossRole: '藤冠猎手',
+    protocolTag: 'life',
+    silhouette: 'vine_crown_hunter'
+  }),
 
   time_combo_gate: makeSprite([
-    '..YCCY..',
-    '.YCKKCY.',
-    'YCKYYKCY',
-    'CKYCCYKC',
-    'CKYCCYKC',
-    'YCKYYKCY',
-    '.YCKKCY.',
-    '..YCCY..'
-  ], '#ffd166'),
+    '..CPCP..',
+    '.CPKKPC.',
+    'CPKYYKPC',
+    'PKYCCYKP',
+    'PKYCCYKP',
+    'CPKYYKPC',
+    '.CPKKPC.',
+    '..CPCP..'
+  ], '#58d6ff', {
+    bossRole: '锚点/回声复合体',
+    protocolTag: 'echo',
+    silhouette: 'anchor_echo_gate'
+  }),
 
   forest_guardian_trial: makeSprite([
-    '..GGGG..',
-    '.GWWWWG.',
-    'GGGKKGGG',
-    'GWGYYGWG',
-    'GGGYYGGG',
     '.GGGGGG.',
-    '..G..G..',
-    '.G....G.'
-  ], '#31d17f'),
+    'GGWGGWGG',
+    'GGGKKGGG',
+    'GWGCCGWG',
+    'GGGYYGGG',
+    'GGGGGGGG',
+    '.G.GG.G.',
+    'G..GG..G'
+  ], '#31d17f', {
+    bossRole: '翠核母树 伊芙拉',
+    protocolTag: 'life',
+    silhouette: 'mother_tree_core'
+  }),
 
   theme_boss: makeSprite([
     '..WWWW..',
     '.WKKKKW.',
     'WKWGGWKW',
-    'WKGYYGKW',
-    'WKGYYGKW',
+    'WKGCYGKW',
+    'WKGYCGKW',
     'WKWGGWKW',
     '.WKKKKW.',
     '..WWWW..'
-  ], '#aeb8ff')
+  ], '#aeb8ff', {
+    bossRole: '协议核心',
+    protocolTag: 'protocol',
+    silhouette: 'prism_core'
+  })
 });
 
 export const BOSS_SPRITE_KEYS = Object.freeze(Object.keys(BOSS_SPRITES));

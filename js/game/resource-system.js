@@ -1,5 +1,6 @@
 import { rectsIntersect } from '../core/math.js';
 import { WEAPONS, WEAPON_ORDER } from '../core/weapon-system.js';
+import { GEM_LABELS } from './narrative-data.js';
 import { GEM_META } from './world-data.js';
 
 export function createGemDrop(x, y, type, random = Math.random) {
@@ -92,11 +93,5 @@ export function getBossGemDrops(level = 5) {
 }
 
 export function getGemName(type) {
-  return {
-    normal: '普通宝石',
-    ultimate: '终极宝石',
-    advanced: '高级宝石',
-    shield: '护盾宝石',
-    weapon: '武器宝石'
-  }[type] ?? type;
+  return GEM_LABELS[type] ?? type;
 }

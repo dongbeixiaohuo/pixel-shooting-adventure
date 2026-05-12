@@ -4,16 +4,17 @@ import assert from 'node:assert/strict';
 import { buildEncounter, createEnemy, getThemeForLevel } from '../js/game/encounter-system.js';
 
 test('theme changes every ten levels in a stable order', () => {
-  assert.equal(getThemeForLevel(1).name, '森林');
-  assert.equal(getThemeForLevel(10).name, '森林');
-  assert.equal(getThemeForLevel(11).name, '沙漠');
-  assert.equal(getThemeForLevel(21).name, '海洋');
+  assert.equal(getThemeForLevel(1).name, '绿焰森林');
+  assert.equal(getThemeForLevel(10).name, '绿焰森林');
+  assert.equal(getThemeForLevel(11).name, '白昼沙漠');
+  assert.equal(getThemeForLevel(21).name, '回声海');
 });
 
 test('normal levels generate enemies without a boss', () => {
   const encounter = buildEncounter({ level: 4, mode: 'normal' });
 
-  assert.equal(encounter.theme.name, '森林');
+  assert.equal(encounter.theme.name, '绿焰森林');
+  assert.equal(encounter.theme.protocol, '生命协议');
   assert.equal(encounter.boss, null);
   assert.ok(encounter.enemies.length >= 5);
   assert.equal(encounter.recipeId, 'sniper_intro');
@@ -21,16 +22,24 @@ test('normal levels generate enemies without a boss', () => {
   assert.ok(encounter.message.includes('第 4 关'));
 });
 
-test('the fifth level generates the rhythm gatekeeper boss prototype', () => {
+test('the fifth level generates the greenwood mid boss', () => {
   const encounter = buildEncounter({ level: 5, mode: 'normal' });
 
   assert.ok(encounter.boss);
   assert.equal(encounter.boss.rank, 'boss');
-  assert.equal(encounter.boss.name, '节奏守门人');
+  assert.equal(encounter.boss.name, '藤冠猎手');
   assert.equal(encounter.boss.archetype, 'rhythm_gatekeeper');
   assert.equal(encounter.recipeId, 'rhythm_gatekeeper');
   assert.ok(encounter.enemies.length >= 4);
   assert.ok(encounter.message.includes('出现'));
+});
+
+test('the tenth level generates the greenwood chapter boss', () => {
+  const encounter = buildEncounter({ level: 10, mode: 'normal' });
+
+  assert.ok(encounter.boss);
+  assert.equal(encounter.boss.name, '翠核母树 伊芙拉');
+  assert.equal(encounter.boss.archetype, 'forest_guardian_trial');
 });
 
 test('priority lanes combine support and shield enemies before time warpers', () => {

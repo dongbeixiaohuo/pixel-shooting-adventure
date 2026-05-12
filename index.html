@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Pixel Shooting Adventure</title>
+  <title>棱镜纪元：时骸猎手</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main class="game-shell" aria-label="Pixel Shooting Adventure">
+  <main class="game-shell" aria-label="棱镜纪元：时骸猎手">
     <canvas id="gameCanvas" width="800" height="600"></canvas>
 
     <section class="hud" aria-label="游戏状态">
@@ -19,13 +19,17 @@
         </span>
       </div>
       <div class="hud-group gems">
-        <span><i class="gem normal"></i><strong id="normalGems">0</strong></span>
-        <span><i class="gem ultimate"></i><strong id="ultimateGems">0</strong></span>
-        <span><i class="gem advanced"></i><strong id="advancedGems">0</strong></span>
-        <span><i class="gem shield"></i><strong id="shieldGems">0</strong></span>
+        <span title="生命晶尘"><i class="gem normal"></i><strong id="normalGems">0</strong></span>
+        <span title="奥术晶核"><i class="gem ultimate"></i><strong id="ultimateGems">0</strong></span>
+        <span title="魂质碎片"><i class="gem advanced"></i><strong id="advancedGems">0</strong></span>
+        <span title="静滞棱片"><i class="gem shield"></i><strong id="shieldGems">0</strong></span>
+      </div>
+      <div class="hud-group chapter-hud">
+        <span><strong id="chapterValue">绿焰森林</strong></span>
+        <span id="protocolValue">生命协议</span>
       </div>
       <div class="hud-group">
-        <span>武器 <strong id="weaponValue">基础刀 Lv.1</strong></span>
+        <span>武器 <strong id="weaponValue">符文投射刃 Lv.1</strong></span>
         <span>连击 <strong id="comboValue">0x</strong></span>
         <button id="openUpgradeBtn" class="hud-button" type="button">升级 U</button>
       </div>
@@ -46,8 +50,12 @@
     <section id="menu" class="overlay menu">
       <div class="panel">
         <p class="eyebrow">Time Moves Only When You Move</p>
-        <h1>Pixel Shooting Adventure</h1>
-        <p class="summary">移动才会推进世界。停下观察弹道，移动触发混战，用宝石构筑武器和生存能力。</p>
+        <h1>棱镜纪元：时骸猎手</h1>
+        <p class="summary">你是锚点零号。停下时世界冻结，移动时五大协议重新苏醒。前进会带来危险，但停下只会让世界永远腐烂。</p>
+        <div class="prologue">
+          <p>世界曾经不会死亡。人们把生命写进水晶，把记忆沉入海洋，把山脉变成重力锚。</p>
+          <p>最后，他们决定连时间也应该服从文明。现在，只有你能让时间流动。</p>
+        </div>
         <div class="menu-actions">
           <button id="startNormalBtn" class="primary">普通模式</button>
           <button id="startSurvivalBtn">生存模式</button>
@@ -88,6 +96,7 @@
           <h2>升级选择</h2>
           <button id="closeUpgradeBtn" class="icon-button" aria-label="关闭升级面板">×</button>
         </div>
+        <p id="upgradeFeedback" class="upgrade-feedback" data-tone="idle">选择一项强化，消耗对应晶体。</p>
         <div id="upgradeOptions" class="upgrade-options"></div>
       </div>
     </section>

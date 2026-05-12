@@ -1,11 +1,11 @@
 export const UPGRADE_DEFINITIONS = {
   speed: {
-    label: '移动速度',
+    label: '锚点步幅',
     gemType: 'normal',
     cost: 3
   },
   bulletSize: {
-    label: '子弹尺寸',
+    label: '时间刃尺寸',
     gemType: 'normal',
     cost: 2
   },
@@ -15,17 +15,17 @@ export const UPGRADE_DEFINITIONS = {
     cost: 2
   },
   shootingSpeed: {
-    label: '射击速度',
+    label: '释放间隔',
     gemType: 'ultimate',
     cost: 2
   },
   health: {
-    label: '生命值',
+    label: '生命容器',
     gemType: 'advanced',
     cost: 1
   },
   shield: {
-    label: '护盾充能',
+    label: '静滞护盾',
     gemType: 'shield',
     cost: 1
   }
@@ -78,7 +78,7 @@ export function applyUpgrade(progression, gems, upgradeId) {
       break;
     case 'bulletSize':
       progression.bulletSizeLevel += 1;
-      progression.bulletSizeBonus += 1;
+      progression.bulletSizeBonus += 2;
       break;
     case 'weapon':
       progression.weaponLevel = Math.min(5, progression.weaponLevel + 1);

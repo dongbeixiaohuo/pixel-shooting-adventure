@@ -190,7 +190,7 @@ test('rhythm gatekeeper gains extra charge from action pulses', () => {
 
 function createTestBoss(overrides = {}) {
   return {
-    name: '节奏守门人',
+    name: '藤冠猎手',
     rank: 'boss',
     archetype: 'rhythm_gatekeeper',
     x: 700,

@@ -10,6 +10,7 @@ import { updateBoss as updateBossBehavior, updateEnemies as updateEnemyBehaviors
 import { buildEncounter, getThemeForLevel } from './encounter-system.js';
 import { InputManager } from './input-manager.js';
 import { updateGems, updateProjectiles } from './motion-system.js';
+import { GEM_LABELS, GAME_TITLE, getBossDeathLine, getChapterForLevel, getLevelIntroLine, getMemoryFragment } from './narrative-data.js';
 import { ParticleSystem } from './particle-system.js';
 import { Renderer } from './renderer.js';
 import { addGems as addGemReward, collectGems, createGemDrop, createWeaponGemDrop, getBossGemDrops, getEnemyGemDrops, getGemName } from './resource-system.js';
@@ -28,6 +29,7 @@ export class GameEngine {
     this.skillReadyAt = 0;
     this.diagnosticsVisible = false;
     this.message = '选择模式开始。';
+    this.messagePriorityMs = 0;
     this.state = 'menu';
     this.paused = false;
     this.upgradeOpen = false;
@@ -109,6 +111,9 @@ export class GameEngine {
     this.score = 0;
     this.worldTimeMs = 0;
     this.nextLevelDelayMs = 0;
+    this.lastShotAt = -Infinity;
+    this.skillReadyAt = 0;
+    this.messagePriorityMs = 0;
     this.time = new TimeController();
     this.combo = new ComboTracker();
     this.progression = createPlayerProgression();
@@ -123,10 +128,12 @@ export class GameEngine {
     this.enemies = [];
     this.gemsOnMap = [];
     this.boss = null;
+    this.memoryFragments = [];
+    this.seenChapterIds = new Set();
     this.player = this.createPlayer();
     this.threat = calculateThreat({ level: 1, enemies: [], projectiles: [], boss: null, timePressure: 0 });
     this.timeState = this.time.getState();
-    this.message = mode === 'survival' ? '生存模式：波次会持续增强。' : '普通模式：每 5 关出现 Boss。';
+    this.setMessage(mode === 'survival' ? '生存模式：波次会持续增强。' : '普通模式：每 5 关出现 Boss。');
   }
 
   createPlayer() {
@@ -161,12 +168,17 @@ export class GameEngine {
       }
     }
 
-    if (this.paused || this.upgradeOpen) {
+    if (this.input.consume('KeyU')) {
+      if (this.upgradeOpen) {
+        this.closeUpgrade();
+      } else if (!this.paused) {
+        this.openUpgrade();
+      }
       return;
     }
 
-    if (this.input.consume('KeyU')) {
-      this.openUpgrade();
+    if (this.paused || this.upgradeOpen) {
+      return;
     }
 
     if (this.input.consume('KeyQ')) {
@@ -176,7 +188,7 @@ export class GameEngine {
     if (this.input.consume('KeyE')) {
       this.player.dualWield = true;
       this.player.dualWieldMs = 3600;
-      this.message = '双持启动。';
+      this.setMessage('双持启动。', 1200);
     }
 
     if (this.input.consume('KeyR')) {
@@ -199,6 +211,7 @@ export class GameEngine {
 
   update(deltaMs) {
     const movementDistance = this.movePlayer(deltaMs);
+    this.messagePriorityMs = Math.max(0, this.messagePriorityMs - deltaMs);
 
     if (this.input.wantsShoot()) {
       this.tryShoot();
@@ -319,8 +332,7 @@ export class GameEngine {
     });
 
     for (const projectile of projectiles) {
-      projectile.width += this.progression.bulletSizeBonus;
-      projectile.height += this.progression.bulletSizeBonus;
+      this.applyPlayerProjectileUpgrades(projectile);
       this.playerProjectiles.push(projectile);
     }
 
@@ -348,11 +360,12 @@ export class GameEngine {
         direction: { x: Math.cos(angle), y: Math.sin(angle) },
         owner: 'player'
       });
+      this.applyPlayerProjectileUpgrades(bullets[0]);
       this.playerProjectiles.push(bullets[0]);
     }
 
     this.particles.burst(center.x, center.y, '#ffffff', 28, { lifeMs: 500 });
-    this.message = '武器技能释放。';
+    this.setMessage('武器技能释放。', 1200);
     this.queueAction('weaponSkill');
   }
 
@@ -363,12 +376,26 @@ export class GameEngine {
     }
     this.activeWeaponId = next;
     this.progression.weaponLevel = this.weaponLevels[this.activeWeaponId];
-    this.message = `切换武器：${this.getWeaponDisplay().name}`;
+    this.setMessage(`切换武器：${this.getWeaponDisplay().name}`, 1200);
     this.queueAction('switchWeapon');
   }
 
   queueAction(action) {
     this.time.queueActionTime(getActionTimeMs(action));
+  }
+
+  applyPlayerProjectileUpgrades(projectile) {
+    const sizeBonus = this.progression.bulletSizeBonus;
+    if (sizeBonus <= 0) {
+      return projectile;
+    }
+
+    projectile.width += sizeBonus;
+    projectile.height += sizeBonus;
+    if (Number.isFinite(projectile.radius)) {
+      projectile.radius += sizeBonus;
+    }
+    return projectile;
   }
 
   spawnLevel() {
@@ -379,9 +406,10 @@ export class GameEngine {
     this.nextLevelDelayMs = 0;
 
     const encounter = buildEncounter({ level: this.level, mode: this.mode });
+    const chapter = getChapterForLevel(this.level);
     this.enemies = encounter.enemies;
     this.boss = encounter.boss;
-    this.message = encounter.message;
+    this.setMessage(this.getLevelMessage(encounter, chapter), 2200);
 
     if (this.level === 1) {
       this.dropGem(210, this.player.y + 2, 'weapon', { weaponId: this.activeWeaponId });
@@ -417,7 +445,7 @@ export class GameEngine {
       onDamage: () => this.particles.burst(this.player.x, this.player.y, '#ff3d5a', 16),
       onShielded: () => {
         this.particles.burst(this.player.x, this.player.y, '#5ee7ff', 18);
-        this.message = '护盾抵消伤害。';
+        this.setMessage('护盾抵消伤害。', 1200);
       }
     });
 
@@ -445,6 +473,9 @@ export class GameEngine {
 
       this.particles.burst(gem.x, gem.y, gem.color, 8, { lifeMs: 360 });
       this.particles.text(gem.x, gem.y, `+1 ${getGemName(gem.type)}`, gem.color);
+      if (gem.type === 'advanced') {
+        this.setMessage(`魂质碎片：${this.unlockMemoryFragment()}`, 3200);
+      }
       const action = getGemPickupAction(gem.type);
       if (action) {
         this.queueAction(action);
@@ -481,7 +512,7 @@ export class GameEngine {
     }
     this.catalysts.push('speed_core', 'precision_core', 'magnet_core');
     this.boss = null;
-    this.message = 'Boss 击破，获得进化核心。';
+    this.setMessage(`${boss.name}：${getBossDeathLine(this.level, boss.name)}`, 3600);
   }
 
   dropGem(x, y, type, options = {}) {
@@ -497,23 +528,28 @@ export class GameEngine {
     addGemReward(this.gems, reward);
   }
 
+  setMessage(message, priorityMs = 0) {
+    this.message = message;
+    this.messagePriorityMs = Math.max(this.messagePriorityMs, priorityMs);
+  }
+
   applyWeaponGem(weaponId) {
     const result = applyWeaponGemPickup(this, weaponId);
     this.syncActiveWeaponProgression();
     const weapon = getWeaponStats(this.activeWeaponId, this.weaponLevels[this.activeWeaponId]);
 
     if (result.mode === 'reinforce') {
-      this.message = `${weapon.name} 强化至 Lv.${result.level}`;
+      this.setMessage(`${weapon.name} 强化至 Lv.${result.level}`, 1800);
       return;
     }
 
     if (result.mode === 'overflow') {
       this.addGems({ normal: 0, ultimate: 1, advanced: 0, shield: 0 });
-      this.message = `${weapon.name} 已满级，武器宝石转化为终极宝石。`;
+      this.setMessage(`${weapon.name} 已满级，武器棱核转化为${GEM_LABELS.ultimate}。`, 1800);
       return;
     }
 
-    this.message = `切换武器：${weapon.name} Lv.${result.level}，异色宝石降 1 级。`;
+    this.setMessage(`切换武器：${weapon.name} Lv.${result.level}，异色宝石降 1 级。`, 1800);
     this.queueAction('switchWeapon');
   }
 
@@ -523,6 +559,30 @@ export class GameEngine {
     return Math.random() < 0.72 ? this.activeWeaponId : WEAPON_ORDER[nextIndex];
   }
 
+  getLevelMessage(encounter, chapter) {
+    const intro = getLevelIntroLine(this.level);
+    if (intro) {
+      this.seenChapterIds.add(chapter.id);
+      return intro;
+    }
+
+    if (!this.seenChapterIds.has(chapter.id)) {
+      this.seenChapterIds.add(chapter.id);
+      return `${chapter.name}，${chapter.region}。${chapter.summary}`;
+    }
+
+    return encounter.message;
+  }
+
+  unlockMemoryFragment() {
+    const fragment = getMemoryFragment(this.level, this.memoryFragments.length);
+    this.memoryFragments.push({
+      level: this.level,
+      fragment
+    });
+    return fragment;
+  }
+
   advanceLevelIfClear(deltaMs) {
     if (this.enemies.length > 0 || this.boss) {
       return;
@@ -530,7 +590,7 @@ export class GameEngine {
 
     if (this.nextLevelDelayMs === 0) {
       this.nextLevelDelayMs = this.mode === 'survival' ? 2400 : 1600;
-      this.message = '区域清理完成，下一波准备中。';
+      this.setMessage('区域清理完成，下一波准备中。', 1200);
     }
 
     this.nextLevelDelayMs -= deltaMs;
@@ -544,26 +604,34 @@ export class GameEngine {
     this.syncActiveWeaponProgression();
     const result = applyUpgrade(this.progression, this.gems, upgradeId);
     if (!result.applied) {
-      this.message = result.reason === 'max-level' ? '当前武器已满级。' : '宝石不足，无法升级。';
+      const feedback = result.reason === 'max-level' ? '当前武器已满级。' : '宝石不足，无法升级。';
+      this.setMessage(feedback, 1200);
       this.refreshUpgradeOptions();
+      this.ui.setUpgradeFeedback?.(feedback, 'error');
       return;
     }
+
+    let feedback = '';
 
     if (upgradeId === 'weapon') {
       this.weaponLevels[this.activeWeaponId] = this.progression.weaponLevel;
       const evolution = tryEvolveWeapon(this.activeWeaponId, this.weaponLevels[this.activeWeaponId], this.catalysts);
       if (evolution) {
         this.weaponEvolutions[this.activeWeaponId] = evolution;
-        this.message = `武器进化：${evolution.name}`;
+        feedback = `武器进化：${evolution.name}`;
+        this.setMessage(feedback, 1800);
       } else {
-        this.message = `${this.getWeaponDisplay().name} 升至 Lv.${this.weaponLevels[this.activeWeaponId]}`;
+        feedback = `${this.getWeaponDisplay().name} 升至 Lv.${this.weaponLevels[this.activeWeaponId]}`;
+        this.setMessage(feedback, 1200);
       }
     } else {
       this.syncPlayerProgression(upgradeId);
-      this.message = `${result.upgrade.label} 已升级。`;
+      feedback = this.getUpgradeSuccessFeedback(upgradeId, result.upgrade);
+      this.setMessage(feedback, 1200);
     }
 
     this.refreshUpgradeOptions();
+    this.ui.setUpgradeFeedback?.(feedback, 'success');
   }
 
   refreshUpgradeOptions() {
@@ -583,6 +651,13 @@ export class GameEngine {
     if (upgradeId === 'shield') {
       this.player.shieldCharges = this.progression.shieldCharges;
     }
+  }
+
+  getUpgradeSuccessFeedback(upgradeId, upgrade) {
+    if (upgradeId === 'bulletSize') {
+      return `${upgrade.label} 已升级：刀气命中范围 +${this.progression.bulletSizeBonus}px。`;
+    }
+    return `${upgrade.label} 已升级。`;
   }
 
   getNearestTarget(origin) {
@@ -644,8 +719,8 @@ export class GameEngine {
   exportDiagnostics(download) {
     const snapshot = this.getSnapshot();
     if (!download) {
-      console.log('Pixel Shooting Adventure diagnostics', snapshot);
-      this.message = '诊断数据已输出到控制台。';
+      console.log(`${GAME_TITLE} diagnostics`, snapshot);
+      this.setMessage('诊断数据已输出到控制台。', 1200);
       return;
     }
 
@@ -665,6 +740,8 @@ export class GameEngine {
       level: this.level,
       score: this.score,
       theme: this.getTheme(),
+      chapter: getChapterForLevel(this.level),
+      latestMemory: this.memoryFragments.at(-1) ?? null,
       player: this.player,
       progression: this.progression,
       gems: this.gems,
@@ -680,7 +757,8 @@ export class GameEngine {
       boss: this.boss,
       particles: this.particles.particles,
       floaters: this.particles.floaters,
-      message: this.message
+      message: this.message,
+      messagePriorityMs: this.messagePriorityMs
     };
   }
 }
