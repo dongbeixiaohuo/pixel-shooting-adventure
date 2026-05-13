@@ -1,5 +1,5 @@
 export class InputManager {
-  constructor(target = window) {
+  constructor(target = globalThis.window) {
     this.target = target;
     this.keys = new Set();
     this.pressedThisFrame = new Set();
@@ -11,6 +11,10 @@ export class InputManager {
 
   attach() {
     const keydown = (event) => {
+      if (isEditableTarget(event.target)) {
+        return;
+      }
+
       if (!this.keys.has(event.code)) {
         this.pressedThisFrame.add(event.code);
       }
@@ -29,7 +33,11 @@ export class InputManager {
       this.pointer = { x: event.clientX, y: event.clientY };
     };
 
-    const pointerdown = () => {
+    const pointerdown = (event) => {
+      if (isEditableTarget(event.target)) {
+        return;
+      }
+
       this.mouseDown = true;
       this.pressedThisFrame.add('PointerPrimary');
     };
@@ -38,11 +46,11 @@ export class InputManager {
       this.mouseDown = false;
     };
 
-    window.addEventListener('keydown', keydown);
-    window.addEventListener('keyup', keyup);
-    window.addEventListener('pointermove', pointermove);
-    window.addEventListener('pointerdown', pointerdown);
-    window.addEventListener('pointerup', pointerup);
+    this.target.addEventListener('keydown', keydown);
+    this.target.addEventListener('keyup', keyup);
+    this.target.addEventListener('pointermove', pointermove);
+    this.target.addEventListener('pointerdown', pointerdown);
+    this.target.addEventListener('pointerup', pointerup);
 
     this.boundHandlers = [
       ['keydown', keydown],
@@ -114,7 +122,13 @@ function isGameKey(code) {
     'KeyE',
     'KeyR',
     'KeyU',
+    'KeyI',
     'Tab',
     'Escape'
   ].includes(code);
+}
+
+function isEditableTarget(target) {
+  const tagName = target?.tagName?.toUpperCase?.();
+  return target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(tagName);
 }

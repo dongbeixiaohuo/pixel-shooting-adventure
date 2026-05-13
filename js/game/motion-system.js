@@ -1,9 +1,11 @@
 import { distance, normalize } from '../core/math.js';
 import { WORLD } from './world-data.js';
 
-export function updateProjectiles(projectiles, deltaMs, player) {
+export function updateProjectiles(projectiles, deltaMs, player, options = {}) {
   for (const projectile of projectiles) {
     projectile.ageMs += deltaMs;
+
+    applyHoming(projectile, deltaMs, options.targets ?? []);
 
     if (projectile.returns && projectile.ageMs > projectile.lifeMs * 0.48) {
       const toPlayer = normalize({
@@ -25,6 +27,47 @@ export function updateProjectiles(projectiles, deltaMs, player) {
       projectiles.splice(i, 1);
     }
   }
+}
+
+function applyHoming(projectile, deltaMs, targets) {
+  const strength = projectile.homingStrength ?? 0;
+  const range = projectile.homingRange ?? 0;
+  if (strength <= 0 || range <= 0 || projectile.beam || projectile.zone || projectile.summon || targets.length === 0) {
+    return;
+  }
+
+  const projectileCenter = getCenter(projectile);
+  const target = targets
+    .filter(Boolean)
+    .map((entity) => ({
+      entity,
+      distance: distance(projectileCenter, getCenter(entity))
+    }))
+    .filter((candidate) => candidate.distance <= range)
+    .sort((a, b) => a.distance - b.distance)[0]?.entity;
+
+  if (!target) {
+    return;
+  }
+
+  const targetCenter = getCenter(target);
+  const speed = Math.hypot(projectile.vx, projectile.vy);
+  if (speed <= 0) {
+    return;
+  }
+
+  const desired = normalize({
+    x: targetCenter.x - projectileCenter.x,
+    y: targetCenter.y - projectileCenter.y
+  });
+  const blend = Math.min(1, strength * deltaMs / 1000);
+  const steered = normalize({
+    x: projectile.vx / speed * (1 - blend) + desired.x * blend,
+    y: projectile.vy / speed * (1 - blend) + desired.y * blend
+  });
+
+  projectile.vx = steered.x * speed;
+  projectile.vy = steered.y * speed;
 }
 
 export function updateGems(gemsOnMap, deltaMs, player) {
@@ -55,4 +98,11 @@ function shouldKeepProjectile(projectile) {
     projectile.y < WORLD.height + 80 &&
     projectile.pierceLeft !== 0
   );
+}
+
+function getCenter(entity) {
+  return {
+    x: entity.x + (entity.width ?? 0) / 2,
+    y: entity.y + (entity.height ?? 0) / 2
+  };
 }

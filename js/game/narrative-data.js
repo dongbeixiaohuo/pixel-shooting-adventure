@@ -13,6 +13,7 @@ export const GEM_LABELS = Object.freeze({
   ultimate: '奥术晶核',
   advanced: '魂质碎片',
   shield: '静滞棱片',
+  relic: '遗物密钥',
   weapon: '武器棱核'
 });
 

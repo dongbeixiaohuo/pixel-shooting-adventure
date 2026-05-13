@@ -16,6 +16,7 @@ export function createGemDrop(x, y, type, random = Math.random) {
     width: meta.size,
     height: meta.size,
     color: meta.color,
+    rarity: meta.rarity ?? 'currency',
     rotation: random() * Math.PI * 2
   };
 }
@@ -64,6 +65,13 @@ export function addGems(gems, reward) {
 
 export function getEnemyGemDrops(enemy, random = Math.random) {
   const drops = [];
+  const rareRoll = random();
+
+  if (enemy.rank === 'elite' && rareRoll < 0.04) {
+    drops.push('relic');
+  } else if ((enemy.type === 'time_warper' || enemy.type === 'splitter') && rareRoll < 0.025) {
+    drops.push('relic');
+  }
 
   if (enemy.rank === 'elite') {
     drops.push(random() < 0.35 ? 'ultimate' : 'normal');

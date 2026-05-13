@@ -19,6 +19,7 @@ export class Renderer {
     ctx.save();
     ctx.translate(offsetX, offsetY);
     this.drawBackground(state);
+    this.drawFocusField(state);
     this.drawTelegraphs(state);
     this.drawGems(state.gemsOnMap);
     this.drawProjectiles(state.enemyProjectiles);
@@ -26,7 +27,7 @@ export class Renderer {
     if (state.boss) this.drawBoss(state.boss);
     this.drawProjectiles(state.playerProjectiles);
     this.drawPlayer(state.player);
-    this.drawParticles(state.particles, state.floaters);
+    this.drawParticles(state.particles, state.floaters, state.rings);
     ctx.restore();
   }
 
@@ -64,6 +65,31 @@ export class Renderer {
       ctx.fillStyle = `rgba(255, 50, 60, ${state.threat.visuals.dangerAlpha})`;
       ctx.fillRect(0, 0, width, height);
     }
+  }
+
+  drawFocusField(state) {
+    const { ctx, width, height } = this;
+    const player = state.player;
+    const frozen = state.time?.tone === 'frozen';
+    const x = player.x + player.width / 2;
+    const y = player.y + player.height / 2;
+
+    ctx.save();
+    ctx.globalAlpha = frozen ? 0.44 : 0.28;
+    ctx.strokeStyle = frozen ? '#ff3d5a' : '#5ee7ff';
+    ctx.lineWidth = frozen ? 3 : 2;
+    ctx.setLineDash(frozen ? [10, 8] : [18, 14]);
+    ctx.beginPath();
+    ctx.arc(x, y, frozen ? 86 : 62, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const vignette = ctx.createRadialGradient(x, y, 80, x, y, Math.max(width, height) * 0.72);
+    vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vignette.addColorStop(1, state.presentation?.cinematic ? 'rgba(0, 0, 0, 0.42)' : 'rgba(0, 0, 0, 0.22)');
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
   }
 
   drawPlayer(player) {
@@ -137,6 +163,21 @@ export class Renderer {
   }
 
   drawPlayerProjectile(projectile) {
+    if (projectile.beam) {
+      this.drawBeamProjectile(projectile);
+      return;
+    }
+
+    if (projectile.zone) {
+      this.drawZoneProjectile(projectile);
+      return;
+    }
+
+    if (projectile.summon) {
+      this.drawSummonProjectile(projectile);
+      return;
+    }
+
     const { ctx } = this;
     const length = Math.max(16, projectile.width * 3.5);
     const thickness = Math.max(6, projectile.height + 2);
@@ -176,6 +217,81 @@ export class Renderer {
     ctx.fillRect(-length * 0.58, -thickness * 0.45, 4, thickness * 0.9);
     ctx.fillStyle = '#ffcd54';
     ctx.fillRect(-length * 0.64, -thickness * 0.3, 3, thickness * 0.6);
+    ctx.restore();
+  }
+
+  drawBeamProjectile(projectile) {
+    const { ctx } = this;
+
+    ctx.save();
+    ctx.shadowBlur = 24;
+    ctx.shadowColor = projectile.color;
+    ctx.globalAlpha = 0.32;
+    ctx.fillStyle = projectile.color;
+    ctx.fillRect(projectile.x, projectile.y - projectile.height * 0.8, projectile.width, projectile.height * 2.6);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#f7fbff';
+    ctx.fillRect(projectile.x, projectile.y, projectile.width, projectile.height);
+    ctx.fillStyle = projectile.color;
+    ctx.fillRect(projectile.x, projectile.y + projectile.height * 0.36, projectile.width, Math.max(2, projectile.height * 0.28));
+    ctx.restore();
+  }
+
+  drawZoneProjectile(projectile) {
+    const { ctx } = this;
+    const x = projectile.x + projectile.width / 2;
+    const y = projectile.y + projectile.height / 2;
+    const radius = projectile.zoneRadius ?? projectile.width / 2;
+
+    ctx.save();
+    ctx.shadowBlur = 18;
+    ctx.shadowColor = projectile.color;
+    ctx.globalAlpha = 0.2;
+    ctx.fillStyle = projectile.color;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.82;
+    ctx.strokeStyle = '#f7fbff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = projectile.color;
+    ctx.setLineDash([10, 7]);
+    ctx.beginPath();
+    ctx.arc(x, y, radius * 0.62, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.translate(x, y);
+    ctx.fillStyle = projectile.color;
+    drawCross(ctx, Math.max(12, radius * 0.28));
+    ctx.restore();
+  }
+
+  drawSummonProjectile(projectile) {
+    const { ctx } = this;
+    const x = projectile.x + projectile.width / 2;
+    const y = projectile.y + projectile.height / 2;
+    const radius = Math.max(projectile.width, projectile.height) / 2;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.shadowBlur = 18;
+    ctx.shadowColor = projectile.color;
+    ctx.fillStyle = '#071018';
+    ctx.strokeStyle = '#f7fbff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius + 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = projectile.color;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f7fbff';
+    ctx.fillRect(-1, -radius, 2, radius * 2);
     ctx.restore();
   }
 
@@ -325,8 +441,20 @@ export class Renderer {
     ctx.fillRect(-1, -10, 2, 16);
   }
 
-  drawParticles(particles, floaters) {
+  drawParticles(particles, floaters, rings = []) {
     const { ctx } = this;
+    for (const ring of rings) {
+      const progress = 1 - clamp(ring.lifeMs / ring.maxLifeMs, 0, 1);
+      const alpha = clamp(ring.lifeMs / ring.maxLifeMs, 0, 1);
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = ring.color;
+      ctx.lineWidth = Math.max(1, ring.lineWidth * alpha);
+      ctx.beginPath();
+      ctx.arc(ring.x, ring.y, ring.startRadius + (ring.radius - ring.startRadius) * progress, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
     for (const particle of particles) {
       const alpha = clamp(particle.lifeMs / particle.maxLifeMs, 0, 1);
       ctx.globalAlpha = alpha;

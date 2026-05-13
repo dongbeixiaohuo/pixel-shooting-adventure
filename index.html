@@ -4,10 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>棱镜纪元：时骸猎手</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main class="game-shell" aria-label="棱镜纪元：时骸猎手">
+  <main id="gameShell" class="game-shell" aria-label="棱镜纪元：时骸猎手">
     <canvas id="gameCanvas" width="800" height="600"></canvas>
 
     <section class="hud" aria-label="游戏状态">
@@ -23,6 +24,7 @@
         <span title="奥术晶核"><i class="gem ultimate"></i><strong id="ultimateGems">0</strong></span>
         <span title="魂质碎片"><i class="gem advanced"></i><strong id="advancedGems">0</strong></span>
         <span title="静滞棱片"><i class="gem shield"></i><strong id="shieldGems">0</strong></span>
+        <span title="遗物密钥"><i class="gem relic"></i><strong id="relicGems">0</strong></span>
       </div>
       <div class="hud-group chapter-hud">
         <span><strong id="chapterValue">绿焰森林</strong></span>
@@ -32,6 +34,8 @@
         <span>武器 <strong id="weaponValue">符文投射刃 Lv.1</strong></span>
         <span>连击 <strong id="comboValue">0x</strong></span>
         <button id="openUpgradeBtn" class="hud-button" type="button">升级 U</button>
+        <button id="openArmoryBtn" class="hud-button" type="button">图鉴 I</button>
+        <button id="toggleCinematicBtn" class="hud-button" type="button">录屏 C</button>
       </div>
     </section>
 
@@ -48,25 +52,45 @@
     <p id="messageLine" class="message-line">选择模式开始。</p>
 
     <section id="menu" class="overlay menu">
-      <div class="panel">
-        <p class="eyebrow">Time Moves Only When You Move</p>
-        <h1>棱镜纪元：时骸猎手</h1>
-        <p class="summary">你是锚点零号。停下时世界冻结，移动时五大协议重新苏醒。前进会带来危险，但停下只会让世界永远腐烂。</p>
-        <div class="prologue">
-          <p>世界曾经不会死亡。人们把生命写进水晶，把记忆沉入海洋，把山脉变成重力锚。</p>
-          <p>最后，他们决定连时间也应该服从文明。现在，只有你能让时间流动。</p>
-        </div>
-        <div class="menu-actions">
-          <button id="startNormalBtn" class="primary">普通模式</button>
-          <button id="startSurvivalBtn">生存模式</button>
+      <div class="panel menu-panel">
+        <div class="menu-dashboard">
+          <div class="menu-copy">
+            <p class="eyebrow">Time Moves Only When You Move</p>
+            <h1>棱镜纪元：时骸猎手</h1>
+            <p class="summary">你是锚点零号。停下时世界冻结，移动时五大协议重新苏醒。前进会带来危险，但停下只会让世界永远腐烂。</p>
+            <div class="prologue">
+              <p>世界曾经不会死亡。人们把生命写进水晶，把记忆沉入海洋，把山脉变成重力锚。</p>
+              <p>最后，他们决定连时间也应该服从文明。现在，只有你能让时间流动。</p>
+            </div>
+          </div>
+          <div class="start-console" aria-label="赛前登记">
+            <label class="player-name-field" for="playerNameInput">
+              <span>猎手代号</span>
+              <input id="playerNameInput" type="text" maxlength="16" autocomplete="off" placeholder="输入你的名字">
+            </label>
+            <p id="playerNameError" class="player-name-error" role="alert">输入名字后才能开始。</p>
+            <div class="menu-actions">
+              <button id="startNormalBtn" class="primary" disabled>普通模式</button>
+              <button id="startSurvivalBtn" disabled>生存模式</button>
+            </div>
+            <section class="start-scoreboard" aria-label="本地 Top10 排行榜">
+              <div class="start-scoreboard-head">
+                <span>本地 Top10</span>
+                <small>按最高分排序</small>
+              </div>
+              <div id="startLeaderboard" class="start-leaderboard"></div>
+            </section>
+          </div>
         </div>
         <div class="control-grid">
           <span>WASD / 方向键：移动</span>
           <span>空格 / 鼠标：射击</span>
           <span>U：升级</span>
+          <span>I：武器图鉴</span>
           <span>Q：切换武器</span>
           <span>E：双持</span>
           <span>R：武器技能</span>
+          <span>C：录屏净屏</span>
           <span>Tab：诊断</span>
           <span>Shift+R：重启</span>
         </div>
@@ -86,7 +110,7 @@
       <div class="panel compact">
         <h2>游戏结束</h2>
         <p id="finalStats">等级 1 / 分数 0 / 最大连击 0</p>
-        <button id="gameOverRestartBtn" class="primary">再来一局</button>
+        <button id="gameOverRestartBtn" class="primary">返回榜单再来一局</button>
       </div>
     </section>
 
@@ -98,6 +122,35 @@
         </div>
         <p id="upgradeFeedback" class="upgrade-feedback" data-tone="idle">选择一项强化，消耗对应晶体。</p>
         <div id="upgradeOptions" class="upgrade-options"></div>
+      </div>
+    </section>
+
+    <section id="armoryPanel" class="overlay hidden">
+      <div class="panel armory">
+        <div class="panel-heading">
+          <h2>武器图鉴</h2>
+          <button id="closeArmoryBtn" class="icon-button" aria-label="关闭武器图鉴">×</button>
+        </div>
+        <div id="armorySummary" class="armory-summary"></div>
+        <div class="armory-layout">
+          <div id="armoryWeapons" class="armory-weapons" aria-label="武器收藏"></div>
+          <aside class="leaderboard-panel" aria-label="构筑榜">
+            <h3>构筑榜</h3>
+            <div id="armoryLeaderboard" class="leaderboard-list"></div>
+            <h3>隐藏信号</h3>
+            <div id="armoryDiscoveries" class="discovery-list"></div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section id="lootRevealPanel" class="loot-reveal hidden" aria-label="新武器获得">
+      <div class="loot-card">
+        <p id="lootRevealRarity" class="loot-rarity">COMMON</p>
+        <h2 id="lootRevealTitle">新武器入手</h2>
+        <p id="lootRevealBranch" class="loot-branch">生命系</p>
+        <p id="lootRevealLore" class="loot-lore">武器记录已写入图鉴。</p>
+        <button id="closeLootRevealBtn" class="primary" type="button">收下</button>
       </div>
     </section>
 

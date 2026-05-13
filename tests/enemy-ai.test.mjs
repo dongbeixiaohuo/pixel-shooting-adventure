@@ -93,6 +93,42 @@ test('shield guard toggles shield state based on player distance', () => {
   assert.equal(enemies[0].shieldActive, true);
 });
 
+test('slow status reduces enemy movement and expires over time', () => {
+  const slowed = [{
+    type: 'basic',
+    x: 400,
+    y: 100,
+    width: 20,
+    height: 20,
+    speed: 120,
+    damage: 10,
+    phase: 0,
+    slowMs: 120,
+    slowMultiplier: 0.4
+  }];
+  const normal = [{
+    type: 'basic',
+    x: 400,
+    y: 100,
+    width: 20,
+    height: 20,
+    speed: 120,
+    damage: 10,
+    phase: 0
+  }];
+  const player = { x: 100, y: 100, width: 20, height: 20 };
+
+  updateEnemies({ enemies: slowed, player, threat, deltaMs: 100, enemyProjectiles: [] });
+  updateEnemies({ enemies: normal, player, threat, deltaMs: 100, enemyProjectiles: [] });
+
+  assert.ok(slowed[0].x > normal[0].x);
+  assert.equal(slowed[0].slowMs, 20);
+
+  updateEnemies({ enemies: slowed, player, threat, deltaMs: 40, enemyProjectiles: [] });
+
+  assert.equal(slowed[0].slowMs, 0);
+});
+
 test('time warper telegraphs before firing a marked slow projectile', () => {
   const enemies = [{
     type: 'time_warper',

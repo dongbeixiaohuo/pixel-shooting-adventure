@@ -1,13 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import { ACTION_COSTS, getActionTimeMs } from '../js/core/action-cost-table.js';
 import { TimeController } from '../js/core/time-controller.js';
 import { calculateThreat } from '../js/core/threat-system.js';
-import { applyWeaponGemPickup, createProjectiles, getWeaponStats, tryEvolveWeapon } from '../js/core/weapon-system.js';
+import { applyWeaponGemPickup, createProjectiles, getWeaponStats, tryEvolveWeapon, WEAPON_ORDER, WEAPONS } from '../js/core/weapon-system.js';
 import { applyUpgrade, createPlayerProgression } from '../js/core/progression.js';
 import { ComboTracker } from '../js/core/combo-tracker.js';
+import { resolvePlayerProjectileHits } from '../js/game/combat-system.js';
 import { GameEngine, getGemPickupAction } from '../js/game/game-engine.js';
+import { AudioFeedback } from '../js/game/audio-system.js';
+import { InputManager } from '../js/game/input-manager.js';
+import { ParticleSystem } from '../js/game/particle-system.js';
+import { updateProjectiles } from '../js/game/motion-system.js';
 import { WORLD } from '../js/game/world-data.js';
 
 test('world time advances from actual movement distance', () => {
@@ -46,17 +52,17 @@ test('movement key without displacement does not advance world time or clear pre
 test('queued action time advances less than equivalent movement time', () => {
   const time = new TimeController();
   const fullMovementMs = 20 * ACTION_COSTS.moveMsPerPixel;
-  const shootPulseMs = getActionTimeMs('shoot');
+  const actionPulseMs = getActionTimeMs('pickupUltimateGem');
 
-  assert.ok(shootPulseMs > 0);
-  assert.ok(shootPulseMs < fullMovementMs);
+  assert.ok(actionPulseMs > 0);
+  assert.ok(actionPulseMs < fullMovementMs);
 
-  time.queueActionTime(shootPulseMs);
+  time.queueActionTime(actionPulseMs);
   const state = time.update(100, { movementDistance: 0 });
 
   assert.equal(state.movementDistance, 0);
-  assert.equal(state.actionPulseMs, shootPulseMs);
-  assert.equal(time.worldTimeMs, shootPulseMs);
+  assert.equal(state.actionPulseMs, actionPulseMs);
+  assert.equal(time.worldTimeMs, actionPulseMs);
   assert.equal(state.label, '时间流动中...');
 });
 
@@ -67,6 +73,21 @@ test('weapon skill action cost is heavier than shooting but still below full mov
 
   assert.ok(skillPulseMs > shootPulseMs);
   assert.ok(skillPulseMs < fullMovementMs);
+});
+
+test('shooting while stationary does not create an action time pulse', () => {
+  assert.equal(getActionTimeMs('shoot'), 0);
+
+  const engine = makeShootingEngine();
+  engine.fireClockMs = 1000;
+  engine.time = new TimeController();
+
+  engine.tryShoot();
+  const state = engine.time.update(100, { movementDistance: 0 });
+
+  assert.ok(engine.playerProjectiles.length > 0);
+  assert.equal(state.worldDeltaMs, 0);
+  assert.equal(engine.time.worldTimeMs, 0);
 });
 
 test('game engine reports actual player displacement for time accounting', () => {
@@ -96,6 +117,7 @@ test('only high value gem pickups create action time pulses', () => {
   assert.equal(getGemPickupAction('ultimate'), 'pickupUltimateGem');
   assert.equal(getGemPickupAction('advanced'), 'pickupAdvancedGem');
   assert.equal(getGemPickupAction('shield'), 'pickupShieldGem');
+  assert.equal(getGemPickupAction('relic'), 'pickupRelic');
 });
 
 test('stillness pressure accumulates without advancing world time', () => {
@@ -165,6 +187,408 @@ test('weapon levels add damage, speed, and capped multishot projectiles', () => 
   assert.ok(bullets[2].vy > bullets[1].vy);
 });
 
+test('weapon families fire distinct projectile patterns beyond renamed stats', () => {
+  const scatter = createProjectiles({
+    weaponId: 'scatter_fang',
+    level: 1,
+    origin: { x: 100, y: 200 },
+    direction: { x: 1, y: 0 },
+    owner: 'player'
+  });
+  const cannon = createProjectiles({
+    weaponId: 'chrono_cannon',
+    level: 1,
+    origin: { x: 100, y: 200 },
+    direction: { x: 1, y: 0 },
+    owner: 'player'
+  });
+
+  assert.ok(scatter.length >= 5, 'scatter fang should feel like a spread weapon immediately');
+  assert.ok(new Set(scatter.map((bullet) => Math.round(bullet.vy))).size >= 5);
+  assert.equal(cannon.length, 1);
+  assert.ok(cannon[0].blastRadius >= 34, 'chrono cannon should carry explosion data');
+});
+
+test('rare weapon families carry real impact traits beyond base stats', () => {
+  const voidShot = createProjectiles({
+    weaponId: 'void_repeater',
+    level: 1,
+    origin: { x: 100, y: 200 },
+    direction: { x: 1, y: 0 },
+    owner: 'player'
+  })[0];
+  const thunderShot = createProjectiles({
+    weaponId: 'thunder_bow',
+    level: 1,
+    origin: { x: 100, y: 200 },
+    direction: { x: 1, y: 0 },
+    owner: 'player'
+  })[0];
+  const lotusShot = createProjectiles({
+    weaponId: 'singularity_lotus',
+    level: 1,
+    origin: { x: 100, y: 200 },
+    direction: { x: 1, y: 0 },
+    owner: 'player'
+  })[0];
+
+  assert.ok(voidShot.slowMs >= 700);
+  assert.ok(voidShot.slowMultiplier < 1);
+  assert.ok(thunderShot.chainJumps >= 1);
+  assert.ok(thunderShot.chainRadius >= 60);
+  assert.ok(lotusShot.pullRadius >= 70);
+  assert.ok(lotusShot.pullStrength >= 12);
+});
+
+test('weapon catalogue covers the missing magic, beam, zone, summon, and curse archetypes', () => {
+  const required = {
+    starfall_staff: 'magic',
+    prism_beam: 'beam',
+    rune_codex: 'zone',
+    spirit_bell: 'summon',
+    corrosive_hex: 'curse'
+  };
+
+  for (const [weaponId, weaponClass] of Object.entries(required)) {
+    assert.equal(WEAPONS[weaponId]?.weaponClass, weaponClass, `${weaponId} should fill the ${weaponClass} gap`);
+    assert.ok(WEAPON_ORDER.includes(weaponId), `${weaponId} should be collectible through the weapon order`);
+    assert.ok(WEAPONS[weaponId].evolutions.length >= 2, `${weaponId} should have route choices`);
+  }
+});
+
+test('magic staff projectiles home toward targets instead of flying as renamed bullets', () => {
+  const [projectile] = createProjectiles({
+    weaponId: 'starfall_staff',
+    level: 1,
+    origin: { x: 80, y: 80 },
+    direction: { x: 1, y: 0 },
+    owner: 'player'
+  });
+
+  assert.equal(projectile.damageType, 'magic');
+  assert.ok(projectile.homingStrength > 0);
+
+  updateProjectiles([projectile], 120, { x: 0, y: 0, width: 20, height: 20 }, {
+    targets: [{ x: 190, y: 170, width: 24, height: 24 }]
+  });
+
+  assert.ok(projectile.vy > 0, 'homing magic should bend toward a lower target');
+});
+
+test('beam weapon creates a short-lived piercing beam with a distinct projectile shape', () => {
+  const [beam] = createProjectiles({
+    weaponId: 'prism_beam',
+    level: 1,
+    origin: { x: 80, y: 120 },
+    direction: { x: 1, y: 0 },
+    owner: 'player'
+  });
+
+  assert.equal(beam.weaponClass, 'beam');
+  assert.equal(beam.beam, true);
+  assert.ok(beam.width >= 220);
+  assert.ok(beam.pierceLeft >= 4);
+  assert.ok(beam.lifeMs <= 220);
+});
+
+test('rune codex creates a persistent zone that damages enemies inside its radius', () => {
+  const enemies = [
+    { id: 'inside', x: 140, y: 100, width: 20, height: 20, health: 40, maxHealth: 40, shieldActive: false },
+    { id: 'outside', x: 260, y: 100, width: 20, height: 20, health: 40, maxHealth: 40, shieldActive: false }
+  ];
+  const effects = [];
+
+  const [zone] = createProjectiles({
+    weaponId: 'rune_codex',
+    level: 1,
+    origin: { x: 100, y: 100 },
+    direction: { x: 1, y: 0 },
+    owner: 'player'
+  });
+
+  resolvePlayerProjectileHits({
+    projectiles: [zone],
+    enemies,
+    boss: null,
+    onImpactEffect: (effect) => effects.push(effect.kind)
+  });
+
+  assert.equal(zone.weaponClass, 'zone');
+  assert.ok(zone.zoneRadius >= 48);
+  assert.ok(enemies.find((enemy) => enemy.id === 'inside').health < 40);
+  assert.equal(enemies.find((enemy) => enemy.id === 'outside').health, 40);
+  assert.ok(effects.includes('zone'));
+});
+
+test('spirit bell summons autonomous familiars that fire at nearby enemies', () => {
+  const engine = Object.create(GameEngine.prototype);
+  engine.player = { x: 100, y: 100, width: 20, height: 20 };
+  engine.activeWeaponId = 'spirit_bell';
+  engine.weaponLevels = { spirit_bell: 1 };
+  engine.weaponEvolutions = {};
+  engine.playerProjectiles = createProjectiles({
+    weaponId: 'spirit_bell',
+    level: 1,
+    origin: { x: 120, y: 110 },
+    direction: { x: 1, y: 0 },
+    owner: 'player'
+  });
+  engine.enemies = [{ id: 'target', x: 240, y: 110, width: 20, height: 20, health: 40, maxHealth: 40 }];
+  engine.boss = null;
+
+  engine.updateSummons(520);
+
+  assert.ok(engine.playerProjectiles.some((projectile) => projectile.summonedBolt));
+});
+
+test('corrosive hex applies curse damage amplification and lasting damage metadata', () => {
+  const enemies = [
+    { id: 'target', x: 100, y: 100, width: 20, height: 20, health: 80, maxHealth: 80, shieldActive: false }
+  ];
+  const [hex] = createProjectiles({
+    weaponId: 'corrosive_hex',
+    level: 1,
+    origin: { x: 106, y: 106 },
+    direction: { x: 1, y: 0 },
+    owner: 'player'
+  });
+
+  resolvePlayerProjectileHits({
+    projectiles: [hex],
+    enemies,
+    boss: null
+  });
+
+  assert.ok(enemies[0].dotMs >= 1000);
+  assert.ok(enemies[0].dotDps > 0);
+  assert.ok(enemies[0].damageTakenMultiplier > 1);
+
+  resolvePlayerProjectileHits({
+    projectiles: [{ x: 106, y: 106, width: 8, height: 8, damage: 10, pierceLeft: 1 }],
+    enemies,
+    boss: null
+  });
+
+  assert.ok(enemies[0].health <= 80 - hex.damage - 12, 'curse should amplify the follow-up hit');
+});
+
+test('evolution routes change combat tradeoffs instead of only changing names', () => {
+  const baseline = getWeaponStats('basic_knife', 5);
+  const tempo = getWeaponStats('basic_knife', 5, { evolutionRouteId: 'wind_blade_array' });
+  const burst = getWeaponStats('basic_knife', 5, { evolutionRouteId: 'vital_razor_bloom' });
+
+  assert.ok(tempo.cooldownMs < baseline.cooldownMs);
+  assert.ok(tempo.damage < baseline.damage);
+  assert.ok(tempo.projectileCount > baseline.projectileCount);
+  assert.ok(burst.damage > baseline.damage);
+  assert.ok(burst.cooldownMs > baseline.cooldownMs);
+  assert.ok(burst.projectileSize > baseline.projectileSize);
+});
+
+test('blast weapon projectiles damage nearby enemies as a distinct behavior', () => {
+  const enemies = [
+    { id: 'direct', x: 100, y: 100, width: 20, height: 20, health: 40, maxHealth: 40, shieldActive: false },
+    { id: 'nearby', x: 132, y: 100, width: 20, height: 20, health: 12, maxHealth: 12, shieldActive: false },
+    { id: 'far', x: 220, y: 100, width: 20, height: 20, health: 12, maxHealth: 12, shieldActive: false }
+  ];
+  const defeated = [];
+  const projectile = {
+    x: 106,
+    y: 106,
+    width: 8,
+    height: 8,
+    damage: 20,
+    pierceLeft: 1,
+    blastRadius: 42
+  };
+
+  resolvePlayerProjectileHits({
+    projectiles: [projectile],
+    enemies,
+    boss: null,
+    onEnemyDefeated: (enemy) => defeated.push(enemy.id)
+  });
+
+  assert.equal(enemies.find((enemy) => enemy.id === 'direct').health, 20);
+  assert.equal(enemies.find((enemy) => enemy.id === 'far').health, 12);
+  assert.deepEqual(defeated, ['nearby']);
+  assert.equal(enemies.some((enemy) => enemy.id === 'nearby'), false);
+});
+
+test('projectile kill callbacks include projectile context for build detection', () => {
+  const enemies = [
+    { id: 'target', x: 100, y: 100, width: 20, height: 20, health: 5, maxHealth: 5, shieldActive: false }
+  ];
+  const received = [];
+
+  resolvePlayerProjectileHits({
+    projectiles: [{
+      weaponId: 'chrono_cannon',
+      x: 106,
+      y: 106,
+      width: 8,
+      height: 8,
+      damage: 20,
+      pierceLeft: 1,
+      countered: true,
+      evolutionPath: 'burst'
+    }],
+    enemies,
+    boss: null,
+    onEnemyDefeated: (enemy, projectile) => received.push({
+      id: enemy.id,
+      weaponId: projectile?.weaponId,
+      countered: projectile?.countered,
+      path: projectile?.evolutionPath
+    })
+  });
+
+  assert.deepEqual(received, [{
+    id: 'target',
+    weaponId: 'chrono_cannon',
+    countered: true,
+    path: 'burst'
+  }]);
+});
+
+test('void repeater projectiles slow enemies on hit', () => {
+  const enemies = [
+    { id: 'target', x: 100, y: 100, width: 20, height: 20, health: 50, maxHealth: 50, shieldActive: false }
+  ];
+
+  resolvePlayerProjectileHits({
+    projectiles: [{
+      weaponId: 'void_repeater',
+      x: 106,
+      y: 106,
+      width: 8,
+      height: 8,
+      damage: 5,
+      pierceLeft: 1,
+      slowMs: 900,
+      slowMultiplier: 0.45
+    }],
+    enemies,
+    boss: null
+  });
+
+  assert.equal(enemies[0].slowMs, 900);
+  assert.equal(enemies[0].slowMultiplier, 0.45);
+});
+
+test('thunder bow projectiles chain damage into nearby enemies', () => {
+  const enemies = [
+    { id: 'direct', x: 100, y: 100, width: 20, height: 20, health: 50, maxHealth: 50, shieldActive: false },
+    { id: 'nearby', x: 146, y: 100, width: 20, height: 20, health: 8, maxHealth: 8, shieldActive: false },
+    { id: 'far', x: 260, y: 100, width: 20, height: 20, health: 8, maxHealth: 8, shieldActive: false }
+  ];
+  const defeated = [];
+
+  resolvePlayerProjectileHits({
+    projectiles: [{
+      weaponId: 'thunder_bow',
+      x: 106,
+      y: 106,
+      width: 8,
+      height: 8,
+      damage: 16,
+      pierceLeft: 1,
+      chainJumps: 1,
+      chainRadius: 72
+    }],
+    enemies,
+    boss: null,
+    onEnemyDefeated: (enemy) => defeated.push(enemy.id)
+  });
+
+  assert.deepEqual(defeated, ['nearby']);
+  assert.equal(enemies.some((enemy) => enemy.id === 'nearby'), false);
+  assert.equal(enemies.find((enemy) => enemy.id === 'far').health, 8);
+});
+
+test('singularity lotus projectiles pull nearby enemies toward the hit point', () => {
+  const enemies = [
+    { id: 'direct', x: 100, y: 100, width: 20, height: 20, health: 50, maxHealth: 50, shieldActive: false },
+    { id: 'nearby', x: 168, y: 100, width: 20, height: 20, health: 30, maxHealth: 30, shieldActive: false }
+  ];
+
+  resolvePlayerProjectileHits({
+    projectiles: [{
+      weaponId: 'singularity_lotus',
+      x: 106,
+      y: 106,
+      width: 8,
+      height: 8,
+      damage: 5,
+      pierceLeft: 1,
+      pullRadius: 90,
+      pullStrength: 18
+    }],
+    enemies,
+    boss: null
+  });
+
+  assert.ok(enemies.find((enemy) => enemy.id === 'nearby').x < 168);
+});
+
+test('special weapon impacts emit feedback events for visual hit reactions', () => {
+  const enemies = [
+    { id: 'direct', x: 100, y: 100, width: 20, height: 20, health: 50, maxHealth: 50, shieldActive: false },
+    { id: 'nearby', x: 146, y: 100, width: 20, height: 20, health: 30, maxHealth: 30, shieldActive: false }
+  ];
+  const effects = [];
+
+  resolvePlayerProjectileHits({
+    projectiles: [{
+      weaponId: 'singularity_lotus',
+      x: 106,
+      y: 106,
+      width: 8,
+      height: 8,
+      damage: 10,
+      pierceLeft: 1,
+      slowMs: 900,
+      slowMultiplier: 0.45,
+      chainJumps: 1,
+      chainRadius: 72,
+      pullRadius: 90,
+      pullStrength: 18
+    }],
+    enemies,
+    boss: null,
+    onImpactEffect: (effect) => effects.push(effect.kind)
+  });
+
+  assert.ok(effects.includes('slow'));
+  assert.ok(effects.includes('chain'));
+  assert.ok(effects.includes('pull'));
+});
+
+test('particle system supports shockwaves for readable high-impact hits', () => {
+  const particles = new ParticleSystem();
+
+  particles.shockwave(120, 180, '#ffd95a', { radius: 72, lifeMs: 420, width: 5 });
+
+  assert.equal(particles.rings.length, 1);
+  assert.equal(particles.rings[0].radius, 72);
+  assert.equal(particles.rings[0].lineWidth, 5);
+
+  particles.update(421);
+
+  assert.equal(particles.rings.length, 0);
+});
+
+test('audio feedback records distinct cues for shooting, impacts, and build highlights', () => {
+  const audio = new AudioFeedback({ contextFactory: () => null });
+
+  assert.equal(audio.activate(), false);
+  audio.playShot({ rarity: 'mythic' });
+  audio.playImpact('chain');
+  audio.playHighlight();
+
+  assert.deepEqual(audio.history.map((cue) => cue.name), ['shot', 'impact:chain', 'highlight']);
+});
+
 test('matching weapon gems reinforce the current branch', () => {
   const loadout = {
     activeWeaponId: 'basic_knife',
@@ -204,6 +628,539 @@ test('weapon evolution requires the paired catalyst and max weapon level', () =>
   const evolved = tryEvolveWeapon('basic_knife', 5, ['attack_core']);
   assert.equal(evolved.id, 'wind_blade_array');
   assert.equal(evolved.name, '绿焰刀阵');
+});
+
+test('weapon catalogue supports collectible rarity tiers and multiple evolution fantasies', () => {
+  const weapons = Object.values(WEAPONS);
+
+  assert.ok(weapons.length >= 10, 'weapon catalogue should feel collectible, not like a short loadout list');
+  assert.ok(weapons.some((weapon) => weapon.rarity === 'legendary'));
+  assert.ok(weapons.some((weapon) => weapon.rarity === 'mythic'));
+
+  for (const weapon of weapons) {
+    assert.equal(typeof weapon.unlockHint, 'string', `${weapon.id} should explain how it is found`);
+    assert.ok(weapon.unlockHint.length > 0, `${weapon.id} should not have an empty unlock hint`);
+    assert.equal(typeof weapon.rarity, 'string', `${weapon.id} should declare rarity`);
+    assert.ok(Array.isArray(weapon.evolutions), `${weapon.id} should expose route choices`);
+    assert.ok(weapon.evolutions.length >= 2, `${weapon.id} should have at least two evolution routes`);
+  }
+});
+
+test('weapon evolution can choose a specific max-level route', () => {
+  const burstRoute = tryEvolveWeapon('basic_knife', 5, ['attack_core'], 'vital_razor_bloom');
+
+  assert.equal(burstRoute.id, 'vital_razor_bloom');
+  assert.equal(burstRoute.path, 'burst');
+
+  const defaultRoute = tryEvolveWeapon('basic_knife', 5, ['attack_core']);
+  assert.equal(defaultRoute.id, 'wind_blade_array');
+  assert.equal(defaultRoute.path, 'tempo');
+});
+
+test('armory state exposes unlocked, locked, rarity, and leaderboard build data', () => {
+  const engine = Object.create(GameEngine.prototype);
+  engine.activeWeaponId = 'chrono_cannon';
+  engine.unlockedWeapons = ['basic_knife', 'chrono_cannon'];
+  engine.weaponLevels = Object.fromEntries(WEAPON_ORDER.map((id) => [id, id === 'chrono_cannon' ? 5 : 1]));
+  engine.weaponEvolutions = {
+    chrono_cannon: { id: 'doomsday_second', name: '末秒炮', path: 'burst', color: '#ff3d5a' }
+  };
+  engine.gems = { normal: 0, ultimate: 0, advanced: 0, shield: 0, relic: 2 };
+  engine.score = 1280;
+  engine.combo = { maxCombo: 17 };
+  engine.perfectDodges = 3;
+  engine.hiddenRift = { opened: false, progress: 2, requiredRelics: 3, pity: 1, rarePityLimit: 4 };
+
+  const armory = engine.getArmoryState();
+
+  assert.equal(armory.unlockedCount, 2);
+  assert.equal(armory.totalCount, Object.keys(WEAPONS).length);
+  assert.equal(armory.relics, 2);
+  assert.deepEqual(armory.rift, {
+    opened: false,
+    progress: 2,
+    requiredRelics: 3,
+    nextRareIn: null,
+    label: '隐藏通道信号 2/3'
+  });
+  assert.ok(armory.weapons.some((weapon) => weapon.id === 'chrono_cannon' && weapon.unlocked && weapon.evolutionName === '末秒炮'));
+  assert.ok(armory.weapons.some((weapon) => weapon.id === 'singularity_lotus' && !weapon.unlocked && weapon.displayName === '未解锁武器'));
+  assert.ok(armory.leaderboard.length >= 3);
+  assert.ok(armory.leaderboard[0].build.includes('末秒炮'));
+});
+
+test('armory state exposes illustration metadata for every weapon card', () => {
+  const engine = Object.create(GameEngine.prototype);
+  engine.activeWeaponId = 'starfall_staff';
+  engine.unlockedWeapons = ['basic_knife', 'starfall_staff', 'prism_beam'];
+  engine.weaponLevels = Object.fromEntries(WEAPON_ORDER.map((id) => [id, id === 'starfall_staff' ? 3 : 1]));
+  engine.weaponEvolutions = {};
+  engine.gems = { normal: 0, ultimate: 0, advanced: 0, shield: 0, relic: 0 };
+  engine.score = 0;
+  engine.combo = { maxCombo: 0 };
+  engine.perfectDodges = 0;
+  engine.hiddenRift = { opened: false, progress: 0, requiredRelics: 3, pity: 0, rarePityLimit: 4 };
+  engine.buildHighlights = [];
+  engine.buildHeat = 0;
+  engine.hiddenDiscoveries = [];
+
+  const armory = engine.getArmoryState();
+
+  assert.equal(armory.weapons.length, WEAPON_ORDER.length);
+  for (const weapon of armory.weapons) {
+    assert.equal(typeof weapon.artKey, 'string', `${weapon.id} needs a visual art key`);
+    assert.ok(weapon.artKey.length > 0, `${weapon.id} art key should not be empty`);
+    assert.equal(typeof weapon.weaponClass, 'string', `${weapon.id} should expose weapon class for catalog visuals`);
+    assert.equal(typeof weapon.artLabel, 'string', `${weapon.id} needs a short visual label`);
+  }
+});
+
+test('armory catalog uses the panel as the only vertical scroll container', () => {
+  const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+
+  const panelRule = getCssRule(css, '.armory');
+  const layoutRule = getCssRule(css, '.armory-layout');
+  const weaponListRule = getCssRule(css, '.armory-weapons');
+  const leaderboardRule = getCssRule(css, '.leaderboard-panel');
+
+  assert.match(panelRule, /overflow-y:\s*auto;/);
+  assert.match(panelRule, /overflow-x:\s*hidden;/);
+  assert.doesNotMatch(panelRule, /overflow:\s*hidden;/);
+  assert.doesNotMatch(layoutRule, /overflow:\s*hidden;/);
+  assert.doesNotMatch(weaponListRule, /overflow-y:\s*auto;/);
+  assert.doesNotMatch(leaderboardRule, /overflow-y:\s*auto;/);
+});
+
+test('start menu contains player name entry and top ten leaderboard targets', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+
+  assert.match(html, /id="playerNameInput"/);
+  assert.match(html, /id="playerNameError"/);
+  assert.match(html, /id="startLeaderboard"/);
+  assert.match(html, /本地 Top10/);
+});
+
+test('input manager does not intercept text entry inside editable fields', () => {
+  const listeners = new Map();
+  const target = {
+    addEventListener(type, handler) {
+      listeners.set(type, handler);
+    }
+  };
+  const input = { tagName: 'INPUT' };
+  let prevented = false;
+
+  const manager = new InputManager(target);
+  listeners.get('keydown')({
+    code: 'KeyW',
+    target: input,
+    preventDefault() {
+      prevented = true;
+    }
+  });
+
+  assert.equal(prevented, false);
+  assert.equal(manager.isDown('KeyW'), false);
+});
+
+test('weapon upgrade state exposes explicit route gains and tradeoff costs', () => {
+  const engine = Object.create(GameEngine.prototype);
+  engine.activeWeaponId = 'basic_knife';
+  engine.weaponLevels = { basic_knife: 4 };
+  engine.weaponEvolutions = {};
+  engine.catalysts = ['attack_core'];
+
+  const state = engine.getWeaponUpgradeState();
+  const tempo = state.routes.find((route) => route.id === 'wind_blade_array');
+  const burst = state.routes.find((route) => route.id === 'vital_razor_bloom');
+
+  assert.ok(tempo.tradeoff.pros.some((line) => line.includes('冷却')));
+  assert.ok(tempo.tradeoff.cons.some((line) => line.includes('伤害')));
+  assert.ok(burst.tradeoff.pros.some((line) => line.includes('伤害')));
+  assert.ok(burst.tradeoff.cons.some((line) => line.includes('冷却')));
+});
+
+test('relic signals open a hidden weapon pool with a visible rare pity target', () => {
+  const engine = Object.create(GameEngine.prototype);
+  const drops = [];
+  engine.level = 8;
+  engine.player = { x: 120, y: 180 };
+  engine.gems = { normal: 0, ultimate: 0, advanced: 0, shield: 0, relic: 3 };
+  engine.hiddenRift = { opened: false, progress: 2, requiredRelics: 3, pity: 0, rarePityLimit: 4 };
+  engine.hiddenDiscoveries = [];
+  engine.dropGem = (...args) => drops.push(args);
+
+  const discovery = engine.recordRelicSignal();
+
+  assert.equal(engine.hiddenRift.opened, true);
+  assert.match(discovery, /隐藏通道开启/);
+  assert.equal(drops.length, 1);
+  assert.equal(drops[0][2], 'weapon');
+  assert.equal(drops[0][3].weaponId, 'void_repeater');
+});
+
+test('hidden weapon pool guarantees rare weapon drops after pity builds up', () => {
+  const engine = Object.create(GameEngine.prototype);
+  engine.activeWeaponId = 'basic_knife';
+  engine.gems = { normal: 0, ultimate: 0, advanced: 0, shield: 0, relic: 3 };
+  engine.hiddenRift = { opened: true, progress: 3, requiredRelics: 3, pity: 3, rarePityLimit: 4 };
+
+  const weaponId = engine.getWeaponGemDropId(() => 0.99);
+
+  assert.ok([
+    'void_repeater',
+    'thunder_bow',
+    'chrono_cannon',
+    'singularity_lotus',
+    'prism_beam',
+    'spirit_bell',
+    'corrosive_hex'
+  ].includes(weaponId));
+  assert.equal(engine.hiddenRift.pity, 0);
+});
+
+test('game over records the current build into persistent local leaderboard entries', () => {
+  const storage = createMemoryStorage();
+  const engine = Object.create(GameEngine.prototype);
+  engine.storage = storage;
+  engine.runRecorded = false;
+  engine.activeWeaponId = 'chrono_cannon';
+  engine.weaponLevels = { chrono_cannon: 5 };
+  engine.weaponEvolutions = {
+    chrono_cannon: { id: 'doomsday_second', name: '末秒炮', path: 'burst', color: '#ff3d5a' }
+  };
+  engine.score = 2222;
+  engine.level = 12;
+  engine.combo = { maxCombo: 21 };
+  engine.perfectDodges = 4;
+
+  const entry = engine.recordRunResult();
+  const saved = JSON.parse(storage.getItem('prism-era-build-leaderboard-v1'));
+
+  assert.equal(entry.score, 2222);
+  assert.equal(saved[0].score, 2222);
+  assert.match(saved[0].build, /末秒炮/);
+  assert.equal(engine.recordRunResult(), null);
+});
+
+test('evolved combo kills record a named build highlight with score heat', () => {
+  const engine = Object.create(GameEngine.prototype);
+  engine.score = 0;
+  engine.level = 11;
+  engine.worldTimeMs = 5000;
+  engine.activeWeaponId = 'basic_knife';
+  engine.weaponLevels = { basic_knife: 5 };
+  engine.weaponEvolutions = {
+    basic_knife: { id: 'vital_razor_bloom', name: '生息刃花', path: 'burst', color: '#7dff9b' }
+  };
+  engine.hiddenRift = { opened: true, progress: 3, requiredRelics: 3, pity: 0, rarePityLimit: 4 };
+  engine.buildHighlights = [];
+  engine.buildHeat = 0;
+  engine.hiddenDiscoveries = [];
+  engine.gems = { normal: 0, ultimate: 0, advanced: 0, shield: 0, relic: 3 };
+  engine.gemsOnMap = [];
+  engine.combo = {
+    count: 9,
+    maxCombo: 9,
+    recordKill() {
+      this.count += 1;
+      this.maxCombo = Math.max(this.maxCombo, this.count);
+      return null;
+    }
+  };
+  engine.particles = {
+    burst() {},
+    text() {},
+    shatter() {}
+  };
+  engine.addGems = () => {};
+  engine.dropGem = () => {};
+  engine.setMessage = (message) => {
+    engine.message = message;
+  };
+
+  engine.defeatEnemy(
+    { x: 300, y: 220, width: 24, height: 24, color: '#ff6f5c', rank: 'basic', type: 'charger' },
+    { weaponId: 'basic_knife', evolutionPath: 'burst', blastRadius: 18, countered: true }
+  );
+
+  assert.equal(engine.buildHighlights[0].name, '隐藏裂变链');
+  assert.equal(engine.buildHeat, 42);
+  assert.ok(engine.score > 20);
+  assert.match(engine.hiddenDiscoveries[0].discovery, /隐藏裂变链/);
+  assert.match(engine.message, /隐藏裂变链/);
+});
+
+test('local leaderboard build labels include earned combo highlights', () => {
+  const storage = createMemoryStorage();
+  const engine = Object.create(GameEngine.prototype);
+  engine.storage = storage;
+  engine.runRecorded = false;
+  engine.activeWeaponId = 'basic_knife';
+  engine.weaponLevels = { basic_knife: 5 };
+  engine.weaponEvolutions = {
+    basic_knife: { id: 'vital_razor_bloom', name: '生息刃花', path: 'burst', color: '#7dff9b' }
+  };
+  engine.buildHighlights = [{ id: 'hidden_burst_chain', name: '隐藏裂变链', heat: 42 }];
+  engine.score = 3100;
+  engine.level = 12;
+  engine.combo = { maxCombo: 29 };
+  engine.perfectDodges = 5;
+
+  const entry = engine.recordRunResult();
+  const saved = JSON.parse(storage.getItem('prism-era-build-leaderboard-v1'));
+
+  assert.match(entry.build, /隐藏裂变链/);
+  assert.match(saved[0].build, /隐藏裂变链/);
+});
+
+test('local leaderboard stores the entered player name and keeps top ten by score', () => {
+  const storage = createMemoryStorage();
+  storage.setItem('prism-era-build-leaderboard-v1', JSON.stringify(
+    Array.from({ length: 11 }, (_, index) => ({
+      name: `玩家${index}`,
+      build: `历史构筑 ${index}`,
+      score: index * 100,
+      level: index + 1,
+      maxCombo: index,
+      perfectDodges: 0,
+      createdAt: 1000 + index
+    }))
+  ));
+
+  const engine = Object.create(GameEngine.prototype);
+  engine.storage = storage;
+  engine.runRecorded = false;
+  engine.currentPlayerName = '  时零  ';
+  engine.activeWeaponId = 'basic_knife';
+  engine.weaponLevels = { basic_knife: 5 };
+  engine.weaponEvolutions = {};
+  engine.buildHighlights = [];
+  engine.score = 950;
+  engine.level = 9;
+  engine.mode = 'survival';
+  engine.combo = { maxCombo: 31 };
+  engine.perfectDodges = 4;
+
+  const entry = engine.recordRunResult();
+  const saved = JSON.parse(storage.getItem('prism-era-build-leaderboard-v1'));
+
+  assert.equal(entry.name, '时零');
+  assert.equal(saved.length, 10);
+  assert.deepEqual(saved.map((item) => item.score), [1000, 950, 900, 800, 700, 600, 500, 400, 300, 200]);
+  assert.equal(saved[1].name, '时零');
+  assert.equal(saved[1].mode, 'survival');
+});
+
+test('starting a run keeps the entered player name for the result record', () => {
+  const engine = Object.create(GameEngine.prototype);
+  const calls = [];
+  engine.resetRun = (mode) => {
+    engine.mode = mode;
+  };
+  engine.audio = { activate: () => calls.push('audio') };
+  engine.ui = {
+    showMenu: (visible) => calls.push(`menu:${visible}`),
+    showGameOver() {},
+    showPause() {},
+    showUpgrade() {},
+    showArmory() {}
+  };
+  engine.spawnLevel = () => calls.push('spawn');
+
+  engine.start('normal', '  Anchor Zero  ');
+
+  assert.equal(engine.currentPlayerName, 'Anchor Zero');
+  assert.equal(engine.mode, 'normal');
+  assert.equal(engine.state, 'playing');
+  assert.ok(calls.includes('spawn'));
+});
+
+test('game engine records perfect dodge counter windows as combat feedback', () => {
+  const engine = Object.create(GameEngine.prototype);
+  engine.player = { x: 100, y: 100, width: 20, height: 20, health: 100, shieldCharges: 0, invulnerableMs: 0 };
+  engine.progression = { shieldCharges: 0 };
+  engine.enemies = [];
+  engine.enemyProjectiles = [{ owner: 'enemy', x: 126, y: 104, width: 8, height: 8, damage: 20, ageMs: 200, lifeMs: 2000 }];
+  engine.boss = null;
+  engine.lastMovementDistance = 18;
+  engine.perfectDodges = 0;
+  engine.particles = {
+    burst() {},
+    text() {}
+  };
+  engine.ui = {
+    showGameOver() {}
+  };
+  engine.setMessage = (message) => {
+    engine.message = message;
+  };
+
+  engine.handleEnemyDamage();
+
+  assert.equal(engine.perfectDodges, 1);
+  assert.equal(engine.player.counterWindowMs, 900);
+  assert.match(engine.message, /完美闪避/);
+});
+
+test('stationary held fire can keep shooting on the weapon rhythm clock', () => {
+  const engine = makeShootingEngine();
+
+  engine.fireClockMs = 0;
+  engine.worldTimeMs = 0;
+  engine.tryShoot();
+
+  engine.fireClockMs = 240;
+  engine.worldTimeMs = 0;
+  engine.tryShoot();
+
+  assert.ok(engine.playerProjectiles.length >= 2);
+});
+
+test('cinematic mode toggles a low-noise presentation state for recording clips', () => {
+  const engine = Object.create(GameEngine.prototype);
+  let message = '';
+  engine.state = 'playing';
+  engine.paused = false;
+  engine.upgradeOpen = false;
+  engine.armoryOpen = false;
+  engine.presentationMode = false;
+  engine.input = {
+    consume: (code) => code === 'KeyC',
+    isAnyDown: () => false
+  };
+  engine.ui = {};
+  engine.setMessage = (next) => {
+    message = next;
+  };
+
+  engine.handleGlobalInput();
+
+  assert.equal(engine.presentationMode, true);
+  assert.match(message, /传播模式/);
+});
+
+test('perfect dodge counter window empowers the next shot instead of only showing text', () => {
+  const engine = makeShootingEngine();
+  engine.player.counterWindowMs = 600;
+  engine.fireClockMs = 1000;
+  engine.worldTimeMs = 0;
+
+  engine.tryShoot();
+
+  const baseDamage = getWeaponStats('basic_knife', 1).damage;
+  assert.equal(engine.playerProjectiles[0].countered, true);
+  assert.ok(engine.playerProjectiles[0].damage > baseDamage);
+  assert.ok(engine.player.counterWindowMs < 600);
+});
+
+test('shooting emits muzzle flash and shockwave feedback for stronger first-read action', () => {
+  const engine = makeShootingEngine();
+  const calls = [];
+  const audioCalls = [];
+  engine.fireClockMs = 1000;
+  engine.particles = {
+    burst: (...args) => calls.push(['burst', ...args]),
+    text() {},
+    shockwave: (...args) => calls.push(['shockwave', ...args])
+  };
+  engine.audio = {
+    playShot: (...args) => audioCalls.push(args)
+  };
+
+  engine.tryShoot();
+
+  assert.ok(calls.some((call) => call[0] === 'burst' && call[4] >= 10));
+  assert.ok(calls.some((call) => call[0] === 'shockwave'));
+  assert.equal(audioCalls.length, 1);
+});
+
+test('defeated enemies emit shatter feedback distinct from ordinary hit sparks', () => {
+  const engine = Object.create(GameEngine.prototype);
+  const calls = [];
+  engine.score = 0;
+  engine.worldTimeMs = 1000;
+  engine.combo = new ComboTracker();
+  engine.gemsOnMap = [];
+  engine.gems = { normal: 0, ultimate: 0, advanced: 0, shield: 0, relic: 0 };
+  engine.particles = {
+    burst() {},
+    text() {},
+    shatter: (...args) => calls.push(args)
+  };
+  engine.addGems = () => {};
+  engine.dropGem = () => {};
+
+  engine.defeatEnemy({ x: 300, y: 220, width: 24, height: 24, color: '#ff6f5c', rank: 'basic', type: 'charger' });
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][2], '#ff6f5c');
+});
+
+test('special impact renderer emits labeled particles and shockwaves', () => {
+  const engine = Object.create(GameEngine.prototype);
+  const calls = [];
+  const audioCalls = [];
+  engine.particles = {
+    burst: (...args) => calls.push(['burst', ...args]),
+    text: (...args) => calls.push(['text', ...args]),
+    shockwave: (...args) => calls.push(['shockwave', ...args])
+  };
+  engine.audio = {
+    playImpact: (...args) => audioCalls.push(args)
+  };
+
+  engine.renderImpactEffect({
+    kind: 'chain',
+    target: { x: 100, y: 120, width: 20, height: 20 }
+  });
+
+  assert.ok(calls.some((call) => call[0] === 'text' && call[3] === '连锁'));
+  assert.ok(calls.some((call) => call[0] === 'shockwave'));
+  assert.deepEqual(audioCalls[0], ['chain']);
+});
+
+test('weapon upgrade can commit a chosen evolution route at max level', () => {
+  const engine = Object.create(GameEngine.prototype);
+  engine.activeWeaponId = 'basic_knife';
+  engine.weaponLevels = { basic_knife: 4 };
+  engine.weaponEvolutions = {};
+  engine.catalysts = ['attack_core'];
+  engine.progression = createPlayerProgression();
+  engine.gems = { normal: 0, ultimate: 2, advanced: 0, shield: 0, relic: 0 };
+  engine.ui = {
+    updateUpgradeOptions() {},
+    setUpgradeFeedback() {}
+  };
+  engine.messagePriorityMs = 0;
+
+  engine.performUpgrade('weapon:vital_razor_bloom');
+
+  assert.equal(engine.weaponLevels.basic_knife, 5);
+  assert.equal(engine.gems.ultimate, 0);
+  assert.equal(engine.weaponEvolutions.basic_knife.id, 'vital_razor_bloom');
+  assert.equal(engine.weaponEvolutions.basic_knife.path, 'burst');
+});
+
+test('first-time weapon pickup queues a reveal moment for gift-like acquisition', () => {
+  const engine = Object.create(GameEngine.prototype);
+  engine.activeWeaponId = 'basic_knife';
+  engine.weaponLevels = Object.fromEntries(WEAPON_ORDER.map((id) => [id, 1]));
+  engine.weaponEvolutions = {};
+  engine.unlockedWeapons = ['basic_knife'];
+  engine.lootReveals = [];
+  engine.progression = createPlayerProgression();
+  engine.gems = { normal: 0, ultimate: 0, advanced: 0, shield: 0, relic: 0 };
+  engine.time = { queueActionTime() {} };
+  engine.setMessage = (message) => {
+    engine.message = message;
+  };
+
+  engine.applyWeaponGem('combat_knife');
+
+  assert.equal(engine.lootReveals.length, 1);
+  assert.equal(engine.lootReveals[0].weaponId, 'combat_knife');
+  assert.match(engine.lootReveals[0].title, /新武器/);
 });
 
 test('upgrades consume the correct gem type and refuse unaffordable upgrades', () => {
@@ -368,4 +1325,60 @@ function makeMovementEngine({
     height: 20
   };
   return engine;
+}
+
+function makeShootingEngine() {
+  const engine = Object.create(GameEngine.prototype);
+  engine.progression = createPlayerProgression();
+  engine.player = {
+    x: 100,
+    y: 100,
+    width: 20,
+    height: 20,
+    dualWield: false,
+    pose: 'idle',
+    poseMs: 0,
+    counterWindowMs: 0
+  };
+  engine.activeWeaponId = 'basic_knife';
+  engine.weaponLevels = { basic_knife: 1 };
+  engine.weaponEvolutions = {};
+  engine.playerProjectiles = [];
+  engine.enemyProjectiles = [];
+  engine.enemies = [];
+  engine.boss = null;
+  engine.worldTimeMs = 0;
+  engine.lastShotAt = -Infinity;
+  engine.threat = {
+    modifiers: {
+      playerCooldownMultiplier: 1
+    }
+  };
+  engine.particles = {
+    burst() {},
+    text() {}
+  };
+  engine.time = {
+    queueActionTime() {}
+  };
+  return engine;
+}
+
+function createMemoryStorage() {
+  const data = new Map();
+  return {
+    getItem(key) {
+      return data.has(key) ? data.get(key) : null;
+    },
+    setItem(key, value) {
+      data.set(key, String(value));
+    }
+  };
+}
+
+function getCssRule(css, selector) {
+  const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = css.match(new RegExp(`${escapedSelector}\\s*\\{([^}]*)\\}`));
+  assert.ok(match, `${selector} rule should exist`);
+  return match[1];
 }

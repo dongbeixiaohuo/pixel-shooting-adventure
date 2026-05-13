@@ -28,13 +28,32 @@ export function resolvePlayerProjectileHits(options) {
     boss,
     onEnemyDefeated,
     onBossDefeated,
-    onDamageText
+    onDamageText,
+    onImpactEffect
   } = options;
 
   let bossDefeated = false;
 
   for (let b = projectiles.length - 1; b >= 0; b -= 1) {
     const bullet = projectiles[b];
+    if (bullet.collides === false) {
+      continue;
+    }
+
+    if ((bullet.zoneRadius ?? 0) > 0) {
+      bossDefeated = applyZoneDamage({
+        projectile: bullet,
+        enemies,
+        boss,
+        bossDefeated,
+        onEnemyDefeated,
+        onBossDefeated,
+        onDamageText,
+        onImpactEffect
+      });
+      continue;
+    }
+
     let hit = false;
 
     for (let e = enemies.length - 1; e >= 0; e -= 1) {
@@ -46,10 +65,41 @@ export function resolvePlayerProjectileHits(options) {
       enemy.health -= damage;
       bullet.pierceLeft -= 1;
       onDamageText?.(enemy, damage);
+      applyDirectProjectileEffects(enemy, bullet, onImpactEffect);
+      applyChainDamage({
+        projectile: bullet,
+        source: enemy,
+        enemies,
+        excludedEnemy: enemy,
+        onEnemyDefeated,
+        onDamageText,
+        onImpactEffect
+      });
+      applyPullEffect({
+        projectile: bullet,
+        source: enemy,
+        enemies,
+        excludedEnemy: enemy,
+        onImpactEffect
+      });
+
+      if ((bullet.blastRadius ?? 0) > 0) {
+        bossDefeated = applyBlastDamage({
+          projectile: bullet,
+          source: enemy,
+          enemies,
+          boss,
+          excludedEnemy: enemy,
+          bossDefeated,
+          onEnemyDefeated,
+          onBossDefeated,
+          onDamageText,
+          onImpactEffect
+        });
+      }
 
       if (enemy.health <= 0) {
-        onEnemyDefeated?.(enemy);
-        enemies.splice(e, 1, ...createSplitChildren(enemy));
+        removeDefeatedEnemy(enemy, enemies, onEnemyDefeated, bullet);
       }
       break;
     }
@@ -59,6 +109,37 @@ export function resolvePlayerProjectileHits(options) {
       boss.health -= bullet.damage;
       bullet.pierceLeft -= 1;
       onDamageText?.(boss, bullet.damage);
+      applyDirectProjectileEffects(boss, bullet, onImpactEffect);
+      applyChainDamage({
+        projectile: bullet,
+        source: boss,
+        enemies,
+        excludedEnemy: null,
+        onEnemyDefeated,
+        onDamageText,
+        onImpactEffect
+      });
+      applyPullEffect({
+        projectile: bullet,
+        source: boss,
+        enemies,
+        excludedEnemy: null,
+        onImpactEffect
+      });
+      if ((bullet.blastRadius ?? 0) > 0) {
+        bossDefeated = applyBlastDamage({
+          projectile: bullet,
+          source: boss,
+          enemies,
+          boss,
+          excludedEnemy: null,
+          bossDefeated,
+          onEnemyDefeated,
+          onBossDefeated,
+          onDamageText,
+          onImpactEffect
+        });
+      }
       if (boss.health <= 0) {
         bossDefeated = true;
         onBossDefeated?.(boss);
@@ -74,12 +155,197 @@ export function resolvePlayerProjectileHits(options) {
 }
 
 export function getProjectileDamageAgainstEnemy(enemy, damage) {
+  const cursedDamage = (enemy.curseMs ?? 0) > 0
+    ? Math.ceil(damage * (enemy.damageTakenMultiplier ?? 1))
+    : damage;
+
   if (!enemy.shieldActive) {
-    return damage;
+    return cursedDamage;
   }
 
   const reduction = clamp(enemy.shieldDamageReduction ?? 0.55, 0, 0.85);
-  return Math.max(1, Math.ceil(damage * (1 - reduction)));
+  return Math.max(1, Math.ceil(cursedDamage * (1 - reduction)));
+}
+
+function applyDirectProjectileEffects(target, projectile, onImpactEffect) {
+  if ((projectile.slowMs ?? 0) > 0) {
+    target.slowMs = Math.max(target.slowMs ?? 0, projectile.slowMs);
+    target.slowMultiplier = Math.min(target.slowMultiplier ?? 1, projectile.slowMultiplier ?? 1);
+    onImpactEffect?.({ kind: 'slow', target, projectile });
+  }
+
+  if ((projectile.dotMs ?? 0) > 0 || (projectile.curseMs ?? 0) > 0) {
+    target.dotMs = Math.max(target.dotMs ?? 0, projectile.dotMs ?? 0);
+    target.dotDps = Math.max(target.dotDps ?? 0, projectile.dotDps ?? 0);
+    target.curseMs = Math.max(target.curseMs ?? 0, projectile.curseMs ?? 0);
+    target.damageTakenMultiplier = Math.max(target.damageTakenMultiplier ?? 1, projectile.damageTakenMultiplier ?? 1);
+    onImpactEffect?.({ kind: 'curse', target, projectile });
+  }
+}
+
+function applyChainDamage({ projectile, source, enemies, excludedEnemy, onEnemyDefeated, onDamageText, onImpactEffect }) {
+  let jumps = projectile.chainJumps ?? 0;
+  const radius = projectile.chainRadius ?? 0;
+  if (jumps <= 0 || radius <= 0) {
+    return;
+  }
+
+  const hit = new Set([excludedEnemy]);
+  let chainSource = source;
+  while (jumps > 0) {
+    const target = findNearestChainTarget(chainSource, enemies, hit, radius);
+    if (!target) {
+      return;
+    }
+
+    hit.add(target);
+    const damage = getProjectileDamageAgainstEnemy(target, Math.max(1, Math.ceil(projectile.damage * 0.65)));
+    target.health -= damage;
+    onDamageText?.(target, damage);
+    onImpactEffect?.({ kind: 'chain', source: chainSource, target, projectile });
+    applyDirectProjectileEffects(target, projectile, onImpactEffect);
+    if (target.health <= 0) {
+      onEnemyDefeated?.(target, projectile);
+      const index = enemies.indexOf(target);
+      if (index >= 0) {
+        enemies.splice(index, 1, ...createSplitChildren(target));
+      }
+    }
+    chainSource = target;
+    jumps -= 1;
+  }
+}
+
+function applyPullEffect({ projectile, source, enemies, excludedEnemy, onImpactEffect }) {
+  const radius = projectile.pullRadius ?? 0;
+  const strength = projectile.pullStrength ?? 0;
+  if (radius <= 0 || strength <= 0) {
+    return;
+  }
+
+  const sourceCenter = getCenter(source);
+  for (const enemy of enemies) {
+    if (enemy === excludedEnemy || getCenterDistance(source, enemy) > radius) {
+      continue;
+    }
+
+    const enemyCenter = getCenter(enemy);
+    const pull = normalize({
+      x: sourceCenter.x - enemyCenter.x,
+      y: sourceCenter.y - enemyCenter.y
+    });
+    enemy.x += pull.x * strength;
+    enemy.y += pull.y * strength;
+    onImpactEffect?.({ kind: 'pull', source, target: enemy, projectile });
+  }
+}
+
+function applyBlastDamage({
+  projectile,
+  source,
+  enemies,
+  boss,
+  excludedEnemy,
+  bossDefeated,
+  onEnemyDefeated,
+  onBossDefeated,
+  onDamageText,
+  onImpactEffect
+}) {
+  const radius = projectile.blastRadius ?? 0;
+  if (radius <= 0) {
+    return bossDefeated;
+  }
+
+  const splashDamage = Math.max(1, Math.ceil(projectile.damage * 0.58));
+  for (let i = enemies.length - 1; i >= 0; i -= 1) {
+    const enemy = enemies[i];
+    if (enemy === excludedEnemy || getCenterDistance(source, enemy) > radius) {
+      continue;
+    }
+
+    const damage = getProjectileDamageAgainstEnemy(enemy, splashDamage);
+    enemy.health -= damage;
+    onDamageText?.(enemy, damage);
+    onImpactEffect?.({ kind: 'blast', source, target: enemy, projectile });
+    if (enemy.health <= 0) {
+      onEnemyDefeated?.(enemy, projectile);
+      enemies.splice(i, 1, ...createSplitChildren(enemy));
+    }
+  }
+
+  if (boss && boss !== source && !bossDefeated && getCenterDistance(source, boss) <= radius) {
+    boss.health -= splashDamage;
+    onDamageText?.(boss, splashDamage);
+    if (boss.health <= 0) {
+      bossDefeated = true;
+      onBossDefeated?.(boss);
+    }
+  }
+
+  return bossDefeated;
+}
+
+function applyZoneDamage({
+  projectile,
+  enemies,
+  boss,
+  bossDefeated,
+  onEnemyDefeated,
+  onBossDefeated,
+  onDamageText,
+  onImpactEffect
+}) {
+  const radius = projectile.zoneRadius ?? 0;
+  if (radius <= 0 || (projectile.ageMs ?? 0) - (projectile.lastZonePulseAt ?? -Infinity) < (projectile.zoneTickMs ?? 360)) {
+    return bossDefeated;
+  }
+
+  projectile.lastZonePulseAt = projectile.ageMs ?? 0;
+
+  for (let i = enemies.length - 1; i >= 0; i -= 1) {
+    const enemy = enemies[i];
+    if (getCenterDistance(projectile, enemy) > radius) {
+      continue;
+    }
+
+    const damage = getProjectileDamageAgainstEnemy(enemy, projectile.damage);
+    enemy.health -= damage;
+    onDamageText?.(enemy, damage);
+    onImpactEffect?.({ kind: 'zone', source: projectile, target: enemy, projectile });
+    applyDirectProjectileEffects(enemy, projectile, onImpactEffect);
+    if (enemy.health <= 0) {
+      onEnemyDefeated?.(enemy, projectile);
+      enemies.splice(i, 1, ...createSplitChildren(enemy));
+    }
+  }
+
+  if (boss && !bossDefeated && getCenterDistance(projectile, boss) <= radius) {
+    boss.health -= projectile.damage;
+    onDamageText?.(boss, projectile.damage);
+    onImpactEffect?.({ kind: 'zone', source: projectile, target: boss, projectile });
+    applyDirectProjectileEffects(boss, projectile, onImpactEffect);
+    if (boss.health <= 0) {
+      bossDefeated = true;
+      onBossDefeated?.(boss);
+    }
+  }
+
+  return bossDefeated;
+}
+
+function removeDefeatedEnemy(enemy, enemies, onEnemyDefeated, projectile) {
+  if (enemy.health > 0) {
+    return;
+  }
+
+  const index = enemies.indexOf(enemy);
+  if (index < 0) {
+    return;
+  }
+
+  onEnemyDefeated?.(enemy, projectile);
+  enemies.splice(index, 1, ...createSplitChildren(enemy));
 }
 
 export function createSplitChildren(enemy) {
@@ -127,11 +393,14 @@ export function resolveIncomingDamage(options) {
     enemies,
     enemyProjectiles,
     boss,
+    movementDistance = 0,
     onDamage,
-    onShielded
+    onShielded,
+    onPerfectDodge
   } = options;
 
   let dead = false;
+  let perfectDodges = 0;
 
   for (let i = enemyProjectiles.length - 1; i >= 0; i -= 1) {
     const projectile = enemyProjectiles[i];
@@ -140,6 +409,11 @@ export function resolveIncomingDamage(options) {
       notifyDamageOutcome(outcome, { player, onDamage, onShielded });
       dead ||= outcome.result === 'dead';
       enemyProjectiles.splice(i, 1);
+    } else if (isPerfectDodge({ player, projectile, movementDistance })) {
+      projectile.perfectDodged = true;
+      perfectDodges += 1;
+      player.counterWindowMs = Math.max(player.counterWindowMs ?? 0, 900);
+      onPerfectDodge?.({ player, projectile, counterWindowMs: player.counterWindowMs });
     }
   }
 
@@ -158,7 +432,22 @@ export function resolveIncomingDamage(options) {
     dead ||= outcome.result === 'dead';
   }
 
-  return { dead };
+  return { dead, perfectDodges };
+}
+
+function isPerfectDodge({ player, projectile, movementDistance }) {
+  if (projectile.perfectDodged || movementDistance < 8 || player.invulnerableMs > 0) {
+    return false;
+  }
+
+  const graceBox = {
+    x: player.x - 18,
+    y: player.y - 18,
+    width: player.width + 36,
+    height: player.height + 36
+  };
+
+  return rectsIntersect(graceBox, projectile);
 }
 
 function notifyDamageOutcome(outcome, { player, onDamage, onShielded }) {
@@ -177,4 +466,23 @@ function pushPlayerAway(player, source) {
 
   player.x = clamp(player.x + away.x * 18, 0, WORLD.width - player.width);
   player.y = clamp(player.y + away.y * 18, 0, WORLD.height - player.height);
+}
+
+function getCenterDistance(a, b) {
+  const aCenter = getCenter(a);
+  const bCenter = getCenter(b);
+  return Math.hypot(aCenter.x - bCenter.x, aCenter.y - bCenter.y);
+}
+
+function getCenter(entity) {
+  return {
+    x: entity.x + (entity.width ?? 0) / 2,
+    y: entity.y + (entity.height ?? 0) / 2
+  };
+}
+
+function findNearestChainTarget(source, enemies, excluded, radius) {
+  return enemies
+    .filter((enemy) => !excluded.has(enemy) && getCenterDistance(source, enemy) <= radius)
+    .sort((a, b) => getCenterDistance(source, a) - getCenterDistance(source, b))[0] ?? null;
 }

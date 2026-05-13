@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { applyPlayerDamage, resolvePlayerProjectileHits } from '../js/game/combat-system.js';
+import { applyPlayerDamage, resolveIncomingDamage, resolvePlayerProjectileHits } from '../js/game/combat-system.js';
 import { addGems, collectGems, createGemDrop, createWeaponGemDrop, getBossGemDrops, getEnemyGemDrops } from '../js/game/resource-system.js';
 
 test('shield charge absorbs one player hit before health is reduced', () => {
@@ -42,6 +42,20 @@ test('gem drops use metadata and collection mutates inventory and map', () => {
   assert.equal(gemsOnMap.length, 0);
 });
 
+test('relic drops behave like rare collectible inventory instead of upgrade currency', () => {
+  const gems = { normal: 0, ultimate: 0, advanced: 0, shield: 0, relic: 0 };
+  const gemsOnMap = [createGemDrop(10, 10, 'relic', () => 0)];
+  const player = { x: 0, y: 0, width: 30, height: 30 };
+
+  const collected = collectGems({ player, gemsOnMap, gems });
+
+  assert.equal(collected.length, 1);
+  assert.equal(collected[0].type, 'relic');
+  assert.equal(collected[0].rarity, 'rare');
+  assert.equal(gems.relic, 1);
+  assert.equal(gemsOnMap.length, 0);
+});
+
 test('weapon gems are collected without mutating currency inventory', () => {
   const gems = { normal: 0, ultimate: 0, advanced: 0, shield: 0 };
   const gemsOnMap = [createWeaponGemDrop(10, 10, 'combat_knife', () => 0)];
@@ -75,6 +89,12 @@ test('enemy gem drop policy is deterministic when random is injected', () => {
   assert.deepEqual(timeWarperDrops, ['advanced', 'shield']);
 });
 
+test('elite enemies can roll rare relic drops before ordinary currency drops', () => {
+  const drops = getEnemyGemDrops({ rank: 'elite', type: 'sniper' }, () => 0.01);
+
+  assert.deepEqual(drops, ['relic', 'ultimate']);
+});
+
 test('gems can be awarded from combo rewards', () => {
   const gems = { normal: 0, ultimate: 1, advanced: 0, shield: 0 };
   addGems(gems, { normal: 5, ultimate: 2, advanced: 1, shield: 0 });
@@ -98,6 +118,38 @@ test('player projectiles damage and remove defeated enemies', () => {
   assert.equal(projectiles.length, 0);
   assert.equal(enemies.length, 0);
   assert.equal(defeated.length, 1);
+});
+
+test('near-miss enemy projectiles create a perfect dodge counter window', () => {
+  const player = { x: 100, y: 100, width: 20, height: 20, health: 100, shieldCharges: 0, invulnerableMs: 0 };
+  const progression = { shieldCharges: 0 };
+  const enemyProjectiles = [{
+    owner: 'enemy',
+    x: 126,
+    y: 104,
+    width: 8,
+    height: 8,
+    damage: 20,
+    ageMs: 200,
+    lifeMs: 2000
+  }];
+  const dodges = [];
+
+  const outcome = resolveIncomingDamage({
+    player,
+    progression,
+    enemies: [],
+    enemyProjectiles,
+    boss: null,
+    movementDistance: 18,
+    onPerfectDodge: (event) => dodges.push(event)
+  });
+
+  assert.equal(outcome.dead, false);
+  assert.equal(outcome.perfectDodges, 1);
+  assert.equal(dodges.length, 1);
+  assert.equal(player.counterWindowMs, 900);
+  assert.equal(enemyProjectiles.length, 1, 'near-missed projectile should keep flying');
 });
 
 test('shield guard reduces player projectile damage while shield is active', () => {

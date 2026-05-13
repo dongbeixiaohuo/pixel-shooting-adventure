@@ -4,6 +4,7 @@ export class ParticleSystem {
   constructor() {
     this.particles = [];
     this.floaters = [];
+    this.rings = [];
     this.maxParticles = 240;
   }
 
@@ -19,6 +20,35 @@ export class ParticleSystem {
         lifeMs: options.lifeMs ?? randomBetween(320, 720)
       });
     }
+  }
+
+  shatter(x, y, color, count = 18) {
+    for (let i = 0; i < count; i += 1) {
+      const angle = i / Math.max(1, count) * Math.PI * 2 + randomBetween(-0.16, 0.16);
+      const speed = randomBetween(120, 360);
+      this.emit({
+        x,
+        y,
+        color: i % 3 === 0 ? '#f7fbff' : color,
+        size: randomBetween(2, 6),
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        lifeMs: randomBetween(260, 620)
+      });
+    }
+  }
+
+  shockwave(x, y, color = '#ffffff', options = {}) {
+    this.rings.push({
+      x,
+      y,
+      color,
+      radius: options.radius ?? 48,
+      startRadius: options.startRadius ?? 8,
+      lineWidth: options.width ?? 3,
+      lifeMs: options.lifeMs ?? 360,
+      maxLifeMs: options.lifeMs ?? 360
+    });
   }
 
   emit(particle) {
@@ -62,7 +92,12 @@ export class ParticleSystem {
       floater.y -= 36 * deltaMs / 1000;
     }
 
+    for (const ring of this.rings) {
+      ring.lifeMs -= deltaMs;
+    }
+
     this.particles = this.particles.filter((particle) => particle.lifeMs > 0);
     this.floaters = this.floaters.filter((floater) => floater.lifeMs > 0);
+    this.rings = this.rings.filter((ring) => ring.lifeMs > 0);
   }
 }

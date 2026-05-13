@@ -4,15 +4,20 @@ import { GEM_LABELS } from './narrative-data.js';
 export class UIController {
   constructor() {
     this.refs = {};
+    this.dismissedLootKeys = new Set();
+    this.visibleLootKey = null;
     this.cacheRefs();
   }
 
   cacheRefs() {
     const ids = [
       'menu',
+      'gameShell',
       'pauseMenu',
       'gameOverMenu',
       'upgradePanel',
+      'armoryPanel',
+      'lootRevealPanel',
       'diagnostics',
       'timeBadge',
       'levelValue',
@@ -22,6 +27,7 @@ export class UIController {
       'ultimateGems',
       'advancedGems',
       'shieldGems',
+      'relicGems',
       'chapterValue',
       'protocolValue',
       'weaponValue',
@@ -30,8 +36,19 @@ export class UIController {
       'threatFill',
       'messageLine',
       'finalStats',
+      'playerNameInput',
+      'playerNameError',
+      'startLeaderboard',
       'upgradeFeedback',
-      'upgradeOptions'
+      'upgradeOptions',
+      'armorySummary',
+      'armoryWeapons',
+      'armoryLeaderboard',
+      'armoryDiscoveries',
+      'lootRevealRarity',
+      'lootRevealTitle',
+      'lootRevealBranch',
+      'lootRevealLore'
     ];
 
     for (const id of ids) {
@@ -40,14 +57,18 @@ export class UIController {
   }
 
   bind(actions) {
-    document.getElementById('startNormalBtn').addEventListener('click', () => actions.start('normal'));
-    document.getElementById('startSurvivalBtn').addEventListener('click', () => actions.start('survival'));
+    document.getElementById('startNormalBtn').addEventListener('click', () => this.requestStart('normal', actions.start));
+    document.getElementById('startSurvivalBtn').addEventListener('click', () => this.requestStart('survival', actions.start));
     document.getElementById('resumeBtn').addEventListener('click', actions.resume);
     document.getElementById('restartBtn').addEventListener('click', actions.restart);
     document.getElementById('quitBtn').addEventListener('click', actions.quit);
-    document.getElementById('gameOverRestartBtn').addEventListener('click', actions.restart);
+    document.getElementById('gameOverRestartBtn').addEventListener('click', actions.quit);
     document.getElementById('closeUpgradeBtn').addEventListener('click', actions.closeUpgrade);
     document.getElementById('openUpgradeBtn').addEventListener('click', actions.openUpgrade);
+    document.getElementById('closeArmoryBtn').addEventListener('click', actions.closeArmory);
+    document.getElementById('openArmoryBtn').addEventListener('click', actions.openArmory);
+    document.getElementById('toggleCinematicBtn').addEventListener('click', actions.toggleCinematic);
+    document.getElementById('closeLootRevealBtn').addEventListener('click', () => this.dismissLootReveal());
 
     this.refs.upgradeOptions.addEventListener('click', (event) => {
       const button = event.target.closest('[data-upgrade]');
@@ -55,10 +76,23 @@ export class UIController {
         actions.upgrade(button.dataset.upgrade);
       }
     });
+
+    this.refs.playerNameInput?.addEventListener('input', () => this.updateStartGate());
+    this.refs.playerNameInput?.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        this.requestStart('normal', actions.start);
+      }
+    });
+    this.updateStartGate();
   }
 
   showMenu(visible) {
     this.refs.menu.classList.toggle('hidden', !visible);
+    if (visible) {
+      this.updateStartGate();
+      this.refs.playerNameInput?.focus();
+    }
   }
 
   showPause(visible) {
@@ -77,6 +111,53 @@ export class UIController {
     }
   }
 
+  showArmory(visible) {
+    this.refs.armoryPanel.classList.toggle('hidden', !visible);
+  }
+
+  requestStart(mode, start) {
+    const playerName = this.getPlayerName();
+    if (!playerName) {
+      this.refs.playerNameError.textContent = '输入名字后才能开始。';
+      this.refs.playerNameError.dataset.state = 'error';
+      this.refs.playerNameInput.focus();
+      return;
+    }
+
+    this.refs.playerNameError.textContent = '登记完成，写入本地榜单。';
+    this.refs.playerNameError.dataset.state = 'ready';
+    start(mode, playerName);
+  }
+
+  getPlayerName() {
+    return this.refs.playerNameInput?.value.replace(/\s+/g, ' ').trim().slice(0, 16) ?? '';
+  }
+
+  updateStartGate() {
+    const hasName = this.getPlayerName().length > 0;
+    for (const id of ['startNormalBtn', 'startSurvivalBtn']) {
+      const button = document.getElementById(id);
+      if (button) {
+        button.disabled = !hasName;
+      }
+    }
+    if (this.refs.playerNameError) {
+      this.refs.playerNameError.textContent = hasName ? '名字会随本局成绩进入 Top10。' : '输入名字后才能开始。';
+      this.refs.playerNameError.dataset.state = hasName ? 'ready' : 'idle';
+    }
+  }
+
+  updateStartLeaderboard(entries = []) {
+    if (!this.refs.startLeaderboard) {
+      return;
+    }
+
+    const topEntries = entries.slice(0, 10);
+    this.refs.startLeaderboard.innerHTML = topEntries.length
+      ? topEntries.map(renderStartLeaderboardEntry).join('')
+      : '<p class="start-leaderboard-empty">暂无上榜记录。第一局会决定榜首。</p>';
+  }
+
   setUpgradeFeedback(message, tone = 'info') {
     if (!this.refs.upgradeFeedback) {
       return;
@@ -91,6 +172,7 @@ export class UIController {
   }
 
   updateHud(snapshot) {
+    this.refs.gameShell.dataset.cinematic = snapshot.presentation?.cinematic ? 'true' : 'false';
     const healthRatio = Math.max(0, snapshot.player.health / snapshot.player.maxHealth);
     this.refs.levelValue.textContent = snapshot.level;
     this.refs.healthFill.style.width = `${Math.round(healthRatio * 100)}%`;
@@ -99,6 +181,7 @@ export class UIController {
     this.refs.ultimateGems.textContent = snapshot.gems.ultimate;
     this.refs.advancedGems.textContent = snapshot.gems.advanced;
     this.refs.shieldGems.textContent = snapshot.gems.shield;
+    this.refs.relicGems.textContent = snapshot.gems.relic ?? 0;
     this.refs.chapterValue.textContent = snapshot.chapter.shortName;
     this.refs.protocolValue.textContent = snapshot.chapter.protocol;
     this.refs.weaponValue.textContent = `${snapshot.weapon.name} Lv.${snapshot.weapon.level}`;
@@ -117,6 +200,35 @@ export class UIController {
     } else {
       this.refs.messageLine.textContent = snapshot.message;
     }
+
+    this.updateLootReveal(snapshot.lootReveal);
+  }
+
+  updateLootReveal(reveal) {
+    if (!reveal || !this.refs.lootRevealPanel) {
+      return;
+    }
+
+    const key = `${reveal.weaponId}:${reveal.level}`;
+    if (this.dismissedLootKeys.has(key) || this.visibleLootKey === key) {
+      return;
+    }
+
+    this.visibleLootKey = key;
+    this.refs.lootRevealPanel.style.setProperty('--branch-color', reveal.branchColor ?? '#5ee7ff');
+    this.refs.lootRevealRarity.textContent = String(reveal.rarity ?? 'unknown').toUpperCase();
+    this.refs.lootRevealTitle.textContent = reveal.title;
+    this.refs.lootRevealBranch.textContent = `${reveal.branchName} / Lv.${reveal.level}`;
+    this.refs.lootRevealLore.textContent = reveal.lore || reveal.unlockHint || '武器记录已写入图鉴。';
+    this.refs.lootRevealPanel.classList.remove('hidden');
+  }
+
+  dismissLootReveal() {
+    if (this.visibleLootKey) {
+      this.dismissedLootKeys.add(this.visibleLootKey);
+    }
+    this.visibleLootKey = null;
+    this.refs.lootRevealPanel?.classList.add('hidden');
   }
 
   updateUpgradeOptions(gems, progression, weaponUpgrade = null) {
@@ -136,6 +248,28 @@ export class UIController {
     }).join('');
 
     this.refs.upgradeOptions.innerHTML = `${weaponCard}${regularOptions}`;
+  }
+
+  updateArmory(armory) {
+    if (!armory || !this.refs.armoryPanel || this.refs.armoryPanel.classList.contains('hidden')) {
+      return;
+    }
+
+    this.refs.armorySummary.innerHTML = `
+      <span><strong>${armory.unlockedCount}/${armory.totalCount}</strong><small>已解锁</small></span>
+      <span><strong>${armory.relics}</strong><small>遗物密钥</small></span>
+      <span><strong>${armory.perfectDodges}</strong><small>完美闪避</small></span>
+      <span><strong>${armory.buildHeat ?? 0}</strong><small>构筑热度</small></span>
+      <span><strong>${armory.rift.progress}/${armory.rift.requiredRelics}</strong><small>${escapeHtml(armory.rift.label)}</small></span>
+    `;
+
+    this.refs.armoryWeapons.innerHTML = armory.weapons.map(renderArmoryWeapon).join('');
+    this.refs.armoryLeaderboard.innerHTML = armory.leaderboard.map(renderLeaderboardEntry).join('');
+    this.refs.armoryDiscoveries.innerHTML = armory.discoveries.length
+      ? armory.discoveries.slice(-4).reverse().map((entry) => `
+        <p><strong>Lv.${entry.level}</strong>${escapeHtml(entry.discovery)}</p>
+      `).join('')
+      : '<p>暂无隐藏信号。</p>';
   }
 
   updateDiagnostics(snapshot, fps) {
@@ -169,6 +303,7 @@ function renderWeaponUpgradeCard(_gems, weapon) {
   const nextLevel = weapon.next ? `Lv.${weapon.level} → Lv.${weapon.next.level}` : `Lv.${weapon.level}`;
   const evolutionLine = getEvolutionLine(weapon);
   const branchColor = escapeHtml(weapon.branchColor ?? '#49a7ff');
+  const routeChoices = renderWeaponRouteChoices(weapon);
 
   return `
     <div class="weapon-upgrade-card weapon-branch-card" style="--branch-color: ${branchColor}">
@@ -182,7 +317,89 @@ function renderWeaponUpgradeCard(_gems, weapon) {
         <strong>武器宝石</strong>
         <span class="branch-rule">同流派 +1 级</span>
         <span class="branch-rule">异流派切换 -1 级</span>
+        ${routeChoices}
       </span>
+    </div>
+  `;
+}
+
+function renderWeaponRouteChoices(weapon) {
+  if (weapon.evolutionState === 'active') {
+    return `<span class="branch-rule">路线已锁定</span>`;
+  }
+
+  if (!weapon.next) {
+    return `<span class="branch-rule">已满级</span>`;
+  }
+
+  if (weapon.next.level < weapon.maxLevel || !weapon.routes?.length) {
+    return `<button class="weapon-route-button" data-upgrade="weapon">升级武器</button>`;
+  }
+
+  return weapon.routes.map((route) => `
+    <button class="weapon-route-button" data-upgrade="weapon:${escapeHtml(route.id)}">
+      <span>${escapeHtml(route.name)}</span>
+      <small>${escapeHtml(route.tradeoff?.summary ?? route.summary)}</small>
+    </button>
+  `).join('');
+}
+
+function renderArmoryWeapon(weapon) {
+  const routes = weapon.routes.map((route) => `
+    <span class="route-chip" data-active="${route.active ? 'true' : 'false'}">
+      ${escapeHtml(route.name)}<small>${escapeHtml(route.path)}</small>
+    </span>
+  `).join('');
+
+  const statLine = weapon.unlocked
+    ? `伤害 ${weapon.damage} / 弹数 ${weapon.projectileCount} / 冷却 ${weapon.cooldownMs}ms`
+    : escapeHtml(weapon.unlockHint);
+
+  return `
+    <article class="armory-weapon" data-unlocked="${weapon.unlocked ? 'true' : 'false'}" data-rarity="${escapeHtml(weapon.rarity)}" style="--branch-color: ${escapeHtml(weapon.branchColor)}">
+      <div class="weapon-card-stage" aria-hidden="true">
+        <div class="weapon-art" data-art="${escapeHtml(weapon.artKey)}" data-class="${escapeHtml(weapon.weaponClass)}">
+          <span class="weapon-art-a"></span>
+          <span class="weapon-art-b"></span>
+          <span class="weapon-art-c"></span>
+        </div>
+        <small>${escapeHtml(weapon.artLabel)}</small>
+      </div>
+      <div class="armory-weapon-copy">
+        <div class="armory-weapon-head">
+          <span>
+            <small>${escapeHtml(weapon.rarity.toUpperCase())} · ${escapeHtml(weapon.branchName)}</small>
+            <strong>${escapeHtml(weapon.displayName)}${weapon.active ? ' / 装备中' : ''}</strong>
+          </span>
+          <b>Lv.${weapon.level}</b>
+        </div>
+        <p>${statLine}</p>
+        <p>${escapeHtml(weapon.lore)}</p>
+        <div class="route-list">${routes}</div>
+      </div>
+    </article>
+  `;
+}
+
+function renderLeaderboardEntry(entry, index) {
+  return `
+    <div class="leaderboard-entry">
+      <span>${index + 1}</span>
+      <strong>${escapeHtml(entry.name)}</strong>
+      <small>${escapeHtml(entry.build)}</small>
+      <b>${entry.score}</b>
+    </div>
+  `;
+}
+
+function renderStartLeaderboardEntry(entry, index) {
+  const modeLabel = entry.mode === 'survival' ? '生存' : '普通';
+  return `
+    <div class="start-rank-entry" data-rank="${index + 1}">
+      <span>${index + 1}</span>
+      <strong>${escapeHtml(entry.name)}</strong>
+      <b>${entry.score}</b>
+      <small>Lv.${entry.level ?? 1} / ${entry.maxCombo ?? 0} 连击 / ${modeLabel}</small>
     </div>
   `;
 }

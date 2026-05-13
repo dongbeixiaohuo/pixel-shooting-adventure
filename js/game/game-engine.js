@@ -3,7 +3,7 @@ import { getActionTimeMs } from '../core/action-cost-table.js';
 import { calculateThreat } from '../core/threat-system.js';
 import { TimeController } from '../core/time-controller.js';
 import { createPlayerProgression, applyUpgrade } from '../core/progression.js';
-import { applyWeaponGemPickup, createProjectiles, getNextWeaponId, getWeaponStats, tryEvolveWeapon, WEAPON_ORDER } from '../core/weapon-system.js';
+import { applyWeaponGemPickup, createProjectiles, getNextWeaponId, getWeaponStats, tryEvolveWeapon, WEAPON_ORDER, WEAPONS } from '../core/weapon-system.js';
 import { clamp, distance, normalize } from '../core/math.js';
 import { resolveIncomingDamage, resolvePlayerProjectileHits } from './combat-system.js';
 import { updateBoss as updateBossBehavior, updateEnemies as updateEnemyBehaviors } from './enemy-ai-system.js';
@@ -15,12 +15,37 @@ import { ParticleSystem } from './particle-system.js';
 import { Renderer } from './renderer.js';
 import { addGems as addGemReward, collectGems, createGemDrop, createWeaponGemDrop, getBossGemDrops, getEnemyGemDrops, getGemName } from './resource-system.js';
 import { WORLD } from './world-data.js';
+import { AudioFeedback } from './audio-system.js';
+
+const LOCAL_LEADERBOARD_KEY = 'prism-era-build-leaderboard-v1';
+const PLAYER_LEADERBOARD_LIMIT = 10;
+const DEFAULT_PLAYER_NAME = '匿名猎手';
+const WEAPON_ART = {
+  basic_knife: { artKey: 'blade', artLabel: '投射刃', weaponClass: 'projectile' },
+  combat_knife: { artKey: 'dagger', artLabel: '棱面刃', weaponClass: 'projectile' },
+  pierce_lance: { artKey: 'lance', artLabel: '穿透枪', weaponClass: 'pierce' },
+  orbit_blade: { artKey: 'orbit', artLabel: '回旋刃', weaponClass: 'orbit' },
+  scatter_fang: { artKey: 'scatter', artLabel: '散射牙', weaponClass: 'scatter' },
+  pulse_rifle: { artKey: 'rifle', artLabel: '脉冲枪', weaponClass: 'rifle' },
+  void_repeater: { artKey: 'repeater', artLabel: '虚空枪', weaponClass: 'control' },
+  thunder_bow: { artKey: 'bow', artLabel: '雷弓', weaponClass: 'chain' },
+  chrono_cannon: { artKey: 'cannon', artLabel: '重炮', weaponClass: 'blast' },
+  singularity_lotus: { artKey: 'lotus', artLabel: '奇点莲', weaponClass: 'pull' },
+  starfall_staff: { artKey: 'staff', artLabel: '星术杖', weaponClass: 'magic' },
+  prism_beam: { artKey: 'beam', artLabel: '棱光束', weaponClass: 'beam' },
+  rune_codex: { artKey: 'codex', artLabel: '符文书', weaponClass: 'zone' },
+  spirit_bell: { artKey: 'bell', artLabel: '灵契铃', weaponClass: 'summon' },
+  corrosive_hex: { artKey: 'hex', artLabel: '咒瓶', weaponClass: 'curse' }
+};
 
 export class GameEngine {
-  constructor(canvas, ui) {
+  constructor(canvas, ui, options = {}) {
     this.canvas = canvas;
     this.renderer = new Renderer(canvas);
     this.ui = ui;
+    this.storage = options.storage ?? getDefaultStorage();
+    this.random = options.random ?? Math.random;
+    this.audio = options.audio ?? new AudioFeedback();
     this.input = new InputManager();
     this.particles = new ParticleSystem();
     this.fps = 0;
@@ -33,6 +58,9 @@ export class GameEngine {
     this.state = 'menu';
     this.paused = false;
     this.upgradeOpen = false;
+    this.armoryOpen = false;
+    this.presentationMode = false;
+    this.currentPlayerName = DEFAULT_PLAYER_NAME;
     this.resetRun('normal');
   }
 
@@ -47,28 +75,33 @@ export class GameEngine {
 
     this.handleGlobalInput();
 
-    if (this.state === 'playing' && !this.paused && !this.upgradeOpen) {
+    if (this.state === 'playing' && !this.paused && !this.upgradeOpen && !this.armoryOpen) {
       this.update(deltaMs);
     }
 
     const snapshot = this.getSnapshot();
     this.renderer.render(snapshot);
     this.ui.updateHud(snapshot);
+    this.ui.updateArmory?.(snapshot.armory);
     this.ui.updateDiagnostics(snapshot, this.fps);
     this.input.endFrame();
 
     requestAnimationFrame((time) => this.frame(time));
   }
 
-  start(mode = 'normal') {
+  start(mode = 'normal', playerName = this.currentPlayerName) {
+    this.currentPlayerName = sanitizePlayerName(playerName);
     this.resetRun(mode);
+    this.audio?.activate?.();
     this.state = 'playing';
     this.paused = false;
     this.upgradeOpen = false;
+    this.armoryOpen = false;
     this.ui.showMenu(false);
     this.ui.showGameOver(false);
     this.ui.showPause(false);
     this.ui.showUpgrade(false);
+    this.ui.showArmory?.(false);
     this.spawnLevel();
   }
 
@@ -85,9 +118,13 @@ export class GameEngine {
     this.state = 'menu';
     this.paused = false;
     this.upgradeOpen = false;
+    this.armoryOpen = false;
+    this.ui.updateStartLeaderboard?.(this.getSavedLeaderboard());
     this.ui.showMenu(true);
     this.ui.showPause(false);
+    this.ui.showGameOver(false);
     this.ui.showUpgrade(false);
+    this.ui.showArmory?.(false);
   }
 
   closeUpgrade() {
@@ -96,7 +133,7 @@ export class GameEngine {
   }
 
   openUpgrade() {
-    if (this.state !== 'playing' || this.paused) {
+    if (this.state !== 'playing' || this.paused || this.armoryOpen) {
       return;
     }
 
@@ -105,11 +142,32 @@ export class GameEngine {
     this.ui.showUpgrade(true);
   }
 
+  closeArmory() {
+    this.armoryOpen = false;
+    this.ui.showArmory?.(false);
+  }
+
+  toggleCinematic() {
+    this.presentationMode = !this.presentationMode;
+    this.setMessage(this.presentationMode ? '传播模式：隐藏资源噪音，保留战斗高光。' : '传播模式关闭。', 1200);
+  }
+
+  openArmory() {
+    if (this.state !== 'playing' || this.paused || this.upgradeOpen) {
+      return;
+    }
+
+    this.armoryOpen = true;
+    this.ui.updateArmory?.(this.getArmoryState());
+    this.ui.showArmory?.(true);
+  }
+
   resetRun(mode) {
     this.mode = mode;
     this.level = 1;
     this.score = 0;
     this.worldTimeMs = 0;
+    this.fireClockMs = 0;
     this.nextLevelDelayMs = 0;
     this.lastShotAt = -Infinity;
     this.skillReadyAt = 0;
@@ -117,10 +175,18 @@ export class GameEngine {
     this.time = new TimeController();
     this.combo = new ComboTracker();
     this.progression = createPlayerProgression();
-    this.gems = { normal: 0, ultimate: 0, advanced: 0, shield: 0 };
+    this.gems = { normal: 0, ultimate: 0, advanced: 0, shield: 0, relic: 0 };
     this.weaponLevels = Object.fromEntries(WEAPON_ORDER.map((id) => [id, 1]));
     this.weaponEvolutions = {};
-    this.unlockedWeapons = [...WEAPON_ORDER];
+    this.unlockedWeapons = ['basic_knife'];
+    this.hiddenRift = createHiddenRiftState();
+    this.hiddenDiscoveries = [];
+    this.buildHighlights = [];
+    this.buildHeat = 0;
+    this.lootReveals = [];
+    this.perfectDodges = 0;
+    this.runRecorded = false;
+    this.lastMovementDistance = 0;
     this.activeWeaponId = 'basic_knife';
     this.catalysts = ['attack_core'];
     this.playerProjectiles = [];
@@ -162,6 +228,8 @@ export class GameEngine {
     if (this.input.consume('Escape')) {
       if (this.upgradeOpen) {
         this.closeUpgrade();
+      } else if (this.armoryOpen) {
+        this.closeArmory();
       } else {
         this.paused = !this.paused;
         this.ui.showPause(this.paused);
@@ -177,7 +245,21 @@ export class GameEngine {
       return;
     }
 
-    if (this.paused || this.upgradeOpen) {
+    if (this.input.consume('KeyI')) {
+      if (this.armoryOpen) {
+        this.closeArmory();
+      } else if (!this.paused && !this.upgradeOpen) {
+        this.openArmory();
+      }
+      return;
+    }
+
+    if (this.input.consume('KeyC')) {
+      this.toggleCinematic();
+      return;
+    }
+
+    if (this.paused || this.upgradeOpen || this.armoryOpen) {
       return;
     }
 
@@ -210,7 +292,9 @@ export class GameEngine {
   }
 
   update(deltaMs) {
+    this.fireClockMs += deltaMs;
     const movementDistance = this.movePlayer(deltaMs);
+    this.lastMovementDistance = movementDistance;
     this.messagePriorityMs = Math.max(0, this.messagePriorityMs - deltaMs);
 
     if (this.input.wantsShoot()) {
@@ -233,7 +317,10 @@ export class GameEngine {
     }
 
     this.updateTimers(worldDeltaMs);
-    updateProjectiles(this.playerProjectiles, worldDeltaMs, this.player);
+    this.updateSummons(worldDeltaMs);
+    updateProjectiles(this.playerProjectiles, worldDeltaMs, this.player, {
+      targets: this.getCombatTargets()
+    });
     updateProjectiles(this.enemyProjectiles, worldDeltaMs, this.player);
     updateEnemyBehaviors({
       enemies: this.enemies,
@@ -243,6 +330,7 @@ export class GameEngine {
       enemyProjectiles: this.enemyProjectiles,
       onHealText: (enemy) => this.particles.text(enemy.x, enemy.y, '+12', '#7dff9b')
     });
+    this.cleanupDefeatedByStatus();
     updateBossBehavior({
       boss: this.boss,
       enemies: this.enemies,
@@ -255,6 +343,9 @@ export class GameEngine {
       theme: this.getTheme(),
       timeState: this.timeState
     });
+    if (this.boss?.health <= 0) {
+      this.defeatBoss();
+    }
     updateGems(this.gemsOnMap, worldDeltaMs, this.player);
     this.particles.update(worldDeltaMs);
     this.combo.update(this.worldTimeMs);
@@ -273,6 +364,7 @@ export class GameEngine {
 
   updateTimers(deltaMs) {
     this.player.invulnerableMs = Math.max(0, this.player.invulnerableMs - deltaMs);
+    this.player.counterWindowMs = Math.max(0, (this.player.counterWindowMs ?? 0) - deltaMs);
     if (this.player.dualWield) {
       this.player.dualWieldMs -= deltaMs;
       if (this.player.dualWieldMs <= 0) {
@@ -303,14 +395,16 @@ export class GameEngine {
   tryShoot() {
     const level = this.weaponLevels[this.activeWeaponId];
     const stats = getWeaponStats(this.activeWeaponId, level, {
-      cooldownMultiplier: this.threat.modifiers.playerCooldownMultiplier * (this.progression.shootCooldownMs / 200)
+      cooldownMultiplier: this.threat.modifiers.playerCooldownMultiplier * (this.progression.shootCooldownMs / 200),
+      evolutionRouteId: this.weaponEvolutions[this.activeWeaponId]?.id
     });
 
-    if (this.worldTimeMs - this.lastShotAt < stats.cooldownMs) {
+    const shotClockMs = this.fireClockMs ?? this.worldTimeMs;
+    if (shotClockMs - this.lastShotAt < stats.cooldownMs) {
       return;
     }
 
-    this.lastShotAt = this.worldTimeMs;
+    this.lastShotAt = shotClockMs;
     this.player.pose = 'shoot';
     this.player.poseMs = 150;
     const origin = {
@@ -327,17 +421,82 @@ export class GameEngine {
       owner: 'player',
       dualWield: this.player.dualWield,
       modifiers: {
-        cooldownMultiplier: this.threat.modifiers.playerCooldownMultiplier
+        cooldownMultiplier: this.threat.modifiers.playerCooldownMultiplier,
+        evolutionRouteId: this.weaponEvolutions[this.activeWeaponId]?.id
       }
     });
 
     for (const projectile of projectiles) {
       this.applyPlayerProjectileUpgrades(projectile);
+      this.applyCounterWindow(projectile);
       this.playerProjectiles.push(projectile);
     }
 
-    this.particles.burst(origin.x, origin.y, stats.color, 4, { size: 2, lifeMs: 220 });
-    this.queueAction('shoot');
+    this.particles.burst(origin.x, origin.y, stats.color, 14, { size: 3, lifeMs: 260 });
+    this.particles.shockwave?.(origin.x, origin.y, stats.color, { radius: 34, lifeMs: 220, width: 3 });
+    this.audio?.playShot?.(stats);
+  }
+
+  updateSummons(deltaMs) {
+    const summons = this.playerProjectiles.filter((projectile) => projectile.summon);
+    if (summons.length === 0) {
+      return;
+    }
+
+    const playerCenter = {
+      x: this.player.x + this.player.width / 2,
+      y: this.player.y + this.player.height / 2
+    };
+
+    for (const summon of summons) {
+      summon.summonAngle = (summon.summonAngle ?? 0) + deltaMs / 620;
+      const orbitRadius = summon.summonOrbitRadius ?? 42;
+      summon.x = playerCenter.x + Math.cos(summon.summonAngle) * orbitRadius - summon.width / 2;
+      summon.y = playerCenter.y + Math.sin(summon.summonAngle) * orbitRadius - summon.height / 2;
+
+      summon.summonCooldownMs = Math.max(0, (summon.summonCooldownMs ?? 0) - deltaMs);
+      if (summon.summonCooldownMs > 0) {
+        continue;
+      }
+
+      const target = this.getNearestEntityTarget({
+        x: summon.x + summon.width / 2,
+        y: summon.y + summon.height / 2
+      });
+      if (!target) {
+        continue;
+      }
+
+      const direction = normalize({
+        x: target.x + target.width / 2 - (summon.x + summon.width / 2),
+        y: target.y + target.height / 2 - (summon.y + summon.height / 2)
+      });
+      const speed = summon.summonedBoltSpeed ?? 640;
+      this.playerProjectiles.push({
+        owner: 'player',
+        weaponId: summon.weaponId,
+        weaponClass: 'summon',
+        damageType: 'magic',
+        summonedBolt: true,
+        x: summon.x + summon.width / 2,
+        y: summon.y + summon.height / 2,
+        width: Math.max(5, Math.floor(summon.width * 0.62)),
+        height: Math.max(5, Math.floor(summon.height * 0.62)),
+        radius: Math.max(4, summon.radius * 0.58),
+        vx: direction.x * speed,
+        vy: direction.y * speed,
+        damage: summon.damage,
+        color: summon.color,
+        lifeMs: 1600,
+        pierceLeft: 1,
+        homingStrength: 1.8,
+        homingRange: 180,
+        evolutionPath: summon.evolutionPath,
+        ageMs: 0
+      });
+      summon.summonCooldownMs = summon.summonFireCooldownMs ?? 520;
+      this.particles?.burst?.(summon.x + summon.width / 2, summon.y + summon.height / 2, summon.color, 4, { size: 2, lifeMs: 180 });
+    }
   }
 
   useWeaponSkill() {
@@ -358,13 +517,18 @@ export class GameEngine {
         level: Math.max(this.weaponLevels[this.activeWeaponId], 3),
         origin: center,
         direction: { x: Math.cos(angle), y: Math.sin(angle) },
-        owner: 'player'
+        owner: 'player',
+        modifiers: {
+          evolutionRouteId: this.weaponEvolutions[this.activeWeaponId]?.id
+        }
       });
       this.applyPlayerProjectileUpgrades(bullets[0]);
       this.playerProjectiles.push(bullets[0]);
     }
 
     this.particles.burst(center.x, center.y, '#ffffff', 28, { lifeMs: 500 });
+    this.particles.shockwave?.(center.x, center.y, '#ffffff', { radius: 96, lifeMs: 520, width: 5 });
+    this.audio?.playHighlight?.();
     this.setMessage('武器技能释放。', 1200);
     this.queueAction('weaponSkill');
   }
@@ -398,6 +562,22 @@ export class GameEngine {
     return projectile;
   }
 
+  applyCounterWindow(projectile) {
+    if ((this.player.counterWindowMs ?? 0) <= 0) {
+      return projectile;
+    }
+
+    projectile.countered = true;
+    projectile.damage = Math.ceil(projectile.damage * 2.4);
+    projectile.width += 4;
+    projectile.height += 4;
+    projectile.radius = Number.isFinite(projectile.radius) ? projectile.radius + 4 : projectile.radius;
+    projectile.pierceLeft += 1;
+    projectile.color = '#f7fbff';
+    this.player.counterWindowMs = Math.max(0, this.player.counterWindowMs - 420);
+    return projectile;
+  }
+
   spawnLevel() {
     this.enemies = [];
     this.enemyProjectiles = [];
@@ -427,12 +607,39 @@ export class GameEngine {
       projectiles: this.playerProjectiles,
       enemies: this.enemies,
       boss: this.boss,
-      onEnemyDefeated: (enemy) => this.defeatEnemy(enemy),
+      onEnemyDefeated: (enemy, projectile) => this.defeatEnemy(enemy, projectile),
       onBossDefeated: () => this.defeatBoss(),
       onDamageText: (target, damage) => {
         this.particles.text(target.x + target.width / 2, target.y, `-${damage}`, '#fff2a8');
-      }
+      },
+      onImpactEffect: (effect) => this.renderImpactEffect(effect)
     });
+  }
+
+  renderImpactEffect(effect) {
+    const target = effect.target;
+    if (!target) {
+      return;
+    }
+
+    const meta = {
+      slow: { label: '迟滞', color: '#b56cff', count: 10, radius: 40 },
+      chain: { label: '连锁', color: '#ffd95a', count: 16, radius: 56 },
+      pull: { label: '坍缩', color: '#f7fbff', count: 14, radius: 64 },
+      blast: { label: '碎裂', color: '#ff3d5a', count: 18, radius: 72 },
+      zone: { label: '法阵', color: '#7dff9b', count: 12, radius: 58 },
+      curse: { label: '咒蚀', color: '#a8ff5a', count: 12, radius: 46 }
+    }[effect.kind];
+    if (!meta) {
+      return;
+    }
+
+    const x = target.x + target.width / 2;
+    const y = target.y + target.height / 2;
+    this.particles.burst(x, y, meta.color, meta.count, { size: 2, lifeMs: 360 });
+    this.particles.text(x, y - 12, meta.label, meta.color);
+    this.particles.shockwave?.(x, y, meta.color, { radius: meta.radius, lifeMs: 360, width: 4 });
+    this.audio?.playImpact?.(effect.kind);
   }
 
   handleEnemyDamage() {
@@ -442,16 +649,26 @@ export class GameEngine {
       enemies: this.enemies,
       enemyProjectiles: this.enemyProjectiles,
       boss: this.boss,
+      movementDistance: this.lastMovementDistance,
       onDamage: () => this.particles.burst(this.player.x, this.player.y, '#ff3d5a', 16),
       onShielded: () => {
         this.particles.burst(this.player.x, this.player.y, '#5ee7ff', 18);
         this.setMessage('护盾抵消伤害。', 1200);
+      },
+      onPerfectDodge: ({ player, projectile }) => {
+        this.perfectDodges += 1;
+        const x = player.x + player.width / 2;
+        const y = player.y + player.height / 2;
+        this.particles.burst(x, y, '#f7fbff', 18, { size: 2, lifeMs: 360 });
+        this.particles.text(projectile.x, projectile.y, '完美闪避', '#f7fbff');
+        this.setMessage('完美闪避：反杀窗口开启，下一轮刀光更狠。', 1100);
       }
     });
 
     if (outcome.dead) {
       this.state = 'gameover';
-      this.ui.showGameOver(true, `等级 ${this.level} / 分数 ${this.score} / 最大连击 ${this.combo.maxCombo}`);
+      this.recordRunResult();
+      this.ui.showGameOver(true, `${this.currentPlayerName} / 等级 ${this.level} / 分数 ${this.score} / 最大连击 ${this.combo.maxCombo}`);
     }
   }
 
@@ -475,6 +692,9 @@ export class GameEngine {
       this.particles.text(gem.x, gem.y, `+1 ${getGemName(gem.type)}`, gem.color);
       if (gem.type === 'advanced') {
         this.setMessage(`魂质碎片：${this.unlockMemoryFragment()}`, 3200);
+      } else if (gem.type === 'relic') {
+        const discovery = this.recordRelicSignal();
+        this.setMessage(`遗物密钥入手：${discovery}。`, 2600);
       }
       const action = getGemPickupAction(gem.type);
       if (action) {
@@ -483,11 +703,18 @@ export class GameEngine {
     }
   }
 
-  defeatEnemy(enemy) {
+  defeatEnemy(enemy, projectile = null) {
     this.score += enemy.rank === 'elite' ? 50 : enemy.rank === 'support' ? 35 : 20;
     this.particles.burst(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, enemy.color, enemy.rank === 'elite' ? 18 : 10);
+    this.particles.shatter?.(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, enemy.color, enemy.rank === 'elite' ? 28 : 16);
+    this.particles.shockwave?.(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, enemy.color, {
+      radius: enemy.rank === 'elite' ? 66 : 42,
+      lifeMs: 320,
+      width: enemy.rank === 'elite' ? 5 : 3
+    });
 
     const comboReward = this.combo.recordKill(this.worldTimeMs);
+    this.recordBuildHighlight(enemy, projectile);
     if (comboReward) {
       this.addGems(comboReward);
       this.particles.text(enemy.x, enemy.y - 12, `${this.combo.count}连击奖励`, '#ffffff');
@@ -498,9 +725,92 @@ export class GameEngine {
       this.dropGem(x, enemy.y, type);
     }
 
-    if (enemy.rank === 'elite' && Math.random() < 0.14) {
+    const random = this.random ?? Math.random;
+    if (enemy.rank === 'elite' && random() < 0.14) {
       this.dropGem(enemy.x + 22, enemy.y + 8, 'weapon', { weaponId: this.getWeaponGemDropId() });
     }
+  }
+
+  recordBuildHighlight(enemy, projectile = null) {
+    const highlight = this.getBuildHighlightCandidate(projectile);
+    if (!highlight) {
+      return null;
+    }
+
+    this.buildHighlights ??= [];
+    if (this.buildHighlights.some((entry) => entry.id === highlight.id)) {
+      return null;
+    }
+
+    const entry = {
+      ...highlight,
+      level: this.level,
+      combo: this.combo.count,
+      weaponName: this.getWeaponDisplay().name
+    };
+    this.buildHighlights.push(entry);
+    this.buildHeat = (this.buildHeat ?? 0) + highlight.heat;
+    this.score += highlight.scoreBonus;
+    this.hiddenDiscoveries ??= [];
+    this.hiddenDiscoveries.push({
+      level: this.level,
+      discovery: `构筑高光：${highlight.name} / ${highlight.summary}`
+    });
+    this.particles.text(enemy.x, enemy.y - 24, highlight.name, '#ffd95a');
+    this.particles.burst(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, '#ffd95a', 20, { lifeMs: 520 });
+    this.setMessage(`${highlight.name}：${highlight.summary}`, 1800);
+    this.audio?.playHighlight?.();
+    return entry;
+  }
+
+  getBuildHighlightCandidate(projectile) {
+    const route = this.weaponEvolutions?.[this.activeWeaponId];
+    const comboCount = this.combo?.count ?? 0;
+    if (!route || comboCount < 10 || !projectile) {
+      return null;
+    }
+
+    if (this.hiddenRift?.opened && route.path === 'burst' && (projectile.blastRadius ?? 0) > 0 && projectile.countered) {
+      return {
+        id: 'hidden_burst_chain',
+        name: '隐藏裂变链',
+        heat: 42,
+        scoreBonus: 180,
+        summary: '隐藏通道 + 爆裂进化 + 擦弹反杀接成清屏链'
+      };
+    }
+
+    if (projectile.countered) {
+      return {
+        id: 'counter_route_chain',
+        name: '擦弹处决流',
+        heat: 28,
+        scoreBonus: 120,
+        summary: `${route.name} 在完美闪避后接上 ${comboCount} 连击`
+      };
+    }
+
+    if (route.path === 'tempo' && comboCount >= 12) {
+      return {
+        id: 'tempo_overdrive',
+        name: '零帧节拍流',
+        heat: 24,
+        scoreBonus: 100,
+        summary: `${route.name} 用高速射击维持 ${comboCount} 连击`
+      };
+    }
+
+    if (route.path === 'control' && projectile.returns) {
+      return {
+        id: 'return_lockdown',
+        name: '回旋封锁流',
+        heat: 24,
+        scoreBonus: 100,
+        summary: `${route.name} 用回旋弹道封住战场`
+      };
+    }
+
+    return null;
   }
 
   defeatBoss() {
@@ -534,9 +844,14 @@ export class GameEngine {
   }
 
   applyWeaponGem(weaponId) {
+    const wasUnlocked = this.unlockedWeapons.includes(weaponId);
     const result = applyWeaponGemPickup(this, weaponId);
     this.syncActiveWeaponProgression();
     const weapon = getWeaponStats(this.activeWeaponId, this.weaponLevels[this.activeWeaponId]);
+
+    if (!wasUnlocked) {
+      this.queueWeaponReveal(result.weapon, result.level);
+    }
 
     if (result.mode === 'reinforce') {
       this.setMessage(`${weapon.name} 强化至 Lv.${result.level}`, 1800);
@@ -553,10 +868,70 @@ export class GameEngine {
     this.queueAction('switchWeapon');
   }
 
-  getWeaponGemDropId() {
+  queueWeaponReveal(weapon, level) {
+    this.lootReveals.push({
+      weaponId: weapon.id,
+      title: `新武器入手：${weapon.name}`,
+      rarity: weapon.rarity,
+      branchName: weapon.branchName,
+      branchColor: weapon.branchColor,
+      level,
+      unlockHint: weapon.unlockHint,
+      lore: weapon.lore
+    });
+  }
+
+  recordRelicSignal() {
+    if (!this.hiddenRift) {
+      this.hiddenRift = createHiddenRiftState();
+    }
+
+    const rift = this.hiddenRift;
+    rift.progress = Math.min(this.gems.relic ?? 0, rift.requiredRelics);
+    let discovery = `隐藏通道信号 ${rift.progress}/${rift.requiredRelics}`;
+
+    if (!rift.opened && rift.progress >= rift.requiredRelics) {
+      rift.opened = true;
+      rift.openedAtLevel = this.level;
+      rift.pity = 0;
+      discovery = '隐藏通道开启：虚空/雷相/逆秒/奇点/棱光/灵契/咒蚀武器池接入，4 次武器棱核内保底稀有';
+      this.dropGem?.((this.player?.x ?? 140) + 34, (this.player?.y ?? 240) + 6, 'weapon', { weaponId: 'void_repeater' });
+    } else if (rift.opened) {
+      const remaining = Math.max(0, rift.rarePityLimit - rift.pity);
+      discovery = `隐藏通道已开启：距离稀有武器保底 ${remaining} 次`;
+    }
+
+    this.hiddenDiscoveries ??= [];
+    this.hiddenDiscoveries.push({ level: this.level, discovery });
+    return discovery;
+  }
+
+  getWeaponGemDropId(random = this.random ?? Math.random) {
+    const rarePool = ['void_repeater', 'thunder_bow', 'chrono_cannon', 'singularity_lotus', 'prism_beam', 'spirit_bell', 'corrosive_hex'];
+    if (!this.hiddenRift) {
+      this.hiddenRift = createHiddenRiftState();
+    }
+
+    const hiddenPoolActive = this.hiddenRift.opened || (this.gems.relic ?? 0) >= this.hiddenRift.requiredRelics;
+    if (hiddenPoolActive) {
+      this.hiddenRift.opened = true;
+      this.hiddenRift.progress = this.hiddenRift.requiredRelics;
+      this.hiddenRift.pity += 1;
+
+      const guaranteed = this.hiddenRift.pity >= this.hiddenRift.rarePityLimit;
+      if (guaranteed || random() < 0.24) {
+        this.hiddenRift.pity = 0;
+        return rarePool[Math.floor(random() * rarePool.length)];
+      }
+    }
+
+    if ((this.gems.relic ?? 0) >= 3 && random() < 0.12) {
+      return rarePool[Math.floor(random() * rarePool.length)];
+    }
+
     const activeIndex = WEAPON_ORDER.indexOf(this.activeWeaponId);
     const nextIndex = (activeIndex + 1) % WEAPON_ORDER.length;
-    return Math.random() < 0.72 ? this.activeWeaponId : WEAPON_ORDER[nextIndex];
+    return random() < 0.72 ? this.activeWeaponId : WEAPON_ORDER[nextIndex];
   }
 
   getLevelMessage(encounter, chapter) {
@@ -601,8 +976,9 @@ export class GameEngine {
   }
 
   performUpgrade(upgradeId) {
+    const request = parseUpgradeRequest(upgradeId);
     this.syncActiveWeaponProgression();
-    const result = applyUpgrade(this.progression, this.gems, upgradeId);
+    const result = applyUpgrade(this.progression, this.gems, request.upgradeId);
     if (!result.applied) {
       const feedback = result.reason === 'max-level' ? '当前武器已满级。' : '宝石不足，无法升级。';
       this.setMessage(feedback, 1200);
@@ -613,9 +989,14 @@ export class GameEngine {
 
     let feedback = '';
 
-    if (upgradeId === 'weapon') {
+    if (request.upgradeId === 'weapon') {
       this.weaponLevels[this.activeWeaponId] = this.progression.weaponLevel;
-      const evolution = tryEvolveWeapon(this.activeWeaponId, this.weaponLevels[this.activeWeaponId], this.catalysts);
+      const evolution = tryEvolveWeapon(
+        this.activeWeaponId,
+        this.weaponLevels[this.activeWeaponId],
+        this.catalysts,
+        request.evolutionRouteId
+      );
       if (evolution) {
         this.weaponEvolutions[this.activeWeaponId] = evolution;
         feedback = `武器进化：${evolution.name}`;
@@ -625,8 +1006,8 @@ export class GameEngine {
         this.setMessage(feedback, 1200);
       }
     } else {
-      this.syncPlayerProgression(upgradeId);
-      feedback = this.getUpgradeSuccessFeedback(upgradeId, result.upgrade);
+      this.syncPlayerProgression(request.upgradeId);
+      feedback = this.getUpgradeSuccessFeedback(request.upgradeId, result.upgrade);
       this.setMessage(feedback, 1200);
     }
 
@@ -673,22 +1054,64 @@ export class GameEngine {
     return targets[0] ?? null;
   }
 
+  getCombatTargets() {
+    return [
+      ...this.enemies,
+      ...(this.boss ? [this.boss] : [])
+    ];
+  }
+
+  getNearestEntityTarget(origin) {
+    return this.getCombatTargets()
+      .sort((a, b) => distance(origin, {
+        x: a.x + a.width / 2,
+        y: a.y + a.height / 2
+      }) - distance(origin, {
+        x: b.x + b.width / 2,
+        y: b.y + b.height / 2
+      }))[0] ?? null;
+  }
+
+  cleanupDefeatedByStatus() {
+    for (let i = this.enemies.length - 1; i >= 0; i -= 1) {
+      const enemy = this.enemies[i];
+      if (enemy.health > 0) {
+        continue;
+      }
+
+      this.defeatEnemy(enemy, {
+        weaponId: this.activeWeaponId,
+        evolutionPath: this.weaponEvolutions[this.activeWeaponId]?.path
+      });
+      const index = this.enemies.indexOf(enemy);
+      if (index >= 0) {
+        this.enemies.splice(index, 1);
+      }
+    }
+  }
+
   getTheme() {
     return getThemeForLevel(this.level);
   }
 
   getWeaponDisplay() {
-    const base = getWeaponStats(this.activeWeaponId, this.weaponLevels[this.activeWeaponId]);
     const evolution = this.weaponEvolutions[this.activeWeaponId];
+    const base = getWeaponStats(this.activeWeaponId, this.weaponLevels[this.activeWeaponId], {
+      evolutionRouteId: evolution?.id
+    });
     return evolution ? { ...base, name: evolution.name, color: evolution.color } : base;
   }
 
   getWeaponUpgradeState() {
     const currentLevel = this.weaponLevels[this.activeWeaponId];
     const nextLevel = Math.min(5, currentLevel + 1);
-    const current = getWeaponStats(this.activeWeaponId, currentLevel);
-    const next = currentLevel < 5 ? getWeaponStats(this.activeWeaponId, nextLevel) : null;
     const activeEvolution = this.weaponEvolutions[this.activeWeaponId] ?? null;
+    const current = getWeaponStats(this.activeWeaponId, currentLevel, {
+      evolutionRouteId: activeEvolution?.id
+    });
+    const next = currentLevel < 5 ? getWeaponStats(this.activeWeaponId, nextLevel, {
+      evolutionRouteId: activeEvolution?.id
+    }) : null;
     const nextEvolution = !activeEvolution && next ? tryEvolveWeapon(this.activeWeaponId, next.level, this.catalysts) : null;
 
     return {
@@ -712,8 +1135,113 @@ export class GameEngine {
         projectileSpeed: next.projectileSpeed
       } : null,
       evolution: activeEvolution ?? nextEvolution,
-      evolutionState: activeEvolution ? 'active' : nextEvolution ? 'ready' : 'locked'
+      evolutionState: activeEvolution ? 'active' : nextEvolution ? 'ready' : 'locked',
+      routes: WEAPONS[this.activeWeaponId].evolutions.map((route) => ({
+        id: route.id,
+        name: route.name,
+        path: route.path,
+        summary: route.summary,
+        tradeoff: describeRouteTradeoff(this.activeWeaponId, route.id),
+        active: activeEvolution?.id === route.id
+      }))
     };
+  }
+
+  getArmoryState() {
+    const weapons = WEAPON_ORDER.map((weaponId) => {
+      const weapon = WEAPONS[weaponId];
+      const unlocked = this.unlockedWeapons.includes(weaponId);
+      const level = this.weaponLevels[weaponId] ?? 1;
+      const evolution = this.weaponEvolutions[weaponId] ?? null;
+      const stats = getWeaponStats(weaponId, level);
+      const art = WEAPON_ART[weaponId] ?? { artKey: 'unknown', artLabel: '未知', weaponClass: stats.weaponClass ?? 'projectile' };
+
+      return {
+        id: weaponId,
+        unlocked,
+        active: weaponId === this.activeWeaponId,
+        artKey: art.artKey,
+        artLabel: art.artLabel,
+        weaponClass: weapon.weaponClass ?? art.weaponClass,
+        displayName: unlocked ? weapon.name : '未解锁武器',
+        realName: weapon.name,
+        rarity: weapon.rarity,
+        branchName: weapon.branchName,
+        branchColor: weapon.branchColor,
+        level: unlocked ? level : 0,
+        damage: unlocked ? stats.damage : null,
+        cooldownMs: unlocked ? stats.cooldownMs : null,
+        projectileCount: unlocked ? stats.projectileCount : null,
+        unlockHint: weapon.unlockHint,
+        lore: unlocked ? weapon.lore : '图鉴记录仍是灰色。下一枚武器棱核、遗物密钥或隐藏通道可能会改写它。',
+        routes: weapon.evolutions.map((route) => ({
+          id: route.id,
+          name: route.name,
+          path: route.path,
+          summary: route.summary,
+          tradeoff: describeRouteTradeoff(weaponId, route.id),
+          active: evolution?.id === route.id
+        })),
+        evolutionName: evolution?.name ?? null
+      };
+    });
+
+    const activeWeapon = weapons.find((weapon) => weapon.active);
+    return {
+      totalCount: weapons.length,
+      unlockedCount: weapons.filter((weapon) => weapon.unlocked).length,
+      relics: this.gems.relic ?? 0,
+      perfectDodges: this.perfectDodges,
+      buildHeat: this.buildHeat ?? 0,
+      buildHighlights: [...(this.buildHighlights ?? [])],
+      rift: getRiftView(this.hiddenRift, this.gems.relic ?? 0),
+      discoveries: [...(this.hiddenDiscoveries ?? [])],
+      weapons,
+      leaderboard: buildLeaderboard({
+        activeWeaponName: activeWeapon?.evolutionName ?? activeWeapon?.displayName ?? '符文投射刃',
+        activeBuild: this.getLeaderboardBuildLabel(),
+        score: this.score,
+        maxCombo: this.combo.maxCombo,
+        perfectDodges: this.perfectDodges,
+        savedEntries: this.getSavedLeaderboard()
+      })
+    };
+  }
+
+  recordRunResult() {
+    if (this.runRecorded) {
+      return null;
+    }
+
+    const entry = {
+      name: sanitizePlayerName(this.currentPlayerName),
+      build: this.getLeaderboardBuildLabel(),
+      score: this.score,
+      level: this.level,
+      mode: this.mode,
+      maxCombo: this.combo.maxCombo,
+      perfectDodges: this.perfectDodges,
+      createdAt: Date.now()
+    };
+    const entries = [entry, ...readSavedLeaderboard(this.storage)]
+      .sort((a, b) => b.score - a.score)
+      .slice(0, PLAYER_LEADERBOARD_LIMIT);
+    writeSavedLeaderboard(this.storage, entries);
+    this.ui?.updateStartLeaderboard?.(entries);
+    this.runRecorded = true;
+    return entry;
+  }
+
+  getSavedLeaderboard() {
+    return readSavedLeaderboard(this.storage);
+  }
+
+  getLeaderboardBuildLabel() {
+    const weapon = this.getWeaponDisplay();
+    const level = this.weaponLevels[this.activeWeaponId] ?? weapon.level ?? 1;
+    const highlight = this.buildHighlights?.at(-1)?.name;
+    const highlightLabel = highlight ? ` / ${highlight}` : '';
+    return `${weapon.name} Lv.${level} / ${this.combo.maxCombo} 连击 / ${this.perfectDodges} 次完美闪避${highlightLabel}`;
   }
 
   exportDiagnostics(download) {
@@ -757,6 +1285,14 @@ export class GameEngine {
       boss: this.boss,
       particles: this.particles.particles,
       floaters: this.particles.floaters,
+      rings: this.particles.rings,
+      armory: this.getArmoryState(),
+      presentation: {
+        cinematic: this.presentationMode,
+        compactHud: this.presentationMode,
+        focusLabel: this.presentationMode ? 'CLIP' : 'PLAY'
+      },
+      lootReveal: this.lootReveals.at(-1) ?? null,
       message: this.message,
       messagePriorityMs: this.messagePriorityMs
     };
@@ -767,6 +1303,167 @@ export function getGemPickupAction(type) {
   return {
     ultimate: 'pickupUltimateGem',
     advanced: 'pickupAdvancedGem',
-    shield: 'pickupShieldGem'
+    shield: 'pickupShieldGem',
+    relic: 'pickupRelic'
   }[type] ?? null;
+}
+
+function parseUpgradeRequest(upgradeId) {
+  const [baseId, evolutionRouteId = null] = String(upgradeId).split(':');
+  return {
+    upgradeId: baseId,
+    evolutionRouteId
+  };
+}
+
+function createHiddenRiftState() {
+  return {
+    opened: false,
+    progress: 0,
+    requiredRelics: 3,
+    pity: 0,
+    rarePityLimit: 4,
+    openedAtLevel: null
+  };
+}
+
+function getRiftView(hiddenRift, relics) {
+  const rift = hiddenRift ?? createHiddenRiftState();
+  const progress = Math.min(relics, rift.requiredRelics);
+  const opened = Boolean(rift.opened || relics >= rift.requiredRelics);
+
+  return {
+    opened,
+    progress,
+    requiredRelics: rift.requiredRelics,
+    nextRareIn: opened ? Math.max(0, rift.rarePityLimit - rift.pity) : null,
+    label: opened
+      ? `隐藏通道已开启，稀有保底还差 ${Math.max(0, rift.rarePityLimit - rift.pity)} 次`
+      : `隐藏通道信号 ${progress}/${rift.requiredRelics}`
+  };
+}
+
+function describeRouteTradeoff(weaponId, routeId) {
+  const baseline = getWeaponStats(weaponId, 5);
+  const routed = getWeaponStats(weaponId, 5, { evolutionRouteId: routeId });
+  const pros = [];
+  const cons = [];
+
+  addDeltaLine(pros, cons, '伤害', routed.damage - baseline.damage, true);
+  addDeltaLine(pros, cons, '弹数', routed.projectileCount - baseline.projectileCount, true);
+  addDeltaLine(pros, cons, '冷却', routed.cooldownMs - baseline.cooldownMs, false, 'ms');
+  addDeltaLine(pros, cons, '穿透', routed.pierce - baseline.pierce, true);
+  addDeltaLine(pros, cons, '爆炸半径', routed.blastRadius - baseline.blastRadius, true);
+
+  if (routed.returns && !baseline.returns) {
+    pros.push('回旋弹道');
+  }
+
+  return {
+    pros: pros.length ? pros : ['形态特性稳定'],
+    cons: cons.length ? cons : ['无明显数值代价'],
+    summary: `收益：${(pros.length ? pros : ['形态特性稳定']).join('，')} / 代价：${(cons.length ? cons : ['无明显数值代价']).join('，')}`
+  };
+}
+
+function addDeltaLine(pros, cons, label, delta, higherIsBetter, suffix = '') {
+  if (delta === 0) {
+    return;
+  }
+
+  const signed = `${delta > 0 ? '+' : ''}${delta}${suffix}`;
+  const good = higherIsBetter ? delta > 0 : delta < 0;
+  (good ? pros : cons).push(`${label} ${signed}`);
+}
+
+function buildLeaderboard({ activeWeaponName, activeBuild = null, score, maxCombo, perfectDodges, savedEntries = [] }) {
+  const current = {
+    name: '本局',
+    build: activeBuild ?? `${activeWeaponName} / ${maxCombo} 连击 / ${perfectDodges} 次完美闪避`,
+    score
+  };
+  const saved = savedEntries.map((entry, index) => ({
+    name: index === 0 ? `${entry.name} / 历史最佳` : entry.name,
+    build: entry.build,
+    score: entry.score
+  }));
+  const seeded = [
+    {
+      name: '夜航者',
+      build: '奇点莲 + 白洞莲 / 隐藏通道速刷',
+      score: Math.max(score + 920, 2280)
+    },
+    {
+      name: '零帧医生',
+      build: '棱镜风暴 + 镜刑刃 / 擦弹反杀',
+      score: Math.max(score + 540, 1840)
+    },
+    {
+      name: '灰榜第七',
+      build: '逆秒重炮 + 末秒炮 / Boss 破盾',
+      score: Math.max(score + 260, 1520)
+    }
+  ];
+
+  return [
+    current,
+    ...[...saved, ...seeded].sort((a, b) => b.score - a.score).slice(0, 4)
+  ];
+}
+
+function getDefaultStorage() {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function readSavedLeaderboard(storage) {
+  if (!storage?.getItem) {
+    return [];
+  }
+
+  try {
+    const parsed = JSON.parse(storage.getItem(LOCAL_LEADERBOARD_KEY) ?? '[]');
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed
+      .filter((entry) => Number.isFinite(entry?.score))
+      .map((entry) => ({
+        name: sanitizePlayerName(entry.name),
+        build: typeof entry.build === 'string' && entry.build.trim() ? entry.build : '未记录构筑',
+        score: Math.round(entry.score),
+        level: Number.isFinite(entry.level) ? entry.level : 1,
+        mode: entry.mode === 'survival' ? 'survival' : 'normal',
+        maxCombo: Number.isFinite(entry.maxCombo) ? entry.maxCombo : 0,
+        perfectDodges: Number.isFinite(entry.perfectDodges) ? entry.perfectDodges : 0,
+        createdAt: Number.isFinite(entry.createdAt) ? entry.createdAt : 0
+      }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, PLAYER_LEADERBOARD_LIMIT);
+  } catch {
+    return [];
+  }
+}
+
+function writeSavedLeaderboard(storage, entries) {
+  if (!storage?.setItem) {
+    return;
+  }
+
+  try {
+    storage.setItem(LOCAL_LEADERBOARD_KEY, JSON.stringify(entries));
+  } catch {
+    // 浏览器隐私模式或嵌入环境可能禁止 localStorage，榜单退化为本局展示。
+  }
+}
+
+function sanitizePlayerName(value) {
+  const name = String(value ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 16);
+  return name || DEFAULT_PLAYER_NAME;
 }

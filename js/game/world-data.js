@@ -69,5 +69,6 @@ export const GEM_META = {
   normal: { color: '#35ff7f', size: 15 },
   ultimate: { color: '#49a7ff', size: 20 },
   advanced: { color: '#b56cff', size: 18 },
-  shield: { color: '#5ee7ff', size: 22 }
+  shield: { color: '#5ee7ff', size: 22 },
+  relic: { color: '#f7fbff', size: 24, rarity: 'rare' }
 };

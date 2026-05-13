@@ -9,16 +9,18 @@ export function updateEnemies(options) {
   const aggression = threat.modifiers.enemyAggression;
 
   for (const enemy of enemies) {
+    applyStatusEffects(enemy, deltaMs);
     enemy.phase += deltaMs / 450;
     const enemyCenter = getEntityCenter(enemy);
     const distanceToPlayer = distance(enemyCenter, playerCenter);
+    const speed = enemy.speed * getSlowFactor(enemy, deltaMs);
     const toPlayer = normalize({
       x: playerCenter.x - enemyCenter.x,
       y: playerCenter.y - enemyCenter.y
     });
 
     if (enemy.type === 'sniper') {
-      enemy.x -= enemy.speed * 0.35 * aggression * deltaMs / 1000;
+      enemy.x -= speed * 0.35 * aggression * deltaMs / 1000;
       enemy.y += Math.sin(enemy.phase) * 35 * deltaMs / 1000;
       if (advanceTelegraph(enemy, deltaMs * aggression)) {
         enemyProjectiles.push(createEnemyShot(enemy, player, 360, enemy.damage, '#ffcd54'));
@@ -36,11 +38,11 @@ export function updateEnemies(options) {
         }
       }
     } else if (enemy.type === 'dodger') {
-      enemy.x += toPlayer.x * enemy.speed * 0.45 * aggression * deltaMs / 1000;
-      enemy.y += (toPlayer.y * enemy.speed + Math.sin(enemy.phase) * 130) * aggression * deltaMs / 1000;
+      enemy.x += toPlayer.x * speed * 0.45 * aggression * deltaMs / 1000;
+      enemy.y += (toPlayer.y * speed + Math.sin(enemy.phase) * 130) * aggression * deltaMs / 1000;
     } else if (enemy.type === 'support') {
-      enemy.x += toPlayer.x * enemy.speed * 0.35 * aggression * deltaMs / 1000;
-      enemy.y += toPlayer.y * enemy.speed * 0.35 * aggression * deltaMs / 1000;
+      enemy.x += toPlayer.x * speed * 0.35 * aggression * deltaMs / 1000;
+      enemy.y += toPlayer.y * speed * 0.35 * aggression * deltaMs / 1000;
       enemy.specialCooldownMs -= deltaMs;
       if (enemy.specialCooldownMs <= 0) {
         healNearbyEnemies(enemy, enemies, onHealText);
@@ -49,14 +51,14 @@ export function updateEnemies(options) {
     } else if (enemy.type === 'shield_guard') {
       enemy.shieldActive = distanceToPlayer > 58;
       const speedFactor = enemy.shieldActive ? 0.42 : 0.82;
-      enemy.x += toPlayer.x * enemy.speed * speedFactor * aggression * deltaMs / 1000;
-      enemy.y += toPlayer.y * enemy.speed * speedFactor * aggression * deltaMs / 1000;
+      enemy.x += toPlayer.x * speed * speedFactor * aggression * deltaMs / 1000;
+      enemy.y += toPlayer.y * speed * speedFactor * aggression * deltaMs / 1000;
       enemy.y += Math.sin(enemy.phase) * 18 * deltaMs / 1000;
     } else if (enemy.type === 'splitter') {
-      enemy.x += toPlayer.x * enemy.speed * 0.88 * aggression * deltaMs / 1000;
-      enemy.y += (toPlayer.y * enemy.speed * 0.88 + Math.sin(enemy.phase * 1.5) * 46) * aggression * deltaMs / 1000;
+      enemy.x += toPlayer.x * speed * 0.88 * aggression * deltaMs / 1000;
+      enemy.y += (toPlayer.y * speed * 0.88 + Math.sin(enemy.phase * 1.5) * 46) * aggression * deltaMs / 1000;
     } else if (enemy.type === 'time_warper') {
-      enemy.x += toPlayer.x * enemy.speed * 0.24 * aggression * deltaMs / 1000;
+      enemy.x += toPlayer.x * speed * 0.24 * aggression * deltaMs / 1000;
       enemy.y += Math.sin(enemy.phase) * 54 * deltaMs / 1000;
       if (advanceTelegraph(enemy, deltaMs * aggression)) {
         const shot = createEnemyShot(enemy, player, 150, enemy.damage, '#ffd166', 18);
@@ -77,7 +79,7 @@ export function updateEnemies(options) {
         }
       }
     } else if (enemy.type === 'hazard') {
-      enemy.x += toPlayer.x * enemy.speed * 0.2 * aggression * deltaMs / 1000;
+      enemy.x += toPlayer.x * speed * 0.2 * aggression * deltaMs / 1000;
       enemy.y += Math.cos(enemy.phase) * 50 * deltaMs / 1000;
       enemy.fireCooldownMs -= deltaMs * aggression;
       if (enemy.fireCooldownMs <= 0) {
@@ -85,8 +87,8 @@ export function updateEnemies(options) {
         enemy.fireCooldownMs = 1700;
       }
     } else {
-      enemy.x += toPlayer.x * enemy.speed * aggression * deltaMs / 1000;
-      enemy.y += toPlayer.y * enemy.speed * aggression * deltaMs / 1000;
+      enemy.x += toPlayer.x * speed * aggression * deltaMs / 1000;
+      enemy.y += toPlayer.y * speed * aggression * deltaMs / 1000;
     }
 
     enemy.x = clamp(enemy.x, -80, WORLD.width + 360);
@@ -94,10 +96,26 @@ export function updateEnemies(options) {
   }
 }
 
+function applyStatusEffects(enemy, deltaMs) {
+  if ((enemy.dotMs ?? 0) > 0 && (enemy.dotDps ?? 0) > 0) {
+    const damage = enemy.dotDps * deltaMs / 1000;
+    enemy.health -= damage;
+    enemy.dotMs = Math.max(0, enemy.dotMs - deltaMs);
+  }
+
+  if ((enemy.curseMs ?? 0) > 0) {
+    enemy.curseMs = Math.max(0, enemy.curseMs - deltaMs);
+    if (enemy.curseMs === 0) {
+      enemy.damageTakenMultiplier = 1;
+    }
+  }
+}
+
 export function updateBoss(options) {
   const { boss, enemies, enemyProjectiles, player, threat, deltaMs, worldTimeMs, level, theme } = options;
   if (!boss) return;
 
+  applyStatusEffects(boss, deltaMs);
   updateBossPose(boss, deltaMs, worldTimeMs);
 
   if (boss.archetype === 'rhythm_gatekeeper') {
@@ -251,4 +269,17 @@ function getEntityCenter(entity) {
     x: entity.x + entity.width / 2,
     y: entity.y + entity.height / 2
   };
+}
+
+function getSlowFactor(enemy, deltaMs) {
+  if ((enemy.slowMs ?? 0) <= 0) {
+    return 1;
+  }
+
+  const factor = clamp(enemy.slowMultiplier ?? 0.5, 0.15, 1);
+  enemy.slowMs = Math.max(0, enemy.slowMs - deltaMs);
+  if (enemy.slowMs === 0) {
+    enemy.slowMultiplier = 1;
+  }
+  return factor;
 }
