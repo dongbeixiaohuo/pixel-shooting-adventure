@@ -88,3 +88,28 @@ test('enemy factory preserves migrated ability metadata', () => {
   assert.equal(splitter.splitChildren, 2);
   assert.deepEqual(timeWarper.abilities, ['time_warp']);
 });
+
+test('levels 16 through 55 use authored encounter recipes instead of one fallback cycle', () => {
+  const encounters = Array.from({ length: 40 }, (_, index) => buildEncounter({
+    level: index + 16,
+    mode: 'normal'
+  }));
+  const recipeIds = new Set(encounters.map((encounter) => encounter.recipeId));
+
+  assert.ok(encounters.every((encounter) => encounter.recipeId !== 'late_cycle'));
+  assert.ok(encounters.every((encounter) => typeof encounter.environmentRule === 'string'));
+  assert.ok(recipeIds.size >= 16, `expected at least 16 authored late-game recipes, received ${recipeIds.size}`);
+  assert.equal(encounters.find((encounter) => encounter.boss?.timeRule === 'heat_debt').recipeId, 'heat_debt_trial');
+  assert.equal(encounters.at(-1).recipeId, 'null_regent_trial');
+});
+
+test('late chapter environment rules change enemy combat properties', () => {
+  const solar = buildEncounter({ level: 18, mode: 'normal' });
+  const gravity = buildEncounter({ level: 38, mode: 'normal' });
+
+  assert.equal(solar.environmentRule, 'heat_lanes');
+  assert.equal(gravity.environmentRule, 'gravity_lanes');
+  assert.ok(solar.enemies.every((enemy) => enemy.encounterRule === 'heat_lanes'));
+  assert.ok(gravity.enemies.every((enemy) => enemy.encounterRule === 'gravity_lanes'));
+  assert.notEqual(solar.enemies[0].fireCooldownMs, gravity.enemies[0].fireCooldownMs);
+});

@@ -13,6 +13,8 @@ import { GameEngine, getGemPickupAction } from '../js/game/game-engine.js';
 import { AudioFeedback } from '../js/game/audio-system.js';
 import { InputManager } from '../js/game/input-manager.js';
 import { ParticleSystem } from '../js/game/particle-system.js';
+import { Renderer } from '../js/game/renderer.js';
+import { UIController } from '../js/game/ui-controller.js';
 import { updateProjectiles } from '../js/game/motion-system.js';
 import { WORLD } from '../js/game/world-data.js';
 
@@ -585,8 +587,29 @@ test('audio feedback records distinct cues for shooting, impacts, and build high
   audio.playShot({ rarity: 'mythic' });
   audio.playImpact('chain');
   audio.playHighlight();
+  audio.playReveal({ rarity: 'mythic', weaponClass: 'magic' });
 
-  assert.deepEqual(audio.history.map((cue) => cue.name), ['shot', 'impact:chain', 'highlight']);
+  assert.deepEqual(audio.history.map((cue) => cue.name), [
+    'shot',
+    'impact:chain',
+    'highlight',
+    'reveal:rise',
+    'reveal:impact',
+    'reveal:shimmer'
+  ]);
+});
+
+test('weapon reveal audio varies its signature by weapon class and rarity', () => {
+  const audio = new AudioFeedback({ contextFactory: () => null });
+
+  audio.playReveal({ rarity: 'common', weaponClass: 'projectile' });
+  const commonFrequencies = audio.history.map((cue) => cue.frequency);
+  audio.history = [];
+  audio.playReveal({ rarity: 'mythic', weaponClass: 'magic' });
+  const mythicFrequencies = audio.history.map((cue) => cue.frequency);
+
+  assert.notDeepEqual(commonFrequencies, mythicFrequencies);
+  assert.equal(mythicFrequencies.length, 3);
 });
 
 test('matching weapon gems reinforce the current branch', () => {
@@ -657,6 +680,129 @@ test('weapon evolution can choose a specific max-level route', () => {
   assert.equal(defaultRoute.path, 'tempo');
 });
 
+test('weapon ownership and hidden rift progress persist across game instances', () => {
+  const storage = createMemoryStorage();
+  const first = makePersistentGameEngine(storage);
+
+  first.applyWeaponGem('starfall_staff');
+  first.gems.relic = 1;
+  first.recordRelicSignal();
+
+  const second = makePersistentGameEngine(storage);
+
+  assert.ok(second.unlockedWeapons.includes('starfall_staff'));
+  assert.equal(second.hiddenRift.progress, 1);
+});
+
+test('duplicate weapon gems build permanent resonance for the collection', () => {
+  const storage = createMemoryStorage();
+  const first = makePersistentGameEngine(storage);
+
+  first.applyWeaponGem('starfall_staff');
+  first.applyWeaponGem('starfall_staff');
+
+  const second = makePersistentGameEngine(storage);
+  const collected = second.getArmoryState().weapons.find((weapon) => weapon.id === 'starfall_staff');
+
+  assert.equal(collected.resonance, 1);
+});
+
+test('evolved weapons offer mutually exclusive overdrive and stabilize masteries', () => {
+  const overdrive = getWeaponStats('basic_knife', 5, {
+    evolutionRouteId: 'wind_blade_array',
+    masteryId: 'overdrive'
+  });
+  const stabilize = getWeaponStats('basic_knife', 5, {
+    evolutionRouteId: 'wind_blade_array',
+    masteryId: 'stabilize'
+  });
+
+  assert.ok(overdrive.damage > stabilize.damage, 'overdrive should trade speed for a higher damage ceiling');
+  assert.ok(overdrive.cooldownMs > stabilize.cooldownMs, 'stabilize should fire faster with lower peak damage');
+
+  const engine = Object.create(GameEngine.prototype);
+  engine.activeWeaponId = 'basic_knife';
+  engine.weaponLevels = { basic_knife: 5 };
+  engine.weaponEvolutions = {
+    basic_knife: { id: 'wind_blade_array', name: '绿焰刀阵', path: 'tempo', color: '#00ff88' }
+  };
+  engine.weaponMasteries = {};
+  engine.catalysts = ['attack_core'];
+
+  const upgradeState = engine.getWeaponUpgradeState();
+  assert.equal(upgradeState.masteryState, 'ready');
+  assert.deepEqual(upgradeState.masteries.map((mastery) => mastery.id), ['overdrive', 'stabilize']);
+});
+
+test('choosing a weapon mastery spends advanced gems and locks out the other choice', () => {
+  const engine = Object.create(GameEngine.prototype);
+  engine.activeWeaponId = 'basic_knife';
+  engine.weaponLevels = { basic_knife: 5 };
+  engine.weaponEvolutions = {
+    basic_knife: { id: 'wind_blade_array', name: '绿焰刀阵', path: 'tempo', color: '#00ff88' }
+  };
+  engine.weaponMasteries = {};
+  engine.progression = createPlayerProgression();
+  engine.gems = { normal: 0, ultimate: 0, advanced: 2, shield: 0, relic: 0 };
+  engine.ui = { setUpgradeFeedback() {} };
+  engine.refreshUpgradeOptions = () => {};
+  engine.setMessage = () => {};
+
+  engine.performUpgrade('mastery:overdrive');
+  engine.performUpgrade('mastery:stabilize');
+
+  assert.equal(engine.weaponMasteries.basic_knife.id, 'overdrive');
+  assert.equal(engine.gems.advanced, 0);
+});
+
+test('weapon skills inherit the selected mastery instead of reverting to the base evolution', () => {
+  const engine = makeShootingEngine();
+  engine.activeWeaponId = 'basic_knife';
+  engine.weaponLevels = { basic_knife: 5 };
+  engine.weaponEvolutions = {
+    basic_knife: { id: 'wind_blade_array', name: '绿焰刀阵', path: 'tempo', color: '#00ff88' }
+  };
+  engine.weaponMasteries = {
+    basic_knife: { id: 'overdrive', name: '极限过载' }
+  };
+  engine.skillReadyAt = 0;
+  engine.worldTimeMs = 100;
+  engine.setMessage = () => {};
+  engine.audio = { playHighlight() {} };
+  engine.particles.shockwave = () => {};
+
+  engine.useWeaponSkill();
+
+  const masteredDamage = getWeaponStats('basic_knife', 5, {
+    evolutionRouteId: 'wind_blade_array',
+    masteryId: 'overdrive'
+  }).damage;
+  assert.equal(engine.playerProjectiles[0].damage, masteredDamage);
+});
+
+test('upgrade panel renders both mastery choices with their irreversible cost', () => {
+  const engine = Object.create(GameEngine.prototype);
+  engine.activeWeaponId = 'basic_knife';
+  engine.weaponLevels = { basic_knife: 5 };
+  engine.weaponEvolutions = {
+    basic_knife: { id: 'wind_blade_array', name: '绿焰刀阵', path: 'tempo', color: '#00ff88' }
+  };
+  engine.weaponMasteries = {};
+  engine.catalysts = ['attack_core'];
+
+  const ui = Object.create(UIController.prototype);
+  ui.refs = { upgradeOptions: { innerHTML: '' } };
+  ui.updateUpgradeOptions(
+    { normal: 0, ultimate: 0, advanced: 2, shield: 0, relic: 0 },
+    createPlayerProgression(),
+    engine.getWeaponUpgradeState()
+  );
+
+  assert.match(ui.refs.upgradeOptions.innerHTML, /data-upgrade="mastery:overdrive"/);
+  assert.match(ui.refs.upgradeOptions.innerHTML, /data-upgrade="mastery:stabilize"/);
+  assert.match(ui.refs.upgradeOptions.innerHTML, /不可逆/);
+});
+
 test('armory state exposes unlocked, locked, rarity, and leaderboard build data', () => {
   const engine = Object.create(GameEngine.prototype);
   engine.activeWeaponId = 'chrono_cannon';
@@ -670,6 +816,10 @@ test('armory state exposes unlocked, locked, rarity, and leaderboard build data'
   engine.combo = { maxCombo: 17 };
   engine.perfectDodges = 3;
   engine.hiddenRift = { opened: false, progress: 2, requiredRelics: 3, pity: 1, rarePityLimit: 4 };
+  engine.sharedLeaderboard = [
+    { name: '夜航者', build: '奇点莲 / 稳态回路', score: 2600, buildCode: 'PRISM-1122AABB' },
+    { name: '时零', build: '末秒炮 / 极限过载', score: 2200, buildCode: 'PRISM-3344CCDD' }
+  ];
 
   const armory = engine.getArmoryState();
 
@@ -731,13 +881,60 @@ test('armory catalog uses the panel as the only vertical scroll container', () =
   assert.doesNotMatch(leaderboardRule, /overflow-y:\s*auto;/);
 });
 
+test('mobile armory stacks weapon level metadata to prevent single-character wrapping', () => {
+  const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+
+  assert.match(css, /@media \(max-width: 760px\)[\s\S]*\.armory-weapon-head\s*\{[^}]*flex-direction:\s*column;/);
+});
+
+test('opening the armory resets its scroll position to the catalog header', () => {
+  const toggles = [];
+  const ui = Object.create(UIController.prototype);
+  ui.refs = {
+    armoryPanel: {
+      scrollTop: 2300,
+      classList: { toggle: (...args) => toggles.push(args) }
+    }
+  };
+
+  ui.showArmory(true);
+
+  assert.equal(ui.refs.armoryPanel.scrollTop, 0);
+  assert.deepEqual(toggles[0], ['hidden', false]);
+});
+
 test('start menu contains player name entry and top ten leaderboard targets', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
   assert.match(html, /id="playerNameInput"/);
   assert.match(html, /id="playerNameError"/);
   assert.match(html, /id="startLeaderboard"/);
-  assert.match(html, /本地 Top10/);
+  assert.match(html, /共享 Top10/);
+  assert.match(html, /id="startLeaderboardStatus"/);
+  assert.match(html, /<h1><span>棱镜纪元：<\/span><span>时骸猎手<\/span><\/h1>/);
+});
+
+test('shared leaderboard UI exposes build codes for copy and discussion', () => {
+  const ui = Object.create(UIController.prototype);
+  ui.refs = {
+    startLeaderboard: { innerHTML: '' },
+    startLeaderboardTitle: { textContent: '' },
+    startLeaderboardStatus: { textContent: '', dataset: {} }
+  };
+
+  ui.updateStartLeaderboard([{
+    name: '夜航者',
+    score: 2600,
+    level: 18,
+    maxCombo: 47,
+    mode: 'survival',
+    build: '奇点莲 / 稳态回路',
+    buildCode: 'PRISM-1122AABB'
+  }], 'shared');
+
+  assert.equal(ui.refs.startLeaderboardTitle.textContent, '共享 Top10');
+  assert.match(ui.refs.startLeaderboard.innerHTML, /data-build-code="PRISM-1122AABB"/);
+  assert.match(ui.refs.startLeaderboard.innerHTML, /奇点莲 \/ 稳态回路/);
 });
 
 test('input manager does not intercept text entry inside editable fields', () => {
@@ -841,6 +1038,42 @@ test('game over records the current build into persistent local leaderboard entr
   assert.equal(saved[0].score, 2222);
   assert.match(saved[0].build, /末秒炮/);
   assert.equal(engine.recordRunResult(), null);
+});
+
+test('game over also submits the finished build to the shared leaderboard', async () => {
+  const storage = createMemoryStorage();
+  let submittedEntry = null;
+  const engine = Object.create(GameEngine.prototype);
+  engine.storage = storage;
+  engine.runRecorded = false;
+  engine.currentPlayerName = '时零';
+  engine.activeWeaponId = 'chrono_cannon';
+  engine.weaponLevels = { chrono_cannon: 5 };
+  engine.weaponEvolutions = {
+    chrono_cannon: { id: 'doomsday_second', name: '末秒炮', path: 'burst', color: '#ff3d5a' }
+  };
+  engine.weaponMasteries = {
+    chrono_cannon: { id: 'overdrive', name: '极限过载' }
+  };
+  engine.score = 2400;
+  engine.level = 14;
+  engine.mode = 'normal';
+  engine.combo = { maxCombo: 36 };
+  engine.perfectDodges = 5;
+  engine.ui = { updateStartLeaderboard() {} };
+  engine.leaderboardClient = {
+    async submit(entry) {
+      submittedEntry = entry;
+      return { entries: [{ ...entry, buildCode: 'PRISM-1234ABCD' }] };
+    }
+  };
+
+  engine.recordRunResult();
+  await engine.pendingLeaderboardSubmission;
+
+  assert.equal(submittedEntry.name, '时零');
+  assert.match(submittedEntry.build, /极限过载/);
+  assert.equal(engine.sharedLeaderboard[0].buildCode, 'PRISM-1234ABCD');
 });
 
 test('evolved combo kills record a named build highlight with score heat', () => {
@@ -1097,6 +1330,30 @@ test('defeated enemies emit shatter feedback distinct from ordinary hit sparks',
   assert.equal(calls[0][2], '#ff6f5c');
 });
 
+test('clearing an arena emits a full-field shockwave, screen impact, and clear cue', () => {
+  const engine = Object.create(GameEngine.prototype);
+  const calls = [];
+  const audioCalls = [];
+  engine.enemies = [];
+  engine.boss = null;
+  engine.nextLevelDelayMs = 0;
+  engine.mode = 'normal';
+  engine.player = { x: 100, y: 120, width: 20, height: 20 };
+  engine.particles = {
+    burst: (...args) => calls.push(['burst', ...args]),
+    shockwave: (...args) => calls.push(['shockwave', ...args])
+  };
+  engine.audio = { playClear: (...args) => audioCalls.push(args) };
+  engine.getTheme = () => ({ grid: '#5ee7ff' });
+  engine.setMessage = () => {};
+
+  engine.advanceLevelIfClear(16);
+
+  assert.ok(calls.some((call) => call[0] === 'shockwave' && call[4].radius >= 200));
+  assert.ok(engine.screenImpact.intensity >= 5);
+  assert.deepEqual(audioCalls[0], [false]);
+});
+
 test('special impact renderer emits labeled particles and shockwaves', () => {
   const engine = Object.create(GameEngine.prototype);
   const calls = [];
@@ -1118,6 +1375,69 @@ test('special impact renderer emits labeled particles and shockwaves', () => {
   assert.ok(calls.some((call) => call[0] === 'text' && call[3] === '连锁'));
   assert.ok(calls.some((call) => call[0] === 'shockwave'));
   assert.deepEqual(audioCalls[0], ['chain']);
+  assert.ok(engine.screenImpact.intensity >= 4);
+});
+
+test('player has a larger visual silhouette without changing the collision box', () => {
+  const player = GameEngine.prototype.createPlayer();
+
+  assert.equal(player.width, 20);
+  assert.equal(player.height, 20);
+  assert.ok(player.visualScale >= 1.6);
+});
+
+test('opening the start menu marks the shell so combat HUD noise can be hidden', () => {
+  const toggles = [];
+  const ui = Object.create(UIController.prototype);
+  ui.refs = {
+    menu: { classList: { toggle: (...args) => toggles.push(args) } },
+    gameShell: { dataset: {} },
+    playerNameInput: { focus() {} }
+  };
+  ui.updateStartGate = () => {};
+
+  ui.showMenu(true);
+
+  assert.equal(ui.refs.gameShell.dataset.menu, 'true');
+  assert.deepEqual(toggles[0], ['hidden', false]);
+});
+
+test('high threat uses an edge warning instead of washing the whole arena red', () => {
+  const fills = [];
+  const strokes = [];
+  const context = {
+    globalAlpha: 1,
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    createLinearGradient: () => ({ addColorStop() {} }),
+    fillRect(x, y, width, height) {
+      fills.push({ style: this.fillStyle, x, y, width, height });
+    },
+    strokeRect(x, y, width, height) {
+      strokes.push({ style: this.strokeStyle, x, y, width, height });
+    },
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    stroke() {},
+    save() {},
+    restore() {}
+  };
+  const renderer = Object.create(Renderer.prototype);
+  renderer.ctx = context;
+  renderer.width = 800;
+  renderer.height = 600;
+
+  renderer.drawBackground({
+    theme: { backgroundA: '#071018', backgroundB: '#102840', grid: '#5ee7ff', enemyColor: '#ff58d2' },
+    worldTimeMs: 1000,
+    time: { tone: 'flowing' },
+    threat: { visuals: { dangerAlpha: 0.8 } }
+  });
+
+  assert.equal(fills.some((fill) => String(fill.style).startsWith('rgba(255, 50, 60')), false);
+  assert.ok(strokes.some((stroke) => stroke.style === '#ff3d5a'));
 });
 
 test('weapon upgrade can commit a chosen evolution route at max level', () => {
@@ -1152,6 +1472,8 @@ test('first-time weapon pickup queues a reveal moment for gift-like acquisition'
   engine.progression = createPlayerProgression();
   engine.gems = { normal: 0, ultimate: 0, advanced: 0, shield: 0, relic: 0 };
   engine.time = { queueActionTime() {} };
+  const revealAudio = [];
+  engine.audio = { playReveal: (weapon) => revealAudio.push(weapon) };
   engine.setMessage = (message) => {
     engine.message = message;
   };
@@ -1161,6 +1483,53 @@ test('first-time weapon pickup queues a reveal moment for gift-like acquisition'
   assert.equal(engine.lootReveals.length, 1);
   assert.equal(engine.lootReveals[0].weaponId, 'combat_knife');
   assert.match(engine.lootReveals[0].title, /新武器/);
+  assert.equal(engine.lootReveals[0].artKey, 'dagger');
+  assert.equal(engine.lootReveals[0].weaponClass, 'projectile');
+  assert.equal(revealAudio.length, 1);
+  assert.equal(engine.lootRevealOpen, true);
+
+  engine.dismissLootReveal();
+  assert.equal(engine.lootRevealOpen, false);
+});
+
+test('weapon reveal panel contains and updates an illustrated weapon stage', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="lootRevealArt"/);
+  assert.match(html, /id="lootRevealArtLabel"/);
+
+  const panel = {
+    style: { setProperty() {} },
+    classList: { remove() {} }
+  };
+  const ui = Object.create(UIController.prototype);
+  ui.dismissedLootKeys = new Set();
+  ui.visibleLootKey = null;
+  ui.refs = {
+    lootRevealPanel: panel,
+    lootRevealRarity: { textContent: '' },
+    lootRevealTitle: { textContent: '' },
+    lootRevealBranch: { textContent: '' },
+    lootRevealLore: { textContent: '' },
+    lootRevealArt: { dataset: {} },
+    lootRevealArtLabel: { textContent: '' }
+  };
+
+  ui.updateLootReveal({
+    weaponId: 'starfall_staff',
+    level: 1,
+    title: '新武器入手：星陨法杖',
+    rarity: 'mythic',
+    branchName: '星术系',
+    branchColor: '#8d7cff',
+    lore: '群星回应了召唤。',
+    artKey: 'staff',
+    artLabel: '星术杖',
+    weaponClass: 'magic'
+  });
+
+  assert.equal(ui.refs.lootRevealArt.dataset.art, 'staff');
+  assert.equal(ui.refs.lootRevealArt.dataset.class, 'magic');
+  assert.equal(ui.refs.lootRevealArtLabel.textContent, '星术杖');
 });
 
 test('upgrades consume the correct gem type and refuse unaffordable upgrades', () => {
@@ -1374,6 +1743,31 @@ function createMemoryStorage() {
       data.set(key, String(value));
     }
   };
+}
+
+function makePersistentGameEngine(storage) {
+  globalThis.window ??= {
+    addEventListener() {},
+    removeEventListener() {}
+  };
+
+  return new GameEngine({
+    width: 800,
+    height: 600,
+    getContext: () => ({ imageSmoothingEnabled: false })
+  }, {
+    showMenu() {},
+    showGameOver() {},
+    showPause() {},
+    showUpgrade() {},
+    showDiagnostics() {},
+    updateHud() {},
+    updateDiagnostics() {},
+    updateUpgradeOptions() {}
+  }, {
+    storage,
+    audio: { activate() {} }
+  });
 }
 
 function getCssRule(css, selector) {

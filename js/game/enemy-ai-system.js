@@ -117,9 +117,43 @@ export function updateBoss(options) {
 
   applyStatusEffects(boss, deltaMs);
   updateBossPose(boss, deltaMs, worldTimeMs);
+  boss.activeTimeRule = boss.timeRule ?? boss.archetype ?? 'phase_barrage';
 
-  if (boss.archetype === 'rhythm_gatekeeper') {
+  if (['pressure_vines', 'solar_sniper_lines', 'entropy_overload'].includes(boss.timeRule) || boss.archetype === 'rhythm_gatekeeper') {
     updateRhythmGatekeeper(options);
+    return;
+  }
+
+  if (boss.timeRule === 'life_afterimage') {
+    updateAfterimageBoss(options);
+    return;
+  }
+  if (boss.timeRule === 'heat_debt') {
+    updateHeatDebtBoss(options);
+    return;
+  }
+  if (boss.timeRule === 'anchor_echo') {
+    updateAnchorEchoBoss(options);
+    return;
+  }
+  if (boss.timeRule === 'memory_barrage') {
+    updateMemoryBarrageBoss(options);
+    return;
+  }
+  if (boss.timeRule === 'gravity_split') {
+    updateGravitySplitBoss(options);
+    return;
+  }
+  if (boss.timeRule === 'gravity_gate') {
+    updateGravityGateBoss(options);
+    return;
+  }
+  if (boss.timeRule === 'protocol_collapse') {
+    updateProtocolCollapseBoss(options);
+    return;
+  }
+  if (boss.timeRule === 'null_regent') {
+    updateNullRegentBoss(options);
     return;
   }
 
@@ -139,29 +173,205 @@ function updateBossPose(boss, deltaMs, worldTimeMs) {
 function updateRhythmGatekeeper(options) {
   const { boss, enemyProjectiles, player, threat, deltaMs, timeState = {} } = options;
   const aggression = threat.modifiers.enemyAggression;
-  const actionChargeMs = (timeState.actionPulseMs ?? 0) * 0.8;
+  const rule = getRhythmRule(boss.timeRule);
+  const actionChargeMs = (timeState.actionPulseMs ?? 0) * rule.actionCharge;
+  const movementChargeMs = (timeState.movementDistance ?? 0) * rule.movementCharge;
 
   if (boss.telegraphs.length > 0) {
-    const ready = advanceTelegraphGroup(boss, boss.telegraphs, deltaMs * aggression + actionChargeMs);
+    const ready = advanceTelegraphGroup(boss, boss.telegraphs, deltaMs * aggression + actionChargeMs + movementChargeMs);
     if (ready) {
-      fireTelegraphedVolley(boss, enemyProjectiles);
+      fireTelegraphedVolley(boss, enemyProjectiles, rule.projectileSpeed);
       boss.telegraphs = [];
       boss.fireCooldownMs = 1250 - boss.phase * 110;
     }
     return;
   }
 
-  boss.fireCooldownMs -= deltaMs * aggression + actionChargeMs;
+  boss.fireCooldownMs -= deltaMs * aggression + actionChargeMs + movementChargeMs;
   if (boss.fireCooldownMs <= 0) {
     boss.telegraphs = createSpreadTelegraphs(boss, player, {
-      kind: 'rhythm_gatekeeper',
+      kind: boss.timeRule ?? 'rhythm_gatekeeper',
       color: boss.color,
-      count: 3 + boss.phase * 2,
-      spread: Math.PI / 2,
-      chargeMs: Math.max(420, 820 - (threat.score ?? 0) * 35),
+      count: rule.baseCount + boss.phase * rule.phaseCount,
+      spread: rule.spread,
+      chargeMs: Math.max(rule.minimumChargeMs, rule.chargeMs - (threat.score ?? 0) * 35),
       width: 4
     });
   }
+}
+
+function getRhythmRule(timeRule) {
+  return {
+    solar_sniper_lines: {
+      actionCharge: 0.15,
+      movementCharge: 5.5,
+      baseCount: 2,
+      phaseCount: 1,
+      spread: Math.PI / 5,
+      chargeMs: 680,
+      minimumChargeMs: 320,
+      projectileSpeed: 390
+    },
+    entropy_overload: {
+      actionCharge: 1.15,
+      movementCharge: 3.2,
+      baseCount: 5,
+      phaseCount: 3,
+      spread: Math.PI * 1.35,
+      chargeMs: 560,
+      minimumChargeMs: 240,
+      projectileSpeed: 310
+    }
+  }[timeRule] ?? {
+    actionCharge: 0.8,
+    movementCharge: 0,
+    baseCount: 3,
+    phaseCount: 2,
+    spread: Math.PI / 2,
+    chargeMs: 820,
+    minimumChargeMs: 420,
+    projectileSpeed: 250
+  };
+}
+
+function updateAfterimageBoss(options) {
+  const { boss, enemyProjectiles, player, threat, deltaMs } = options;
+  boss.afterimageTarget ??= getEntityCenter(player);
+  boss.fireCooldownMs -= deltaMs * threat.modifiers.enemyAggression;
+  if (boss.fireCooldownMs > 0) return;
+
+  const current = getEntityCenter(player);
+  fireAimedBossShot(boss, enemyProjectiles, boss.afterimageTarget, 260, { timeRule: 'life_afterimage', color: '#7dff9b' });
+  fireAimedBossShot(boss, enemyProjectiles, current, 330, { timeRule: 'life_afterimage' });
+  boss.afterimageTarget = current;
+  boss.fireCooldownMs = 1150 - boss.phase * 120;
+}
+
+function updateHeatDebtBoss(options) {
+  const { boss, enemyProjectiles, threat, deltaMs, timeState = {} } = options;
+  boss.ruleCharge ??= 0;
+  boss.ruleCharge += (timeState.movementDistance ?? 0) * 0.62 + (timeState.actionPulseMs ?? 0) * 0.08;
+  boss.fireCooldownMs -= deltaMs * threat.modifiers.enemyAggression;
+  if (boss.ruleCharge < 100 && boss.fireCooldownMs > 0) return;
+
+  fireRadialBossBurst(boss, enemyProjectiles, 8 + boss.phase * 2, 220 + boss.phase * 18, 'heat_debt');
+  boss.ruleCharge = 0;
+  boss.fireCooldownMs = 1650 - boss.phase * 120;
+}
+
+function updateAnchorEchoBoss(options) {
+  const { boss, enemyProjectiles, player, threat, deltaMs } = options;
+  boss.fireCooldownMs -= deltaMs * threat.modifiers.enemyAggression;
+  if (boss.fireCooldownMs > 0) return;
+
+  const target = getEntityCenter(player);
+  const center = getEntityCenter(boss);
+  const baseAngle = Math.atan2(target.y - center.y, target.x - center.x);
+  for (const offset of [-0.34, 0, 0.34]) {
+    fireBossProjectile(boss, enemyProjectiles, baseAngle + offset, offset === 0 ? 320 : 230, {
+      timeRule: 'anchor_echo',
+      echo: offset !== 0
+    });
+  }
+  boss.fireCooldownMs = 1320 - boss.phase * 140;
+}
+
+function updateMemoryBarrageBoss(options) {
+  const { boss, enemyProjectiles, player, threat, deltaMs, timeState = {} } = options;
+  boss.memoryTargets ??= [];
+  if ((timeState.movementDistance ?? 0) > 0 || boss.memoryTargets.length === 0) {
+    boss.memoryTargets.push(getEntityCenter(player));
+    boss.memoryTargets = boss.memoryTargets.slice(-5);
+  }
+  boss.fireCooldownMs -= deltaMs * threat.modifiers.enemyAggression;
+  if (boss.fireCooldownMs > 0) return;
+
+  for (const target of boss.memoryTargets) {
+    fireAimedBossShot(boss, enemyProjectiles, target, 285, { timeRule: 'memory_barrage' });
+  }
+  boss.fireCooldownMs = 1500 - boss.phase * 150;
+}
+
+function updateGravitySplitBoss(options) {
+  const { boss, enemyProjectiles, player, threat, deltaMs } = options;
+  boss.fireCooldownMs -= deltaMs * threat.modifiers.enemyAggression;
+  if (boss.fireCooldownMs > 0) return;
+
+  const target = getEntityCenter(player);
+  const center = getEntityCenter(boss);
+  const baseAngle = Math.atan2(target.y - center.y, target.x - center.x);
+  for (const offset of [-0.9, -0.52, 0.52, 0.9]) {
+    fireBossProjectile(boss, enemyProjectiles, baseAngle + offset, 270, {
+      timeRule: 'gravity_split',
+      gravityPole: offset < 0 ? 'north' : 'south'
+    });
+  }
+  boss.fireCooldownMs = 1250 - boss.phase * 110;
+}
+
+function updateGravityGateBoss(options) {
+  const { boss, enemyProjectiles, player, threat, deltaMs } = options;
+  boss.fireCooldownMs -= deltaMs * threat.modifiers.enemyAggression;
+  if (boss.fireCooldownMs > 0) return;
+
+  const gapY = getEntityCenter(player).y;
+  for (let y = 60; y <= WORLD.height - 40; y += 60) {
+    if (Math.abs(y - gapY) <= 35) continue;
+    enemyProjectiles.push({
+      owner: 'enemy',
+      x: boss.x,
+      y,
+      width: 14,
+      height: 30,
+      vx: -235 - boss.phase * 18,
+      vy: 0,
+      damage: boss.damage,
+      color: boss.color,
+      lifeMs: 3600,
+      ageMs: 0,
+      timeRule: 'gravity_gate'
+    });
+  }
+  boss.fireCooldownMs = 1700 - boss.phase * 160;
+}
+
+function updateProtocolCollapseBoss(options) {
+  const { boss, enemyProjectiles, player, threat, deltaMs } = options;
+  boss.fireCooldownMs -= deltaMs * threat.modifiers.enemyAggression;
+  if (boss.fireCooldownMs > 0) return;
+
+  boss.ruleCycle = ((boss.ruleCycle ?? -1) + 1) % 3;
+  if (boss.ruleCycle === 0) {
+    fireRadialBossBurst(boss, enemyProjectiles, 8 + boss.phase * 2, 245, 'protocol_collapse');
+  } else {
+    const target = getEntityCenter(player);
+    const center = getEntityCenter(boss);
+    const baseAngle = Math.atan2(target.y - center.y, target.x - center.x);
+    const offsets = boss.ruleCycle === 1 ? [-0.42, -0.2, 0, 0.2, 0.42] : [-0.72, -0.36, 0, 0.36, 0.72];
+    for (const offset of offsets) {
+      fireBossProjectile(boss, enemyProjectiles, baseAngle + offset, boss.ruleCycle === 1 ? 340 : 220, {
+        timeRule: 'protocol_collapse',
+        protocolCycle: boss.ruleCycle
+      });
+    }
+  }
+  boss.fireCooldownMs = 1050 - boss.phase * 120;
+}
+
+function updateNullRegentBoss(options) {
+  const { boss, enemyProjectiles, player, threat, deltaMs } = options;
+  boss.fireCooldownMs -= deltaMs * threat.modifiers.enemyAggression;
+  if (boss.fireCooldownMs > 0) return;
+
+  fireRadialBossBurst(boss, enemyProjectiles, 10 + boss.phase * 3, 250 + boss.phase * 20, 'null_regent');
+  const target = getEntityCenter(player);
+  for (const offsetY of [-90, 0, 90]) {
+    fireAimedBossShot(boss, enemyProjectiles, { x: target.x, y: target.y + offsetY }, 360, {
+      timeRule: 'null_regent',
+      nullLine: true
+    });
+  }
+  boss.fireCooldownMs = 980 - boss.phase * 100;
 }
 
 function updateGenericBoss(options) {
@@ -200,7 +410,37 @@ function updateGenericBoss(options) {
   }
 }
 
-function fireTelegraphedVolley(boss, enemyProjectiles) {
+function fireRadialBossBurst(boss, enemyProjectiles, count, speed, timeRule) {
+  for (let index = 0; index < count; index += 1) {
+    fireBossProjectile(boss, enemyProjectiles, index / count * Math.PI * 2, speed, { timeRule });
+  }
+}
+
+function fireAimedBossShot(boss, enemyProjectiles, target, speed, metadata = {}) {
+  const center = getEntityCenter(boss);
+  const angle = Math.atan2(target.y - center.y, target.x - center.x);
+  fireBossProjectile(boss, enemyProjectiles, angle, speed, metadata);
+}
+
+function fireBossProjectile(boss, enemyProjectiles, angle, speed, metadata = {}) {
+  const center = getEntityCenter(boss);
+  enemyProjectiles.push({
+    owner: 'enemy',
+    x: center.x,
+    y: center.y,
+    width: 10,
+    height: 10,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed,
+    damage: boss.damage,
+    color: metadata.color ?? boss.color,
+    lifeMs: 3200,
+    ageMs: 0,
+    ...metadata
+  });
+}
+
+function fireTelegraphedVolley(boss, enemyProjectiles, speed = 250) {
   for (const telegraph of boss.telegraphs) {
     const direction = normalize({
       x: telegraph.x2 - telegraph.x1,
@@ -213,12 +453,13 @@ function fireTelegraphedVolley(boss, enemyProjectiles) {
       y: telegraph.y1,
       width: 10,
       height: 10,
-      vx: direction.x * 250,
-      vy: direction.y * 250,
+      vx: direction.x * speed,
+      vy: direction.y * speed,
       damage: boss.damage,
       color: boss.color,
       lifeMs: 3000,
-      ageMs: 0
+      ageMs: 0,
+      timeRule: boss.timeRule ?? 'rhythm_gatekeeper'
     });
   }
 }

@@ -346,12 +346,29 @@ export const WEAPON_ORDER = [
   'corrosive_hex'
 ];
 
+export const WEAPON_MASTERIES = [
+  {
+    id: 'overdrive',
+    name: '极限过载',
+    summary: '把进化路线推到极限：单次伤害和冲击范围更高，但释放间隔更长。',
+    cost: 2
+  },
+  {
+    id: 'stabilize',
+    name: '稳态回路',
+    summary: '压低峰值换取稳定循环：单次伤害较低，但释放更快并追加穿透。',
+    cost: 2
+  }
+];
+
 export function getWeaponStats(weaponId, level = 1, modifiers = {}) {
   const weapon = getWeapon(weaponId);
   const safeLevel = clamp(Math.floor(level), 1, 5);
   const evolution = getEvolution(weapon, modifiers.evolutionRouteId);
   const tradeoff = getEvolutionTradeoff(evolution?.path);
-  const cooldownMultiplier = (modifiers.cooldownMultiplier ?? 1) * tradeoff.cooldownMultiplier;
+  const mastery = evolution ? getMasteryTradeoff(modifiers.masteryId) : getMasteryTradeoff(null);
+  const masteryDefinition = WEAPON_MASTERIES.find((entry) => entry.id === modifiers.masteryId) ?? null;
+  const cooldownMultiplier = (modifiers.cooldownMultiplier ?? 1) * tradeoff.cooldownMultiplier * mastery.cooldownMultiplier;
   const baseDamage = weapon.baseDamage + (safeLevel - 1) * 5;
   const baseProjectileCount = Math.min(3, safeLevel);
   const baseProjectileSize = weapon.baseSize + Math.floor((safeLevel - 1) / 2);
@@ -366,15 +383,15 @@ export function getWeaponStats(weaponId, level = 1, modifiers = {}) {
     weaponClass: weapon.weaponClass ?? 'projectile',
     damageType: weapon.damageType ?? 'physical',
     level: safeLevel,
-    damage: Math.max(1, Math.round(baseDamage * tradeoff.damageMultiplier)),
+    damage: Math.max(1, Math.round(baseDamage * tradeoff.damageMultiplier * mastery.damageMultiplier)),
     cooldownMs: Math.max(80, Math.round((weapon.baseCooldownMs - (safeLevel - 1) * 18) * cooldownMultiplier)),
     projectileSpeed: weapon.baseProjectileSpeed + (safeLevel - 1) * 100,
-    projectileSize: baseProjectileSize + tradeoff.sizeBonus,
-    projectileCount: baseProjectileCount + tradeoff.projectileCountBonus,
+    projectileSize: baseProjectileSize + tradeoff.sizeBonus + mastery.sizeBonus,
+    projectileCount: baseProjectileCount + tradeoff.projectileCountBonus + mastery.projectileCountBonus,
     color: evolution?.color ?? weapon.color,
-    pierce: (weapon.pierce ?? 1) + tradeoff.pierceBonus,
+    pierce: (weapon.pierce ?? 1) + tradeoff.pierceBonus + mastery.pierceBonus,
     returns: Boolean(weapon.returns || tradeoff.returns),
-    blastRadius: (weapon.blastRadius ?? 0) + tradeoff.blastRadiusBonus,
+    blastRadius: (weapon.blastRadius ?? 0) + tradeoff.blastRadiusBonus + mastery.blastRadiusBonus,
     slowMs: weapon.slowMs ?? 0,
     slowMultiplier: weapon.slowMultiplier ?? 1,
     chainJumps: weapon.chainJumps ?? 0,
@@ -397,7 +414,9 @@ export function getWeaponStats(weaponId, level = 1, modifiers = {}) {
     curseMs: weapon.curseMs ?? 0,
     damageTakenMultiplier: weapon.damageTakenMultiplier ?? 1,
     pattern: weapon.pattern ?? 'standard',
-    evolutionPath: evolution?.path ?? null
+    evolutionPath: evolution?.path ?? null,
+    masteryId: masteryDefinition && evolution ? masteryDefinition.id : null,
+    masteryName: masteryDefinition && evolution ? masteryDefinition.name : null
   };
 }
 
@@ -691,5 +710,33 @@ function getEvolutionTradeoff(path) {
     pierceBonus: 0,
     blastRadiusBonus: 0,
     returns: false
+  };
+}
+
+function getMasteryTradeoff(masteryId) {
+  return {
+    overdrive: {
+      damageMultiplier: 1.28,
+      cooldownMultiplier: 1.18,
+      projectileCountBonus: 0,
+      sizeBonus: 1,
+      pierceBonus: 0,
+      blastRadiusBonus: 8
+    },
+    stabilize: {
+      damageMultiplier: 1.06,
+      cooldownMultiplier: 0.82,
+      projectileCountBonus: 0,
+      sizeBonus: 0,
+      pierceBonus: 1,
+      blastRadiusBonus: 0
+    }
+  }[masteryId] ?? {
+    damageMultiplier: 1,
+    cooldownMultiplier: 1,
+    projectileCountBonus: 0,
+    sizeBonus: 0,
+    pierceBonus: 0,
+    blastRadiusBonus: 0
   };
 }

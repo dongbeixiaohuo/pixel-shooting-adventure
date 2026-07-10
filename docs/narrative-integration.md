@@ -89,8 +89,8 @@ UI 层包括 `index.html`、`style.css`、`js/game/ui-controller.js`，以及 `g
 
 - HUD 展示当前章节 `shortName` 和协议 `protocol`。
 - 消息行展示关卡引导、Boss 出现、Boss 死亡台词、记忆碎片解锁、宝石/武器升级反馈。
-- 升级面板展示宝石叙事名称、当前武器、流派、进化提示。
-- 游戏快照包含 `chapter`、`latestMemory`、`weapon` 等字段，供 UI 消费。
+- 升级面板展示宝石叙事名称、当前武器、流派、进化路线和不可逆最终专精。
+- 游戏快照包含 `chapter`、`latestMemory`、`weapon`、`impact` 等字段，供 UI 消费。
 
 边界要求：
 
@@ -145,9 +145,9 @@ npm test
 
 - 关卡到章节/协议映射：1、10、11、20、21、31、41、55。
 - `getChapterTheme` 输出渲染所需字段：章节名、区域、协议、颜色、Boss。
-- `getBossSpecForLevel` 输出 Boss 名称、原型、时间规则。
+- `getBossSpecForLevel` 输出 Boss 名称、原型、时间规则；`enemy-ai-system` 必须消费时间规则并生成对应攻击模式。
 - `GEM_LABELS` 与 `getGemName` 返回一致。
-- 1-10 关遭遇配方存在且 Boss 关返回 Boss。
+- 1-55 关遭遇配方存在且 Boss 关返回 Boss，16-55 关不得退回单一后期循环。
 - 资源掉落不会产生未知宝石类型，武器棱核必须携带有效 `weaponId`。
 
 ### 浏览器烟测

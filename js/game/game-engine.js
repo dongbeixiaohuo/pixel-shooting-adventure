@@ -3,7 +3,7 @@ import { getActionTimeMs } from '../core/action-cost-table.js';
 import { calculateThreat } from '../core/threat-system.js';
 import { TimeController } from '../core/time-controller.js';
 import { createPlayerProgression, applyUpgrade } from '../core/progression.js';
-import { applyWeaponGemPickup, createProjectiles, getNextWeaponId, getWeaponStats, tryEvolveWeapon, WEAPON_ORDER, WEAPONS } from '../core/weapon-system.js';
+import { applyWeaponGemPickup, createProjectiles, getNextWeaponId, getWeaponStats, tryEvolveWeapon, WEAPON_MASTERIES, WEAPON_ORDER, WEAPONS } from '../core/weapon-system.js';
 import { clamp, distance, normalize } from '../core/math.js';
 import { resolveIncomingDamage, resolvePlayerProjectileHits } from './combat-system.js';
 import { updateBoss as updateBossBehavior, updateEnemies as updateEnemyBehaviors } from './enemy-ai-system.js';
@@ -18,6 +18,7 @@ import { WORLD } from './world-data.js';
 import { AudioFeedback } from './audio-system.js';
 
 const LOCAL_LEADERBOARD_KEY = 'prism-era-build-leaderboard-v1';
+const PROFILE_STORAGE_KEY = 'prism-era-collection-profile-v1';
 const PLAYER_LEADERBOARD_LIMIT = 10;
 const DEFAULT_PLAYER_NAME = '匿名猎手';
 const WEAPON_ART = {
@@ -44,6 +45,11 @@ export class GameEngine {
     this.renderer = new Renderer(canvas);
     this.ui = ui;
     this.storage = options.storage ?? getDefaultStorage();
+    this.leaderboardClient = options.leaderboardClient ?? null;
+    this.sharedLeaderboard = [];
+    this.leaderboardSource = 'local';
+    this.pendingLeaderboardSubmission = null;
+    this.profile = readPersistentProfile(this.storage);
     this.random = options.random ?? Math.random;
     this.audio = options.audio ?? new AudioFeedback();
     this.input = new InputManager();
@@ -75,7 +81,7 @@ export class GameEngine {
 
     this.handleGlobalInput();
 
-    if (this.state === 'playing' && !this.paused && !this.upgradeOpen && !this.armoryOpen) {
+    if (this.state === 'playing' && !this.paused && !this.upgradeOpen && !this.armoryOpen && !this.lootRevealOpen) {
       this.update(deltaMs);
     }
 
@@ -119,7 +125,7 @@ export class GameEngine {
     this.paused = false;
     this.upgradeOpen = false;
     this.armoryOpen = false;
-    this.ui.updateStartLeaderboard?.(this.getSavedLeaderboard());
+    this.ui.updateStartLeaderboard?.(this.getLeaderboardEntries(), this.leaderboardSource);
     this.ui.showMenu(true);
     this.ui.showPause(false);
     this.ui.showGameOver(false);
@@ -178,12 +184,15 @@ export class GameEngine {
     this.gems = { normal: 0, ultimate: 0, advanced: 0, shield: 0, relic: 0 };
     this.weaponLevels = Object.fromEntries(WEAPON_ORDER.map((id) => [id, 1]));
     this.weaponEvolutions = {};
-    this.unlockedWeapons = ['basic_knife'];
-    this.hiddenRift = createHiddenRiftState();
-    this.hiddenDiscoveries = [];
+    this.weaponMasteries = {};
+    this.profile ??= readPersistentProfile(this.storage);
+    this.unlockedWeapons = [...this.profile.unlockedWeapons];
+    this.hiddenRift = { ...this.profile.hiddenRift };
+    this.hiddenDiscoveries = this.profile.discoveries.map((entry) => ({ ...entry }));
     this.buildHighlights = [];
     this.buildHeat = 0;
     this.lootReveals = [];
+    this.lootRevealOpen = false;
     this.perfectDodges = 0;
     this.runRecorded = false;
     this.lastMovementDistance = 0;
@@ -194,7 +203,8 @@ export class GameEngine {
     this.enemies = [];
     this.gemsOnMap = [];
     this.boss = null;
-    this.memoryFragments = [];
+    this.screenImpact = createScreenImpactState();
+    this.memoryFragments = this.profile.memoryFragments.map((entry) => ({ ...entry }));
     this.seenChapterIds = new Set();
     this.player = this.createPlayer();
     this.threat = calculateThreat({ level: 1, enemies: [], projectiles: [], boss: null, timePressure: 0 });
@@ -208,6 +218,7 @@ export class GameEngine {
       y: 290,
       width: 20,
       height: 20,
+      visualScale: 1.65,
       color: '#00ff88',
       health: 100,
       maxHealth: 100,
@@ -293,6 +304,7 @@ export class GameEngine {
 
   update(deltaMs) {
     this.fireClockMs += deltaMs;
+    this.updateScreenImpact(deltaMs);
     const movementDistance = this.movePlayer(deltaMs);
     this.lastMovementDistance = movementDistance;
     this.messagePriorityMs = Math.max(0, this.messagePriorityMs - deltaMs);
@@ -396,7 +408,8 @@ export class GameEngine {
     const level = this.weaponLevels[this.activeWeaponId];
     const stats = getWeaponStats(this.activeWeaponId, level, {
       cooldownMultiplier: this.threat.modifiers.playerCooldownMultiplier * (this.progression.shootCooldownMs / 200),
-      evolutionRouteId: this.weaponEvolutions[this.activeWeaponId]?.id
+      evolutionRouteId: this.weaponEvolutions[this.activeWeaponId]?.id,
+      masteryId: this.weaponMasteries?.[this.activeWeaponId]?.id
     });
 
     const shotClockMs = this.fireClockMs ?? this.worldTimeMs;
@@ -422,7 +435,8 @@ export class GameEngine {
       dualWield: this.player.dualWield,
       modifiers: {
         cooldownMultiplier: this.threat.modifiers.playerCooldownMultiplier,
-        evolutionRouteId: this.weaponEvolutions[this.activeWeaponId]?.id
+        evolutionRouteId: this.weaponEvolutions[this.activeWeaponId]?.id,
+        masteryId: this.weaponMasteries?.[this.activeWeaponId]?.id
       }
     });
 
@@ -519,7 +533,8 @@ export class GameEngine {
         direction: { x: Math.cos(angle), y: Math.sin(angle) },
         owner: 'player',
         modifiers: {
-          evolutionRouteId: this.weaponEvolutions[this.activeWeaponId]?.id
+          evolutionRouteId: this.weaponEvolutions[this.activeWeaponId]?.id,
+          masteryId: this.weaponMasteries?.[this.activeWeaponId]?.id
         }
       });
       this.applyPlayerProjectileUpgrades(bullets[0]);
@@ -639,7 +654,26 @@ export class GameEngine {
     this.particles.burst(x, y, meta.color, meta.count, { size: 2, lifeMs: 360 });
     this.particles.text(x, y - 12, meta.label, meta.color);
     this.particles.shockwave?.(x, y, meta.color, { radius: meta.radius, lifeMs: 360, width: 4 });
+    this.triggerScreenImpact(effect.kind === 'blast' ? 7 : effect.kind === 'chain' ? 5 : 4, 150, meta.color);
     this.audio?.playImpact?.(effect.kind);
+  }
+
+  triggerScreenImpact(intensity = 4, durationMs = 140, color = '#ffffff') {
+    this.screenImpact ??= createScreenImpactState();
+    if (intensity >= this.screenImpact.intensity || this.screenImpact.remainingMs <= 0) {
+      this.screenImpact.intensity = intensity;
+      this.screenImpact.durationMs = durationMs;
+      this.screenImpact.remainingMs = durationMs;
+      this.screenImpact.color = color;
+    }
+  }
+
+  updateScreenImpact(deltaMs) {
+    this.screenImpact ??= createScreenImpactState();
+    this.screenImpact.remainingMs = Math.max(0, this.screenImpact.remainingMs - deltaMs);
+    if (this.screenImpact.remainingMs === 0) {
+      this.screenImpact.intensity = 0;
+    }
   }
 
   handleEnemyDamage() {
@@ -712,6 +746,7 @@ export class GameEngine {
       lifeMs: 320,
       width: enemy.rank === 'elite' ? 5 : 3
     });
+    this.triggerScreenImpact(enemy.rank === 'elite' ? 6 : 2.5, enemy.rank === 'elite' ? 190 : 110, enemy.color);
 
     const comboReward = this.combo.recordKill(this.worldTimeMs);
     this.recordBuildHighlight(enemy, projectile);
@@ -756,6 +791,7 @@ export class GameEngine {
       level: this.level,
       discovery: `构筑高光：${highlight.name} / ${highlight.summary}`
     });
+    this.persistCollectionProfile();
     this.particles.text(enemy.x, enemy.y - 24, highlight.name, '#ffd95a');
     this.particles.burst(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, '#ffd95a', 20, { lifeMs: 520 });
     this.setMessage(`${highlight.name}：${highlight.summary}`, 1800);
@@ -817,6 +853,10 @@ export class GameEngine {
     const boss = this.boss;
     this.score += 300 + this.level * 20;
     this.particles.burst(boss.x + boss.width / 2, boss.y + boss.height / 2, boss.color, 40, { lifeMs: 900 });
+    this.particles.shatter?.(boss.x + boss.width / 2, boss.y + boss.height / 2, boss.color, 72);
+    this.particles.shockwave?.(boss.x + boss.width / 2, boss.y + boss.height / 2, '#ffffff', { radius: 180, lifeMs: 780, width: 8 });
+    this.triggerScreenImpact(12, 420, boss.color);
+    this.audio?.playClear?.(true);
     for (const drop of getBossGemDrops(this.level)) {
       this.dropGem(boss.x + drop.offsetX, boss.y + drop.offsetY, drop.type, drop);
     }
@@ -843,11 +883,43 @@ export class GameEngine {
     this.messagePriorityMs = Math.max(this.messagePriorityMs, priorityMs);
   }
 
+  getPersistentProfile() {
+    this.profile ??= readPersistentProfile(this.storage);
+    return this.profile;
+  }
+
+  persistCollectionProfile() {
+    const profile = this.getPersistentProfile();
+    if (Array.isArray(this.unlockedWeapons)) {
+      profile.unlockedWeapons = [...new Set(['basic_knife', ...this.unlockedWeapons])]
+        .filter((weaponId) => WEAPONS[weaponId]);
+    }
+    if (this.hiddenRift) {
+      profile.hiddenRift = { ...this.hiddenRift };
+    }
+    if (Array.isArray(this.hiddenDiscoveries)) {
+      profile.discoveries = this.hiddenDiscoveries.slice(-60).map((entry) => ({ ...entry }));
+    }
+    if (Array.isArray(this.memoryFragments)) {
+      profile.memoryFragments = this.memoryFragments.slice(-60).map((entry) => ({ ...entry }));
+    }
+    writePersistentProfile(this.storage, profile);
+  }
+
   applyWeaponGem(weaponId) {
     const wasUnlocked = this.unlockedWeapons.includes(weaponId);
     const result = applyWeaponGemPickup(this, weaponId);
+    const profile = this.getPersistentProfile();
+
+    if (!profile.unlockedWeapons.includes(weaponId)) {
+      profile.unlockedWeapons.push(weaponId);
+    } else if (wasUnlocked) {
+      profile.resonance[weaponId] = (profile.resonance[weaponId] ?? 0) + 1;
+    }
+
+    this.persistCollectionProfile();
     this.syncActiveWeaponProgression();
-    const weapon = getWeaponStats(this.activeWeaponId, this.weaponLevels[this.activeWeaponId]);
+    const weapon = this.getWeaponDisplay();
 
     if (!wasUnlocked) {
       this.queueWeaponReveal(result.weapon, result.level);
@@ -869,6 +941,7 @@ export class GameEngine {
   }
 
   queueWeaponReveal(weapon, level) {
+    const art = WEAPON_ART[weapon.id] ?? { artKey: 'unknown', artLabel: weapon.name, weaponClass: weapon.weaponClass ?? 'projectile' };
     this.lootReveals.push({
       weaponId: weapon.id,
       title: `新武器入手：${weapon.name}`,
@@ -876,9 +949,18 @@ export class GameEngine {
       branchName: weapon.branchName,
       branchColor: weapon.branchColor,
       level,
+      artKey: art.artKey,
+      artLabel: art.artLabel,
+      weaponClass: weapon.weaponClass ?? art.weaponClass,
       unlockHint: weapon.unlockHint,
       lore: weapon.lore
     });
+    this.lootRevealOpen = true;
+    this.audio?.playReveal?.({ ...weapon, weaponClass: weapon.weaponClass ?? art.weaponClass });
+  }
+
+  dismissLootReveal() {
+    this.lootRevealOpen = false;
   }
 
   recordRelicSignal() {
@@ -887,7 +969,7 @@ export class GameEngine {
     }
 
     const rift = this.hiddenRift;
-    rift.progress = Math.min(this.gems.relic ?? 0, rift.requiredRelics);
+    rift.progress = Math.min((rift.progress ?? 0) + 1, rift.requiredRelics);
     let discovery = `隐藏通道信号 ${rift.progress}/${rift.requiredRelics}`;
 
     if (!rift.opened && rift.progress >= rift.requiredRelics) {
@@ -903,6 +985,7 @@ export class GameEngine {
 
     this.hiddenDiscoveries ??= [];
     this.hiddenDiscoveries.push({ level: this.level, discovery });
+    this.persistCollectionProfile();
     return discovery;
   }
 
@@ -921,8 +1004,12 @@ export class GameEngine {
       const guaranteed = this.hiddenRift.pity >= this.hiddenRift.rarePityLimit;
       if (guaranteed || random() < 0.24) {
         this.hiddenRift.pity = 0;
-        return rarePool[Math.floor(random() * rarePool.length)];
+        const weaponId = rarePool[Math.floor(random() * rarePool.length)];
+        this.persistCollectionProfile();
+        return weaponId;
       }
+
+      this.persistCollectionProfile();
     }
 
     if ((this.gems.relic ?? 0) >= 3 && random() < 0.12) {
@@ -955,6 +1042,7 @@ export class GameEngine {
       level: this.level,
       fragment
     });
+    this.persistCollectionProfile();
     return fragment;
   }
 
@@ -965,6 +1053,13 @@ export class GameEngine {
 
     if (this.nextLevelDelayMs === 0) {
       this.nextLevelDelayMs = this.mode === 'survival' ? 2400 : 1600;
+      const centerX = this.player.x + this.player.width / 2;
+      const centerY = this.player.y + this.player.height / 2;
+      const clearColor = this.getTheme().grid ?? '#5ee7ff';
+      this.particles.burst(centerX, centerY, clearColor, 36, { size: 4, lifeMs: 720 });
+      this.particles.shockwave?.(centerX, centerY, clearColor, { radius: 220, lifeMs: 680, width: 6 });
+      this.triggerScreenImpact(5, 240, clearColor);
+      this.audio?.playClear?.(false);
       this.setMessage('区域清理完成，下一波准备中。', 1200);
     }
 
@@ -978,6 +1073,11 @@ export class GameEngine {
   performUpgrade(upgradeId) {
     const request = parseUpgradeRequest(upgradeId);
     this.syncActiveWeaponProgression();
+    if (request.upgradeId === 'mastery') {
+      this.performWeaponMastery(request.masteryId);
+      return;
+    }
+
     const result = applyUpgrade(this.progression, this.gems, request.upgradeId);
     if (!result.applied) {
       const feedback = result.reason === 'max-level' ? '当前武器已满级。' : '宝石不足，无法升级。';
@@ -1013,6 +1113,43 @@ export class GameEngine {
 
     this.refreshUpgradeOptions();
     this.ui.setUpgradeFeedback?.(feedback, 'success');
+  }
+
+  performWeaponMastery(masteryId) {
+    const definition = WEAPON_MASTERIES.find((entry) => entry.id === masteryId);
+    const evolution = this.weaponEvolutions[this.activeWeaponId];
+    const currentMastery = this.weaponMasteries?.[this.activeWeaponId];
+    let feedback = '';
+
+    if (!definition || !evolution || this.weaponLevels[this.activeWeaponId] < 5) {
+      feedback = '需要先完成武器进化。';
+    } else if (currentMastery) {
+      feedback = `专精已锁定为${currentMastery.name}。`;
+    } else if ((this.gems.advanced ?? 0) < definition.cost) {
+      feedback = `需要 ${definition.cost} 枚${GEM_LABELS.advanced}。`;
+    } else {
+      this.gems.advanced -= definition.cost;
+      this.weaponMasteries ??= {};
+      this.weaponMasteries[this.activeWeaponId] = {
+        ...definition,
+        evolutionRouteId: evolution.id
+      };
+      const discoveryId = `${this.activeWeaponId}:${evolution.id}:${definition.id}`;
+      const profile = this.getPersistentProfile();
+      if (!profile.discoveredMasteries.includes(discoveryId)) {
+        profile.discoveredMasteries.push(discoveryId);
+      }
+      this.persistCollectionProfile();
+      feedback = `专精锁定：${definition.name}`;
+      this.setMessage(feedback, 1800);
+      this.refreshUpgradeOptions();
+      this.ui.setUpgradeFeedback?.(feedback, 'success');
+      return;
+    }
+
+    this.setMessage(feedback, 1200);
+    this.refreshUpgradeOptions();
+    this.ui.setUpgradeFeedback?.(feedback, 'error');
   }
 
   refreshUpgradeOptions() {
@@ -1096,8 +1233,10 @@ export class GameEngine {
 
   getWeaponDisplay() {
     const evolution = this.weaponEvolutions[this.activeWeaponId];
+    const mastery = this.weaponMasteries?.[this.activeWeaponId];
     const base = getWeaponStats(this.activeWeaponId, this.weaponLevels[this.activeWeaponId], {
-      evolutionRouteId: evolution?.id
+      evolutionRouteId: evolution?.id,
+      masteryId: mastery?.id
     });
     return evolution ? { ...base, name: evolution.name, color: evolution.color } : base;
   }
@@ -1106,8 +1245,10 @@ export class GameEngine {
     const currentLevel = this.weaponLevels[this.activeWeaponId];
     const nextLevel = Math.min(5, currentLevel + 1);
     const activeEvolution = this.weaponEvolutions[this.activeWeaponId] ?? null;
+    const activeMastery = this.weaponMasteries?.[this.activeWeaponId] ?? null;
     const current = getWeaponStats(this.activeWeaponId, currentLevel, {
-      evolutionRouteId: activeEvolution?.id
+      evolutionRouteId: activeEvolution?.id,
+      masteryId: activeMastery?.id
     });
     const next = currentLevel < 5 ? getWeaponStats(this.activeWeaponId, nextLevel, {
       evolutionRouteId: activeEvolution?.id
@@ -1143,6 +1284,13 @@ export class GameEngine {
         summary: route.summary,
         tradeoff: describeRouteTradeoff(this.activeWeaponId, route.id),
         active: activeEvolution?.id === route.id
+      })),
+      mastery: activeMastery,
+      masteryState: activeMastery ? 'active' : activeEvolution ? 'ready' : 'locked',
+      masteries: WEAPON_MASTERIES.map((mastery) => ({
+        ...mastery,
+        tradeoff: describeMasteryTradeoff(this.activeWeaponId, activeEvolution?.id, mastery.id),
+        active: activeMastery?.id === mastery.id
       }))
     };
   }
@@ -1153,7 +1301,11 @@ export class GameEngine {
       const unlocked = this.unlockedWeapons.includes(weaponId);
       const level = this.weaponLevels[weaponId] ?? 1;
       const evolution = this.weaponEvolutions[weaponId] ?? null;
-      const stats = getWeaponStats(weaponId, level);
+      const mastery = this.weaponMasteries?.[weaponId] ?? null;
+      const stats = getWeaponStats(weaponId, level, {
+        evolutionRouteId: evolution?.id,
+        masteryId: mastery?.id
+      });
       const art = WEAPON_ART[weaponId] ?? { artKey: 'unknown', artLabel: '未知', weaponClass: stats.weaponClass ?? 'projectile' };
 
       return {
@@ -1168,6 +1320,7 @@ export class GameEngine {
         rarity: weapon.rarity,
         branchName: weapon.branchName,
         branchColor: weapon.branchColor,
+        resonance: this.profile?.resonance?.[weaponId] ?? 0,
         level: unlocked ? level : 0,
         damage: unlocked ? stats.damage : null,
         cooldownMs: unlocked ? stats.cooldownMs : null,
@@ -1182,7 +1335,8 @@ export class GameEngine {
           tradeoff: describeRouteTradeoff(weaponId, route.id),
           active: evolution?.id === route.id
         })),
-        evolutionName: evolution?.name ?? null
+        evolutionName: evolution?.name ?? null,
+        masteryName: mastery?.name ?? null
       };
     });
 
@@ -1203,7 +1357,7 @@ export class GameEngine {
         score: this.score,
         maxCombo: this.combo.maxCombo,
         perfectDodges: this.perfectDodges,
-        savedEntries: this.getSavedLeaderboard()
+        savedEntries: this.getLeaderboardEntries()
       })
     };
   }
@@ -1227,9 +1381,47 @@ export class GameEngine {
       .sort((a, b) => b.score - a.score)
       .slice(0, PLAYER_LEADERBOARD_LIMIT);
     writeSavedLeaderboard(this.storage, entries);
-    this.ui?.updateStartLeaderboard?.(entries);
+    this.ui?.updateStartLeaderboard?.(entries, 'local');
+    if (this.leaderboardClient) {
+      this.pendingLeaderboardSubmission = this.leaderboardClient.submit(entry)
+        .then((result) => {
+          this.sharedLeaderboard = Array.isArray(result.entries) ? result.entries : [];
+          this.leaderboardSource = 'shared';
+          this.ui?.updateStartLeaderboard?.(this.sharedLeaderboard, 'shared');
+          return result;
+        })
+        .catch(() => {
+          this.leaderboardSource = 'local';
+          this.ui?.updateStartLeaderboard?.(entries, 'local');
+          return null;
+        });
+    }
     this.runRecorded = true;
     return entry;
+  }
+
+  async refreshLeaderboard() {
+    if (!this.leaderboardClient) {
+      const localEntries = this.getSavedLeaderboard();
+      this.ui?.updateStartLeaderboard?.(localEntries, 'local');
+      return localEntries;
+    }
+
+    try {
+      this.sharedLeaderboard = await this.leaderboardClient.load();
+      this.leaderboardSource = 'shared';
+      this.ui?.updateStartLeaderboard?.(this.sharedLeaderboard, 'shared');
+      return this.sharedLeaderboard;
+    } catch {
+      this.leaderboardSource = 'local';
+      const localEntries = this.getSavedLeaderboard();
+      this.ui?.updateStartLeaderboard?.(localEntries, 'local');
+      return localEntries;
+    }
+  }
+
+  getLeaderboardEntries() {
+    return this.sharedLeaderboard?.length ? this.sharedLeaderboard : this.getSavedLeaderboard();
   }
 
   getSavedLeaderboard() {
@@ -1239,9 +1431,11 @@ export class GameEngine {
   getLeaderboardBuildLabel() {
     const weapon = this.getWeaponDisplay();
     const level = this.weaponLevels[this.activeWeaponId] ?? weapon.level ?? 1;
+    const mastery = this.weaponMasteries?.[this.activeWeaponId];
+    const masteryLabel = mastery ? ` / ${mastery.name}` : '';
     const highlight = this.buildHighlights?.at(-1)?.name;
     const highlightLabel = highlight ? ` / ${highlight}` : '';
-    return `${weapon.name} Lv.${level} / ${this.combo.maxCombo} 连击 / ${this.perfectDodges} 次完美闪避${highlightLabel}`;
+    return `${weapon.name} Lv.${level}${masteryLabel} / ${this.combo.maxCombo} 连击 / ${this.perfectDodges} 次完美闪避${highlightLabel}`;
   }
 
   exportDiagnostics(download) {
@@ -1286,6 +1480,7 @@ export class GameEngine {
       particles: this.particles.particles,
       floaters: this.particles.floaters,
       rings: this.particles.rings,
+      impact: { ...this.screenImpact },
       armory: this.getArmoryState(),
       presentation: {
         cinematic: this.presentationMode,
@@ -1309,10 +1504,11 @@ export function getGemPickupAction(type) {
 }
 
 function parseUpgradeRequest(upgradeId) {
-  const [baseId, evolutionRouteId = null] = String(upgradeId).split(':');
+  const [baseId, choiceId = null] = String(upgradeId).split(':');
   return {
     upgradeId: baseId,
-    evolutionRouteId
+    evolutionRouteId: baseId === 'weapon' ? choiceId : null,
+    masteryId: baseId === 'mastery' ? choiceId : null
   };
 }
 
@@ -1327,10 +1523,31 @@ function createHiddenRiftState() {
   };
 }
 
+function createScreenImpactState() {
+  return {
+    intensity: 0,
+    remainingMs: 0,
+    durationMs: 1,
+    color: '#ffffff'
+  };
+}
+
+function createPersistentProfile() {
+  return {
+    version: 1,
+    unlockedWeapons: ['basic_knife'],
+    resonance: {},
+    hiddenRift: createHiddenRiftState(),
+    discoveries: [],
+    memoryFragments: [],
+    discoveredMasteries: []
+  };
+}
+
 function getRiftView(hiddenRift, relics) {
   const rift = hiddenRift ?? createHiddenRiftState();
-  const progress = Math.min(relics, rift.requiredRelics);
-  const opened = Boolean(rift.opened || relics >= rift.requiredRelics);
+  const progress = Math.min(Math.max(rift.progress ?? 0, relics ?? 0), rift.requiredRelics);
+  const opened = Boolean(rift.opened || progress >= rift.requiredRelics);
 
   return {
     opened,
@@ -1366,6 +1583,32 @@ function describeRouteTradeoff(weaponId, routeId) {
   };
 }
 
+function describeMasteryTradeoff(weaponId, routeId, masteryId) {
+  if (!routeId) {
+    return {
+      pros: ['进化后解锁'],
+      cons: ['当前路线未定'],
+      summary: '先在 Lv.5 选择进化路线，再锁定最终专精。'
+    };
+  }
+
+  const baseline = getWeaponStats(weaponId, 5, { evolutionRouteId: routeId });
+  const mastered = getWeaponStats(weaponId, 5, { evolutionRouteId: routeId, masteryId });
+  const pros = [];
+  const cons = [];
+
+  addDeltaLine(pros, cons, '伤害', mastered.damage - baseline.damage, true);
+  addDeltaLine(pros, cons, '冷却', mastered.cooldownMs - baseline.cooldownMs, false, 'ms');
+  addDeltaLine(pros, cons, '穿透', mastered.pierce - baseline.pierce, true);
+  addDeltaLine(pros, cons, '爆炸半径', mastered.blastRadius - baseline.blastRadius, true);
+
+  return {
+    pros: pros.length ? pros : ['循环稳定'],
+    cons: cons.length ? cons : ['路线锁定'],
+    summary: `收益：${(pros.length ? pros : ['循环稳定']).join('，')} / 代价：${(cons.length ? cons : ['路线锁定']).join('，')}`
+  };
+}
+
 function addDeltaLine(pros, cons, label, delta, higherIsBetter, suffix = '') {
   if (delta === 0) {
     return;
@@ -1387,27 +1630,9 @@ function buildLeaderboard({ activeWeaponName, activeBuild = null, score, maxComb
     build: entry.build,
     score: entry.score
   }));
-  const seeded = [
-    {
-      name: '夜航者',
-      build: '奇点莲 + 白洞莲 / 隐藏通道速刷',
-      score: Math.max(score + 920, 2280)
-    },
-    {
-      name: '零帧医生',
-      build: '棱镜风暴 + 镜刑刃 / 擦弹反杀',
-      score: Math.max(score + 540, 1840)
-    },
-    {
-      name: '灰榜第七',
-      build: '逆秒重炮 + 末秒炮 / Boss 破盾',
-      score: Math.max(score + 260, 1520)
-    }
-  ];
-
   return [
     current,
-    ...[...saved, ...seeded].sort((a, b) => b.score - a.score).slice(0, 4)
+    ...saved.sort((a, b) => b.score - a.score).slice(0, 4)
   ];
 }
 
@@ -1416,6 +1641,54 @@ function getDefaultStorage() {
     return globalThis.localStorage ?? null;
   } catch {
     return null;
+  }
+}
+
+function readPersistentProfile(storage) {
+  const profile = createPersistentProfile();
+  if (!storage?.getItem) {
+    return profile;
+  }
+
+  try {
+    const parsed = JSON.parse(storage.getItem(PROFILE_STORAGE_KEY) ?? 'null');
+    if (!parsed || typeof parsed !== 'object') {
+      return profile;
+    }
+
+    const unlockedWeapons = Array.isArray(parsed.unlockedWeapons)
+      ? parsed.unlockedWeapons.filter((weaponId) => WEAPONS[weaponId])
+      : [];
+    profile.unlockedWeapons = [...new Set(['basic_knife', ...unlockedWeapons])];
+    profile.resonance = Object.fromEntries(
+      Object.entries(parsed.resonance ?? {})
+        .filter(([weaponId, value]) => WEAPONS[weaponId] && Number.isFinite(value))
+        .map(([weaponId, value]) => [weaponId, Math.max(0, Math.floor(value))])
+    );
+    profile.hiddenRift = {
+      ...profile.hiddenRift,
+      ...(parsed.hiddenRift ?? {})
+    };
+    profile.discoveries = Array.isArray(parsed.discoveries) ? parsed.discoveries.slice(-60) : [];
+    profile.memoryFragments = Array.isArray(parsed.memoryFragments) ? parsed.memoryFragments.slice(-60) : [];
+    profile.discoveredMasteries = Array.isArray(parsed.discoveredMasteries)
+      ? [...new Set(parsed.discoveredMasteries.filter((entry) => typeof entry === 'string'))]
+      : [];
+    return profile;
+  } catch {
+    return profile;
+  }
+}
+
+function writePersistentProfile(storage, profile) {
+  if (!storage?.setItem) {
+    return;
+  }
+
+  try {
+    storage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
+  } catch {
+    // 浏览器隐私模式下保留本局状态，持久收藏退化为内存数据。
   }
 }
 

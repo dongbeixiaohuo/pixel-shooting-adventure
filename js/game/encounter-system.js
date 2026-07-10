@@ -19,7 +19,12 @@ export function buildEncounter({ level, mode }) {
   const enemyTypePlan = buildEnemyTypePlan({ level, mode, count: enemyCount });
 
   for (let index = 0; index < enemyTypePlan.length; index += 1) {
-    enemies.push(createEnemy(enemyTypePlan[index], { level, index, theme }));
+    enemies.push(createEnemy(enemyTypePlan[index], {
+      level,
+      index,
+      theme,
+      encounterRule: recipe.environmentRule ?? null
+    }));
   }
 
   const boss = bossLevel ? createBoss({ level, theme, spec: getBossSpec(level, theme) }) : null;
@@ -27,6 +32,7 @@ export function buildEncounter({ level, mode }) {
   return {
     theme,
     recipeId: recipe.id,
+    environmentRule: recipe.environmentRule ?? 'standard',
     enemies,
     boss,
     message: boss
@@ -47,7 +53,7 @@ export function pickEnemyType(level) {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
-export function createEnemy(typeId, { level, index, theme }) {
+export function createEnemy(typeId, { level, index, theme, encounterRule = null }) {
   const base = ENEMY_TYPES[typeId];
   if (!base) {
     throw new Error(`Unknown enemy type: ${typeId}`);
@@ -55,7 +61,11 @@ export function createEnemy(typeId, { level, index, theme }) {
 
   const scale = 1 + level * 0.08;
   const size = base.size;
-  const maxHealth = Math.round(base.health * scale);
+  const rule = getEncounterRuleModifiers(encounterRule);
+  const maxHealth = Math.round(base.health * scale * rule.healthMultiplier);
+  const laneY = encounterRule === 'gravity_lanes'
+    ? 78 + (index % 5) * 102
+    : randomBetween(70, WORLD.height - 70);
 
   return {
     id: createId(),
@@ -64,12 +74,12 @@ export function createEnemy(typeId, { level, index, theme }) {
     rank: base.rank,
     role: getEnemyRole(typeId),
     x: randomBetween(WORLD.width + 30, WORLD.width + 300) + index * 12,
-    y: randomBetween(70, WORLD.height - 70),
+    y: laneY,
     width: size,
     height: size,
     health: maxHealth,
     maxHealth,
-    speed: base.speed * (1 + level * 0.012),
+    speed: base.speed * (1 + level * 0.012) * rule.speedMultiplier,
     damage: base.damage,
     shape: base.shape,
     color: base.color ?? theme.enemyColor,
@@ -80,10 +90,24 @@ export function createEnemy(typeId, { level, index, theme }) {
     splitChildren: base.splitChildren ?? 0,
     splitGeneration: 0,
     telegraph: null,
-    fireCooldownMs: randomBetween(900, 2200),
+    fireCooldownMs: randomBetween(900, 2200) * rule.fireCooldownMultiplier,
     specialCooldownMs: randomBetween(1400, 3600),
-    phase: Math.random() * Math.PI * 2
+    phase: Math.random() * Math.PI * 2,
+    encounterRule
   };
+}
+
+function getEncounterRuleModifiers(ruleId) {
+  return {
+    heat_lanes: { healthMultiplier: 0.94, speedMultiplier: 1.12, fireCooldownMultiplier: 0.72 },
+    echo_tides: { healthMultiplier: 1.08, speedMultiplier: 0.94, fireCooldownMultiplier: 1.08 },
+    memory_current: { healthMultiplier: 1.02, speedMultiplier: 1.08, fireCooldownMultiplier: 0.92 },
+    gravity_faults: { healthMultiplier: 1.18, speedMultiplier: 0.82, fireCooldownMultiplier: 1.16 },
+    gravity_lanes: { healthMultiplier: 1.24, speedMultiplier: 0.76, fireCooldownMultiplier: 1.28 },
+    entropy_surge: { healthMultiplier: 0.92, speedMultiplier: 1.28, fireCooldownMultiplier: 0.68 },
+    protocol_shift: { healthMultiplier: 1.12, speedMultiplier: 1.02, fireCooldownMultiplier: 0.84 },
+    null_pressure: { healthMultiplier: 1.3, speedMultiplier: 1.18, fireCooldownMultiplier: 0.62 }
+  }[ruleId] ?? { healthMultiplier: 1, speedMultiplier: 1, fireCooldownMultiplier: 1 };
 }
 
 export function createBoss({ level, theme, spec = getBossSpec(level, theme) }) {

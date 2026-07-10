@@ -39,6 +39,8 @@ export class UIController {
       'playerNameInput',
       'playerNameError',
       'startLeaderboard',
+      'startLeaderboardTitle',
+      'startLeaderboardStatus',
       'upgradeFeedback',
       'upgradeOptions',
       'armorySummary',
@@ -48,7 +50,9 @@ export class UIController {
       'lootRevealRarity',
       'lootRevealTitle',
       'lootRevealBranch',
-      'lootRevealLore'
+      'lootRevealLore',
+      'lootRevealArt',
+      'lootRevealArtLabel'
     ];
 
     for (const id of ids) {
@@ -68,7 +72,10 @@ export class UIController {
     document.getElementById('closeArmoryBtn').addEventListener('click', actions.closeArmory);
     document.getElementById('openArmoryBtn').addEventListener('click', actions.openArmory);
     document.getElementById('toggleCinematicBtn').addEventListener('click', actions.toggleCinematic);
-    document.getElementById('closeLootRevealBtn').addEventListener('click', () => this.dismissLootReveal());
+    document.getElementById('closeLootRevealBtn').addEventListener('click', () => {
+      this.dismissLootReveal();
+      actions.dismissLootReveal?.();
+    });
 
     this.refs.upgradeOptions.addEventListener('click', (event) => {
       const button = event.target.closest('[data-upgrade]');
@@ -84,11 +91,22 @@ export class UIController {
         this.requestStart('normal', actions.start);
       }
     });
+    for (const refName of ['startLeaderboard', 'armoryLeaderboard']) {
+      this.refs[refName]?.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-build-code]');
+        if (button) {
+          this.copyBuildCode(button.dataset.buildCode);
+        }
+      });
+    }
     this.updateStartGate();
   }
 
   showMenu(visible) {
     this.refs.menu.classList.toggle('hidden', !visible);
+    if (this.refs.gameShell) {
+      this.refs.gameShell.dataset.menu = visible ? 'true' : 'false';
+    }
     if (visible) {
       this.updateStartGate();
       this.refs.playerNameInput?.focus();
@@ -113,6 +131,9 @@ export class UIController {
 
   showArmory(visible) {
     this.refs.armoryPanel.classList.toggle('hidden', !visible);
+    if (visible) {
+      this.refs.armoryPanel.scrollTop = 0;
+    }
   }
 
   requestStart(mode, start) {
@@ -147,15 +168,39 @@ export class UIController {
     }
   }
 
-  updateStartLeaderboard(entries = []) {
+  updateStartLeaderboard(entries = [], source = 'local') {
     if (!this.refs.startLeaderboard) {
       return;
+    }
+
+    if (this.refs.startLeaderboardTitle) {
+      this.refs.startLeaderboardTitle.textContent = source === 'shared' ? '共享 Top10' : '本地 Top10';
+    }
+    if (this.refs.startLeaderboardStatus) {
+      this.refs.startLeaderboardStatus.textContent = source === 'shared' ? '在线同步' : '离线记录';
+      this.refs.startLeaderboardStatus.dataset.source = source;
     }
 
     const topEntries = entries.slice(0, 10);
     this.refs.startLeaderboard.innerHTML = topEntries.length
       ? topEntries.map(renderStartLeaderboardEntry).join('')
       : '<p class="start-leaderboard-empty">暂无上榜记录。第一局会决定榜首。</p>';
+  }
+
+  async copyBuildCode(buildCode) {
+    if (!buildCode) {
+      return;
+    }
+    try {
+      await globalThis.navigator?.clipboard?.writeText(buildCode);
+      if (this.refs.startLeaderboardStatus) {
+        this.refs.startLeaderboardStatus.textContent = `已复制 ${buildCode}`;
+      }
+    } catch {
+      if (this.refs.startLeaderboardStatus) {
+        this.refs.startLeaderboardStatus.textContent = buildCode;
+      }
+    }
   }
 
   setUpgradeFeedback(message, tone = 'info') {
@@ -220,6 +265,13 @@ export class UIController {
     this.refs.lootRevealTitle.textContent = reveal.title;
     this.refs.lootRevealBranch.textContent = `${reveal.branchName} / Lv.${reveal.level}`;
     this.refs.lootRevealLore.textContent = reveal.lore || reveal.unlockHint || '武器记录已写入图鉴。';
+    if (this.refs.lootRevealArt) {
+      this.refs.lootRevealArt.dataset.art = reveal.artKey ?? 'unknown';
+      this.refs.lootRevealArt.dataset.class = reveal.weaponClass ?? 'projectile';
+    }
+    if (this.refs.lootRevealArtLabel) {
+      this.refs.lootRevealArtLabel.textContent = reveal.artLabel ?? reveal.branchName;
+    }
     this.refs.lootRevealPanel.classList.remove('hidden');
   }
 
@@ -325,7 +377,19 @@ function renderWeaponUpgradeCard(_gems, weapon) {
 
 function renderWeaponRouteChoices(weapon) {
   if (weapon.evolutionState === 'active') {
-    return `<span class="branch-rule">路线已锁定</span>`;
+    if (weapon.masteryState === 'active') {
+      return `<span class="branch-rule">最终专精：${escapeHtml(weapon.mastery.name)} / 已锁定</span>`;
+    }
+
+    return `
+      <span class="branch-rule mastery-warning">最终专精不可逆</span>
+      ${weapon.masteries.map((mastery) => `
+        <button class="weapon-route-button mastery-button" data-upgrade="mastery:${escapeHtml(mastery.id)}">
+          <span>${escapeHtml(mastery.name)} · ${GEM_LABELS.advanced} x${mastery.cost}</span>
+          <small>${escapeHtml(mastery.tradeoff?.summary ?? mastery.summary)}</small>
+        </button>
+      `).join('')}
+    `;
   }
 
   if (!weapon.next) {
@@ -350,6 +414,9 @@ function renderArmoryWeapon(weapon) {
       ${escapeHtml(route.name)}<small>${escapeHtml(route.path)}</small>
     </span>
   `).join('');
+  const mastery = weapon.masteryName
+    ? `<span class="route-chip mastery-chip" data-active="true">${escapeHtml(weapon.masteryName)}<small>专精</small></span>`
+    : '';
 
   const statLine = weapon.unlocked
     ? `伤害 ${weapon.damage} / 弹数 ${weapon.projectileCount} / 冷却 ${weapon.cooldownMs}ms`
@@ -371,35 +438,44 @@ function renderArmoryWeapon(weapon) {
             <small>${escapeHtml(weapon.rarity.toUpperCase())} · ${escapeHtml(weapon.branchName)}</small>
             <strong>${escapeHtml(weapon.displayName)}${weapon.active ? ' / 装备中' : ''}</strong>
           </span>
-          <b>Lv.${weapon.level}</b>
+          <b>Lv.${weapon.level}${weapon.unlocked ? ` · 共鸣 ${weapon.resonance}` : ''}</b>
         </div>
         <p>${statLine}</p>
         <p>${escapeHtml(weapon.lore)}</p>
-        <div class="route-list">${routes}</div>
+        <div class="route-list">${routes}${mastery}</div>
       </div>
     </article>
   `;
 }
 
 function renderLeaderboardEntry(entry, index) {
+  const buildCode = entry.buildCode
+    ? `<button class="build-code" type="button" data-build-code="${escapeHtml(entry.buildCode)}" title="复制构筑码">${escapeHtml(entry.buildCode)}</button>`
+    : '';
   return `
     <div class="leaderboard-entry">
       <span>${index + 1}</span>
       <strong>${escapeHtml(entry.name)}</strong>
       <small>${escapeHtml(entry.build)}</small>
       <b>${entry.score}</b>
+      ${buildCode}
     </div>
   `;
 }
 
 function renderStartLeaderboardEntry(entry, index) {
   const modeLabel = entry.mode === 'survival' ? '生存' : '普通';
+  const buildCode = entry.buildCode
+    ? `<button class="build-code" type="button" data-build-code="${escapeHtml(entry.buildCode)}" title="复制构筑码">${escapeHtml(entry.buildCode)}</button>`
+    : '';
   return `
     <div class="start-rank-entry" data-rank="${index + 1}">
       <span>${index + 1}</span>
       <strong>${escapeHtml(entry.name)}</strong>
       <b>${entry.score}</b>
       <small>Lv.${entry.level ?? 1} / ${entry.maxCombo ?? 0} 连击 / ${modeLabel}</small>
+      <small class="rank-build">${escapeHtml(entry.build ?? '未记录构筑')}</small>
+      ${buildCode}
     </div>
   `;
 }
@@ -422,7 +498,9 @@ function getEvolutionLine(weapon) {
   }
 
   if (weapon.evolutionState === 'active') {
-    return `已进化：${weapon.evolution.name}`;
+    return weapon.mastery
+      ? `已进化：${weapon.evolution.name} / 最终专精：${weapon.mastery.name}`
+      : `已进化：${weapon.evolution.name} / 可选择最终专精`;
   }
 
   return `本次满级进化：${weapon.evolution.name}`;

@@ -12,7 +12,10 @@ export class Renderer {
 
   render(state) {
     const { ctx } = this;
-    const shake = state.threat.visuals.shake;
+    const impactRatio = state.impact?.remainingMs > 0
+      ? clamp(state.impact.remainingMs / Math.max(1, state.impact.durationMs), 0, 1)
+      : 0;
+    const shake = Math.max(state.threat.visuals.shake, (state.impact?.intensity ?? 0) * impactRatio);
     const offsetX = shake ? (Math.random() - 0.5) * shake : 0;
     const offsetY = shake ? (Math.random() - 0.5) * shake : 0;
 
@@ -29,6 +32,20 @@ export class Renderer {
     this.drawPlayer(state.player);
     this.drawParticles(state.particles, state.floaters, state.rings);
     ctx.restore();
+    this.drawScreenImpact(state.impact);
+  }
+
+  drawScreenImpact(impact) {
+    if (!impact || impact.remainingMs <= 0) {
+      return;
+    }
+
+    const ratio = clamp(impact.remainingMs / Math.max(1, impact.durationMs), 0, 1);
+    this.ctx.save();
+    this.ctx.globalAlpha = Math.min(0.22, ratio * 0.16);
+    this.ctx.fillStyle = impact.color;
+    this.ctx.fillRect(0, 0, this.width, this.height);
+    this.ctx.restore();
   }
 
   drawBackground(state) {
@@ -42,7 +59,7 @@ export class Renderer {
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, width, height);
 
-    ctx.globalAlpha = 0.28;
+    ctx.globalAlpha = 0.16;
     ctx.strokeStyle = theme.grid;
     ctx.lineWidth = 1;
     const gridSize = 32;
@@ -61,9 +78,31 @@ export class Renderer {
     }
     ctx.globalAlpha = 1;
 
+    if (state.time?.tone !== 'frozen') {
+      ctx.save();
+      ctx.globalAlpha = 0.14;
+      ctx.strokeStyle = theme.enemyColor ?? theme.grid;
+      ctx.lineWidth = 2;
+      const drift = (state.worldTimeMs / 7) % 180;
+      for (let index = -1; index < 7; index += 1) {
+        const y = index * 96 + drift;
+        ctx.beginPath();
+        ctx.moveTo(width, y - 80);
+        ctx.lineTo(width - 180, y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     if (state.threat.visuals.dangerAlpha > 0.12) {
-      ctx.fillStyle = `rgba(255, 50, 60, ${state.threat.visuals.dangerAlpha})`;
-      ctx.fillRect(0, 0, width, height);
+      const danger = clamp(state.threat.visuals.dangerAlpha, 0, 1);
+      const inset = 5 + danger * 6;
+      ctx.save();
+      ctx.globalAlpha = 0.18 + danger * 0.24;
+      ctx.strokeStyle = '#ff3d5a';
+      ctx.lineWidth = 6 + danger * 10;
+      ctx.strokeRect(inset, inset, width - inset * 2, height - inset * 2);
+      ctx.restore();
     }
   }
 
@@ -95,12 +134,30 @@ export class Renderer {
   drawPlayer(player) {
     const { ctx } = this;
     const sprite = getPlayerSprite(player.pose ?? 'idle');
+    const visualSize = (Math.max(player.width, player.height) + 8) * (player.visualScale ?? 1);
 
     ctx.save();
     ctx.translate(player.x + player.width / 2, player.y + player.height / 2);
-    ctx.shadowBlur = 18;
+    ctx.globalAlpha = 0.48;
+    ctx.strokeStyle = '#f7fbff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, visualSize * 0.48, -Math.PI * 0.12, Math.PI * 1.18);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.shadowBlur = 24;
     ctx.shadowColor = player.color;
-    drawPixelSprite(ctx, sprite, Math.max(player.width, player.height) + 8);
+    drawPixelSprite(ctx, sprite, visualSize);
+
+    if (player.pose === 'shoot') {
+      ctx.shadowBlur = 12;
+      ctx.strokeStyle = '#ffcd54';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(visualSize * 0.18, -visualSize * 0.16);
+      ctx.lineTo(visualSize * 0.68, -visualSize * 0.04);
+      ctx.stroke();
+    }
 
     ctx.shadowBlur = 0;
     if (player.shieldCharges > 0) {

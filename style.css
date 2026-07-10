@@ -260,8 +260,10 @@ button:disabled {
 }
 
 .loot-card {
-  width: min(420px, calc(100vw - 40px));
-  min-height: 300px;
+  width: min(460px, calc(100vw - 40px));
+  min-height: 470px;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
   display: grid;
   align-content: center;
   gap: 12px;
@@ -274,6 +276,26 @@ button:disabled {
     rgba(4, 9, 18, 0.98);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 0 80px color-mix(in srgb, var(--branch-color, #5ee7ff) 28%, transparent);
   animation: lootPop 280ms ease-out both;
+}
+
+.loot-weapon-stage {
+  min-height: 154px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 16px;
+}
+
+.loot-weapon-stage .weapon-art {
+  transform: scale(1.42);
+  animation: lootWeaponIn 620ms cubic-bezier(0.16, 0.85, 0.24, 1.18) both;
+}
+
+.loot-weapon-stage small {
+  margin-top: 12px;
+  color: var(--branch-color, var(--cyan));
+  font-size: 12px;
+  font-weight: 800;
 }
 
 .loot-rarity {
@@ -302,6 +324,14 @@ button:disabled {
 
 .hidden {
   display: none !important;
+}
+
+.game-shell[data-menu="true"] > .hud,
+.game-shell[data-menu="true"] > .time-badge,
+.game-shell[data-menu="true"] > .threat-panel,
+.game-shell[data-menu="true"] > .message-line {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .panel {
@@ -338,7 +368,11 @@ button:disabled {
 }
 
 .menu-panel h1 {
-  font-size: clamp(40px, 5vw, 56px);
+  font-size: 56px;
+}
+
+.menu-panel h1 span {
+  display: inline;
 }
 
 .eyebrow {
@@ -462,6 +496,10 @@ h2 {
   font-size: 11px;
 }
 
+.start-scoreboard-head small[data-source="shared"] {
+  color: var(--green);
+}
+
 .start-leaderboard {
   display: grid;
   gap: 0;
@@ -498,6 +536,11 @@ h2 {
   grid-column: 2 / 4;
   color: var(--muted);
   font-size: 10px;
+}
+
+.start-rank-entry .rank-build {
+  color: #d9eee7;
+  overflow-wrap: anywhere;
 }
 
 .start-rank-entry[data-rank="1"] {
@@ -986,6 +1029,24 @@ h2 {
   color: var(--yellow);
 }
 
+.build-code {
+  min-height: 24px;
+  width: fit-content;
+  justify-self: start;
+  padding: 3px 6px;
+  border: 1px solid rgba(94, 231, 255, 0.34);
+  background: rgba(94, 231, 255, 0.08);
+  color: var(--cyan);
+  font: inherit;
+  font-size: 9px;
+  letter-spacing: 0;
+}
+
+.start-rank-entry .build-code,
+.leaderboard-entry .build-code {
+  grid-column: 2 / 4;
+}
+
 .discovery-list p {
   margin: 0;
   color: #bdd6cd;
@@ -1192,6 +1253,21 @@ h2 {
   }
 }
 
+@keyframes lootWeaponIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.22) rotate(-24deg);
+  }
+  62% {
+    opacity: 1;
+    transform: scale(1.58) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1.42) rotate(0);
+  }
+}
+
 @media (max-width: 760px) {
   .overlay {
     padding: 12px;
@@ -1253,6 +1329,15 @@ h2 {
     padding: 18px;
   }
 
+  .menu-panel h1 {
+    font-size: 40px;
+    line-height: 1.05;
+  }
+
+  .menu-panel h1 span {
+    display: block;
+  }
+
   .start-console {
     padding-left: 0;
     padding-top: 14px;
@@ -1278,6 +1363,17 @@ h2 {
 
   .armory-weapon {
     grid-template-columns: 84px minmax(0, 1fr);
+  }
+
+  .armory-weapon-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .armory-weapon-head b {
+    font-size: 11px;
+    line-height: 1.3;
   }
 
   .weapon-art {

@@ -56,7 +56,7 @@
         <div class="menu-dashboard">
           <div class="menu-copy">
             <p class="eyebrow">Time Moves Only When You Move</p>
-            <h1>棱镜纪元：时骸猎手</h1>
+            <h1><span>棱镜纪元：</span><span>时骸猎手</span></h1>
             <p class="summary">你是锚点零号。停下时世界冻结，移动时五大协议重新苏醒。前进会带来危险，但停下只会让世界永远腐烂。</p>
             <div class="prologue">
               <p>世界曾经不会死亡。人们把生命写进水晶，把记忆沉入海洋，把山脉变成重力锚。</p>
@@ -73,10 +73,10 @@
               <button id="startNormalBtn" class="primary" disabled>普通模式</button>
               <button id="startSurvivalBtn" disabled>生存模式</button>
             </div>
-            <section class="start-scoreboard" aria-label="本地 Top10 排行榜">
+            <section class="start-scoreboard" aria-label="共享 Top10 排行榜">
               <div class="start-scoreboard-head">
-                <span>本地 Top10</span>
-                <small>按最高分排序</small>
+                <span id="startLeaderboardTitle">共享 Top10</span>
+                <small id="startLeaderboardStatus" data-source="loading">连接中...</small>
               </div>
               <div id="startLeaderboard" class="start-leaderboard"></div>
             </section>
@@ -147,6 +147,14 @@
     <section id="lootRevealPanel" class="loot-reveal hidden" aria-label="新武器获得">
       <div class="loot-card">
         <p id="lootRevealRarity" class="loot-rarity">COMMON</p>
+        <div class="loot-weapon-stage" aria-hidden="true">
+          <div id="lootRevealArt" class="weapon-art" data-art="blade" data-class="projectile">
+            <span class="weapon-art-a"></span>
+            <span class="weapon-art-b"></span>
+            <span class="weapon-art-c"></span>
+          </div>
+          <small id="lootRevealArtLabel">投射刃</small>
+        </div>
         <h2 id="lootRevealTitle">新武器入手</h2>
         <p id="lootRevealBranch" class="loot-branch">生命系</p>
         <p id="lootRevealLore" class="loot-lore">武器记录已写入图鉴。</p>

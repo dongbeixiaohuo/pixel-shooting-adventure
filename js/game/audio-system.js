@@ -7,6 +7,23 @@ const IMPACT_FREQUENCIES = {
   curse: 140
 };
 
+const REVEAL_FREQUENCIES = {
+  projectile: 420,
+  pierce: 470,
+  orbit: 510,
+  scatter: 360,
+  rifle: 390,
+  control: 330,
+  chain: 620,
+  blast: 190,
+  pull: 280,
+  magic: 560,
+  beam: 690,
+  zone: 480,
+  summon: 740,
+  curse: 250
+};
+
 export class AudioFeedback {
   constructor(options = {}) {
     this.contextFactory = options.contextFactory ?? createAudioContext;
@@ -47,6 +64,26 @@ export class AudioFeedback {
     this.playCue('highlight', 880, 0.12, 0.09);
   }
 
+  playReveal(weapon = {}) {
+    const rarityLift = {
+      uncommon: 20,
+      rare: 50,
+      epic: 90,
+      legendary: 140,
+      mythic: 190
+    }[weapon.rarity] ?? 0;
+    const base = (REVEAL_FREQUENCIES[weapon.weaponClass] ?? 440) + rarityLift;
+    this.playCue('reveal:rise', base, 0.16, 0.055);
+    this.playCue('reveal:impact', Math.max(90, Math.round(base * 0.5)), 0.2, 0.09);
+    this.playCue('reveal:shimmer', Math.round(base * 1.5), 0.28, 0.045);
+  }
+
+  playClear(bossClear = false) {
+    const base = bossClear ? 220 : 520;
+    this.playCue('clear:impact', base, 0.18, bossClear ? 0.11 : 0.07);
+    this.playCue('clear:lift', base * 2, 0.22, 0.05);
+  }
+
   playCue(name, frequency, durationSeconds, gainValue) {
     this.history.push({ name, frequency, durationSeconds });
     if (!this.enabled || !this.context) {
@@ -60,7 +97,7 @@ export class AudioFeedback {
       return false;
     }
 
-    oscillator.type = name === 'highlight' ? 'triangle' : 'square';
+    oscillator.type = name === 'highlight' || name.startsWith('reveal:') || name.startsWith('clear:') ? 'triangle' : 'square';
     oscillator.frequency?.setValueAtTime?.(frequency, now);
     gain.gain?.setValueAtTime?.(gainValue, now);
     gain.gain?.exponentialRampToValueAtTime?.(0.0001, now + durationSeconds);

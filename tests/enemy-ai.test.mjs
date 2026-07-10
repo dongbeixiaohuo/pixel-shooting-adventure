@@ -224,6 +224,88 @@ test('rhythm gatekeeper gains extra charge from action pulses', () => {
   assert.ok(boss.fireCooldownMs < 400);
 });
 
+test('heat debt boss converts player movement into a radial debt burst', () => {
+  const boss = createTestBoss({
+    archetype: 'theme_boss',
+    timeRule: 'heat_debt',
+    fireCooldownMs: 9999,
+    ruleCharge: 88
+  });
+  const enemyProjectiles = [];
+
+  updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles,
+    player: { x: 100, y: 100, width: 20, height: 20 },
+    threat,
+    deltaMs: 100,
+    worldTimeMs: 100,
+    level: 20,
+    theme: { enemyColor: '#f0b14a' },
+    timeState: { movementDistance: 24, actionPulseMs: 0 }
+  });
+
+  assert.equal(boss.activeTimeRule, 'heat_debt');
+  assert.ok(enemyProjectiles.length >= 8);
+  assert.ok(enemyProjectiles.every((projectile) => projectile.timeRule === 'heat_debt'));
+});
+
+test('memory barrage records player positions and fires toward those echoes', () => {
+  const boss = createTestBoss({
+    archetype: 'theme_boss',
+    timeRule: 'memory_barrage',
+    fireCooldownMs: 1
+  });
+  const enemyProjectiles = [];
+
+  for (const position of [{ x: 100, y: 100 }, { x: 180, y: 180 }, { x: 260, y: 120 }]) {
+    updateBoss({
+      boss,
+      enemies: [],
+      enemyProjectiles,
+      player: { ...position, width: 20, height: 20 },
+      threat,
+      deltaMs: 120,
+      worldTimeMs: 120,
+      level: 30,
+      theme: { enemyColor: '#4fc3ff' },
+      timeState: { movementDistance: 12, actionPulseMs: 0 }
+    });
+  }
+
+  assert.equal(boss.activeTimeRule, 'memory_barrage');
+  assert.ok(boss.memoryTargets.length >= 3);
+  assert.ok(enemyProjectiles.some((projectile) => projectile.timeRule === 'memory_barrage'));
+});
+
+test('gravity gate boss creates a projectile wall with a navigable gap', () => {
+  const boss = createTestBoss({
+    archetype: 'theme_boss',
+    timeRule: 'gravity_gate',
+    fireCooldownMs: 1
+  });
+  const enemyProjectiles = [];
+
+  updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles,
+    player: { x: 100, y: 240, width: 20, height: 20 },
+    threat,
+    deltaMs: 100,
+    worldTimeMs: 100,
+    level: 40,
+    theme: { enemyColor: '#a7b0ff' },
+    timeState: { movementDistance: 10, actionPulseMs: 0 }
+  });
+
+  assert.equal(boss.activeTimeRule, 'gravity_gate');
+  assert.ok(enemyProjectiles.length >= 6);
+  assert.ok(enemyProjectiles.every((projectile) => projectile.timeRule === 'gravity_gate'));
+  assert.ok(enemyProjectiles.every((projectile) => Math.abs(projectile.y - 250) > 35));
+});
+
 function createTestBoss(overrides = {}) {
   return {
     name: '藤冠猎手',
