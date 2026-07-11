@@ -29,7 +29,8 @@ export function resolvePlayerProjectileHits(options) {
     onEnemyDefeated,
     onBossDefeated,
     onDamageText,
-    onImpactEffect
+    onImpactEffect,
+    onWeaponHit
   } = options;
 
   let bossDefeated = false;
@@ -68,6 +69,7 @@ export function resolvePlayerProjectileHits(options) {
       enemy.health -= damage;
       bullet.pierceLeft -= 1;
       onDamageText?.(enemy, damage);
+      onWeaponHit?.({ projectile: bullet, target: enemy, damage });
       applyDirectProjectileEffects(enemy, bullet, onImpactEffect);
       applyChainDamage({
         projectile: bullet,
@@ -120,6 +122,7 @@ export function resolvePlayerProjectileHits(options) {
       boss.health -= bullet.damage;
       bullet.pierceLeft -= 1;
       onDamageText?.(boss, bullet.damage);
+      onWeaponHit?.({ projectile: bullet, target: boss, damage: bullet.damage });
       applyDirectProjectileEffects(boss, bullet, onImpactEffect);
       applyChainDamage({
         projectile: bullet,

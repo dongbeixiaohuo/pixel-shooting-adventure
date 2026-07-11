@@ -594,35 +594,53 @@ export function createProjectiles(options) {
   const projectileCount = options.release?.projectileCount ?? stats.projectileCount;
   const spread = getSpreadAngles({ ...stats, projectileCount });
   const origins = options.dualWield ? [-6, 6] : [0];
-  const damageScale = options.damageScale ?? 1;
+  const damageScale = options.damageScale ?? stats.effectProfile.baseDamageScale ?? 1;
+  const attackOptions = { ...options, damageScale };
+
+  if (stats.id === 'combat_knife') {
+    return createCombatKnifeProjectiles(stats, attackOptions, direction, origins);
+  }
+  if (stats.id === 'pierce_lance') {
+    return createPierceLanceProjectiles(stats, attackOptions, direction, origins);
+  }
+  if (stats.id === 'orbit_blade') {
+    return createOrbitBladeProjectiles(stats, attackOptions, direction, origins);
+  }
+  if (stats.id === 'scatter_fang') {
+    return createScatterProjectiles(stats, attackOptions, direction, origins);
+  }
+  if (stats.id === 'pulse_rifle') {
+    return createPulseProjectiles(stats, attackOptions, direction, origins);
+  }
 
   if (stats.weaponClass === 'beam') {
-    return createBeamProjectiles(stats, options, direction, origins);
+    return createBeamProjectiles(stats, attackOptions, direction, origins);
   }
 
   if (stats.weaponClass === 'zone') {
-    return createZoneProjectiles(stats, options, direction, origins);
+    return createZoneProjectiles(stats, attackOptions, direction, origins);
   }
 
   if (stats.weaponClass === 'summon') {
-    return createSummonProjectiles(stats, options, origins);
+    return createSummonProjectiles(stats, attackOptions, origins);
   }
 
   return origins.flatMap((originOffset) => {
     return spread.map((angle) => {
       const shotDirection = rotate(direction, angle);
       return {
-        owner: options.owner ?? 'player',
+        owner: attackOptions.owner ?? 'player',
         weaponId: stats.id,
         weaponClass: stats.weaponClass,
         damageType: stats.damageType,
-        x: options.origin.x,
-        y: options.origin.y + originOffset,
+        x: attackOptions.origin.x,
+        y: attackOptions.origin.y + originOffset,
         width: stats.projectileSize,
         height: stats.projectileSize,
         radius: stats.projectileSize,
         vx: shotDirection.x * stats.projectileSpeed,
         vy: shotDirection.y * stats.projectileSpeed,
+        direction: shotDirection,
         damage: scaleDamage(stats.damage * damageScale),
         color: stats.color,
         lifeMs: 3000,
@@ -643,8 +661,10 @@ export function createProjectiles(options) {
         damageTakenMultiplier: stats.damageTakenMultiplier,
         pattern: stats.pattern,
         evolutionPath: stats.evolutionPath,
+        hitIntervalMs: Infinity,
+        hitTimes: new Map(),
         ageMs: 0,
-        ...createAttackMetadata(stats, options, 3000)
+        ...createAttackMetadata(stats, attackOptions, 3000)
       };
     });
   });
@@ -745,6 +765,279 @@ function createSummonProjectiles(stats, options, origins) {
       };
     });
   });
+}
+
+function createCombatKnifeProjectiles(stats, options, direction, origins) {
+  const radius = 48 + stats.projectileSize * 2;
+  const angleOffset = (options.attackOrdinal ?? 0) % 2 === 0 ? 0.18 : -0.18;
+  const angle = Math.atan2(direction.y, direction.x) + angleOffset;
+  return origins.map((originOffset) => {
+    const centerX = options.origin.x;
+    const centerY = options.origin.y + originOffset;
+    return {
+      owner: options.owner ?? 'player',
+      weaponId: stats.id,
+      weaponClass: stats.weaponClass,
+      damageType: stats.damageType,
+      x: centerX - radius,
+      y: centerY - radius,
+      width: radius * 2,
+      height: radius * 2,
+      radius,
+      vx: 0,
+      vy: 0,
+      direction,
+      damage: scaleDamage(stats.damage * options.damageScale),
+      color: stats.color,
+      lifeMs: 90,
+      pierceLeft: Math.max(1, stats.pierce),
+      shape: 'arc',
+      centerX,
+      centerY,
+      arcRadius: radius,
+      arcWidth: 110 * Math.PI / 180,
+      angle,
+      angleOffset,
+      hitIntervalMs: Infinity,
+      hitTimes: new Map(),
+      evolutionPath: stats.evolutionPath,
+      ageMs: 0,
+      ...createAttackMetadata(stats, options, 90)
+    };
+  });
+}
+
+function createPierceLanceProjectiles(stats, options, direction, origins) {
+  const length = 150;
+  const endpointRadius = stats.effectProfile.finisher.radius;
+  return origins.flatMap((originOffset) => {
+    const startX = options.origin.x;
+    const startY = options.origin.y + originOffset;
+    const endX = startX + direction.x * length;
+    const endY = startY + direction.y * length;
+    const line = {
+      owner: options.owner ?? 'player',
+      weaponId: stats.id,
+      weaponClass: stats.weaponClass,
+      damageType: stats.damageType,
+      x: Math.min(startX, endX),
+      y: Math.min(startY, endY),
+      width: Math.max(stats.projectileSize, Math.abs(endX - startX)),
+      height: Math.max(stats.projectileSize, Math.abs(endY - startY)),
+      radius: stats.projectileSize,
+      vx: 0,
+      vy: 0,
+      direction,
+      damage: scaleDamage(stats.damage * options.damageScale),
+      color: stats.color,
+      lifeMs: 90,
+      pierceLeft: Math.max(3, stats.pierce),
+      shape: 'line',
+      startX,
+      startY,
+      endX,
+      endY,
+      lineWidth: Math.max(8, stats.projectileSize * 1.6),
+      hitIntervalMs: Infinity,
+      hitTimes: new Map(),
+      evolutionPath: stats.evolutionPath,
+      ageMs: 0,
+      ...createAttackMetadata(stats, options, 90)
+    };
+    const endpoint = {
+      owner: options.owner ?? 'player',
+      weaponId: stats.id,
+      weaponClass: stats.weaponClass,
+      damageType: stats.damageType,
+      x: endX - endpointRadius,
+      y: endY - endpointRadius,
+      width: endpointRadius * 2,
+      height: endpointRadius * 2,
+      radius: endpointRadius,
+      vx: 0,
+      vy: 0,
+      direction,
+      damage: scaleDamage(stats.damage * stats.effectProfile.finisher.damageScale),
+      color: stats.color,
+      lifeMs: 90,
+      pierceLeft: 999,
+      shape: 'radius',
+      zone: true,
+      zoneRadius: endpointRadius,
+      zoneTickMs: Infinity,
+      zonePulseLimit: 1,
+      zonePulseCount: 0,
+      lastZonePulseAt: -Infinity,
+      hitIntervalMs: Infinity,
+      evolutionPath: stats.evolutionPath,
+      ageMs: 0,
+      ...createAttackMetadata(stats, options, 90)
+    };
+    endpoint.impactVisual = 'sun_endpoint';
+    endpoint.finisherType = null;
+    return [line, endpoint];
+  });
+}
+
+function createOrbitBladeProjectiles(stats, options, direction, origins) {
+  const spread = getSpreadAngles(stats);
+  return origins.flatMap((originOffset) => spread.map((angle) => {
+    const shotDirection = rotate(direction, angle);
+    return {
+      owner: options.owner ?? 'player',
+      weaponId: stats.id,
+      weaponClass: stats.weaponClass,
+      damageType: stats.damageType,
+      x: options.origin.x,
+      y: options.origin.y + originOffset,
+      width: stats.projectileSize * 2,
+      height: stats.projectileSize * 2,
+      radius: stats.projectileSize,
+      vx: shotDirection.x * stats.projectileSpeed,
+      vy: shotDirection.y * stats.projectileSpeed,
+      direction: shotDirection,
+      damage: scaleDamage(stats.damage * options.damageScale),
+      color: stats.color,
+      lifeMs: 3000,
+      pierceLeft: Math.max(2, stats.pierce * 2),
+      returns: true,
+      returnPhase: 'outbound',
+      hitIntervalMs: Infinity,
+      hitTimes: new Map(),
+      evolutionPath: stats.evolutionPath,
+      ageMs: 0,
+      ...createAttackMetadata(stats, options, 3000)
+    };
+  }));
+}
+
+function createScatterProjectiles(stats, options, direction, origins) {
+  const spread = getSpreadAngles(stats);
+  const damage = scaleDamage(stats.damage * options.damageScale / spread.length);
+  return origins.flatMap((originOffset) => spread.map((angle) => {
+    const shotDirection = rotate(direction, angle);
+    return {
+      owner: options.owner ?? 'player',
+      weaponId: stats.id,
+      weaponClass: stats.weaponClass,
+      damageType: stats.damageType,
+      x: options.origin.x,
+      y: options.origin.y + originOffset,
+      width: stats.projectileSize,
+      height: stats.projectileSize,
+      radius: stats.projectileSize,
+      vx: shotDirection.x * stats.projectileSpeed,
+      vy: shotDirection.y * stats.projectileSpeed,
+      direction: shotDirection,
+      damage,
+      color: stats.color,
+      lifeMs: 1800,
+      pierceLeft: Math.max(1, stats.pierce),
+      expectedHitCount: spread.length,
+      hitIntervalMs: Infinity,
+      hitTimes: new Map(),
+      evolutionPath: stats.evolutionPath,
+      ageMs: 0,
+      ...createAttackMetadata(stats, options, 1800)
+    };
+  }));
+}
+
+function createPulseProjectiles(stats, options, direction, origins) {
+  return origins.map((originOffset) => ({
+    owner: options.owner ?? 'player',
+    weaponId: stats.id,
+    weaponClass: stats.weaponClass,
+    damageType: stats.damageType,
+    x: options.origin.x,
+    y: options.origin.y + originOffset,
+    width: stats.projectileSize,
+    height: stats.projectileSize,
+    radius: stats.projectileSize,
+    vx: direction.x * stats.projectileSpeed,
+    vy: direction.y * stats.projectileSpeed,
+    direction,
+    damage: scaleDamage(stats.damage * options.damageScale),
+    color: stats.color,
+    lifeMs: 1800,
+    pierceLeft: Math.max(1, stats.pierce),
+    visualScale: (options.sequenceIndex ?? 0) === 2 ? 1.35 : 1,
+    hitIntervalMs: Infinity,
+    hitTimes: new Map(),
+    evolutionPath: stats.evolutionPath,
+    ageMs: 0,
+    ...createAttackMetadata(stats, options, 1800)
+  }));
+}
+
+export function createFinisherProjectile(event) {
+  const direction = normalize(event.direction ?? { x: 1, y: 0 });
+  const lifeMs = 70;
+  if ((event.lineLength ?? 0) > 0) {
+    const halfLength = event.lineLength / 2;
+    const startX = event.x - direction.x * halfLength;
+    const startY = event.y - direction.y * halfLength;
+    const endX = event.x + direction.x * halfLength;
+    const endY = event.y + direction.y * halfLength;
+    return {
+      owner: 'player',
+      weaponId: event.weaponId,
+      attackId: event.attackId,
+      x: Math.min(startX, endX),
+      y: Math.min(startY, endY),
+      width: Math.max(8, Math.abs(endX - startX)),
+      height: Math.max(8, Math.abs(endY - startY)),
+      vx: 0,
+      vy: 0,
+      damage: event.damage,
+      color: event.color ?? '#f7fbff',
+      lifeMs,
+      maxLifeMs: lifeMs,
+      pierceLeft: 99,
+      shape: 'line',
+      startX,
+      startY,
+      endX,
+      endY,
+      lineWidth: event.lineWidth ?? 12,
+      direction,
+      visualType: event.kind,
+      triggered: true,
+      hitIntervalMs: Infinity,
+      hitTimes: new Map(),
+      ageMs: 0
+    };
+  }
+
+  const radius = event.radius ?? 24;
+  return {
+    owner: 'player',
+    weaponId: event.weaponId,
+    attackId: event.attackId,
+    x: event.x - radius,
+    y: event.y - radius,
+    width: radius * 2,
+    height: radius * 2,
+    radius,
+    vx: 0,
+    vy: 0,
+    damage: event.damage,
+    color: event.color ?? '#f7fbff',
+    lifeMs,
+    maxLifeMs: lifeMs,
+    pierceLeft: 999,
+    shape: 'radius',
+    zone: true,
+    zoneRadius: radius,
+    zoneTickMs: Infinity,
+    zonePulseLimit: 1,
+    zonePulseCount: 0,
+    lastZonePulseAt: -Infinity,
+    visualType: event.kind,
+    triggered: true,
+    targetOnly: event.targetOnly ?? null,
+    ageMs: 0
+  };
 }
 
 function createAttackMetadata(stats, options, maxLifeMs) {

@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { createFinisherProjectile, createProjectiles } from '../js/core/weapon-system.js';
+import { resolvePlayerProjectileHits } from '../js/game/combat-system.js';
 import { GameEngine } from '../js/game/game-engine.js';
 import { WeaponEffectSystem } from '../js/game/weapon-effect-system.js';
+import { WeaponTriggerSystem } from '../js/game/weapon-trigger-system.js';
 
 test('weapon effects enforce global and field-specific caps', () => {
   const effects = new WeaponEffectSystem();
@@ -59,4 +62,78 @@ test('player projectile insertion caps total and persistent fields', () => {
     engine.pushPlayerProjectiles([{ id: `rift-${index}`, persistentType: 'void_rift' }]);
   }
   assert.equal(engine.playerProjectiles.filter((entry) => entry.persistentType === 'void_rift').length, 3);
+});
+
+test('physical and gun builders create six distinct attack geometries', () => {
+  const make = (weaponId, extra = {}) => createProjectiles({
+    weaponId,
+    level: 1,
+    origin: { x: 100, y: 100 },
+    direction: { x: 1, y: 0 },
+    targetPoint: { x: 240, y: 100 },
+    attackId: `${weaponId}:1`,
+    ...extra
+  });
+
+  assert.equal(make('basic_knife')[0].visualType, 'rune_blade');
+  assert.equal(make('combat_knife')[0].shape, 'arc');
+  assert.deepEqual(make('pierce_lance').map((entry) => entry.shape), ['line', 'radius']);
+  assert.equal(make('orbit_blade')[0].returns, true);
+  assert.ok(make('orbit_blade')[0].pierceLeft >= 2);
+  assert.ok(make('scatter_fang').length >= 5);
+  assert.equal(make('pulse_rifle', { sequenceIndex: 2 })[0].visualScale, 1.35);
+
+  const swingA = make('combat_knife', { attackId: 'knife:a', attackOrdinal: 1 })[0];
+  const swingB = make('combat_knife', { attackId: 'knife:b', attackOrdinal: 2 })[0];
+  assert.equal(Math.sign(swingA.angleOffset), -Math.sign(swingB.angleOffset));
+});
+
+test('rune mirror return bite and pulse marks emit one scheduled finisher', () => {
+  const triggers = new WeaponTriggerSystem();
+  const target = { x: 100, y: 100, width: 20, height: 20, health: 100 };
+  const hit = (weaponId, attackId, extra = {}, nowMs = 0) => triggers.recordHit({
+    target,
+    nowMs,
+    projectile: { weaponId, attackId, baseAttackDamage: 20, ...extra }
+  });
+
+  hit('basic_knife', 'a');
+  hit('basic_knife', 'b');
+  hit('basic_knife', 'c');
+  assert.equal(triggers.drain(0)[0].kind, 'rune_cross');
+
+  hit('combat_knife', 'd');
+  hit('combat_knife', 'e');
+  assert.equal(triggers.drain(89).length, 0);
+  assert.equal(triggers.drain(90)[0].kind, 'mirror_slash');
+
+  hit('orbit_blade', 'f', { returnPhase: 'outbound', direction: { x: 1, y: 0 } });
+  hit('orbit_blade', 'f', { returnPhase: 'inbound', direction: { x: -1, y: 0 } });
+  assert.equal(triggers.drain(90)[0].kind, 'echo_cut');
+
+  for (let index = 0; index < 3; index += 1) {
+    hit('scatter_fang', 'scatter:1', { expectedHitCount: 5 });
+  }
+  assert.equal(triggers.drain(90)[0].kind, 'bite');
+
+  for (let index = 0; index < 3; index += 1) {
+    hit('pulse_rifle', 'pulse:1');
+  }
+  assert.equal(triggers.drain(90)[0].kind, 'cross_pulse');
+});
+
+test('finisher projectiles deal actual damage through combat resolution', () => {
+  const enemy = { x: 90, y: 90, width: 20, height: 20, health: 30, maxHealth: 30 };
+  const projectile = createFinisherProjectile({
+    kind: 'rune_cross',
+    x: 100,
+    y: 100,
+    damage: 11,
+    radius: 34,
+    weaponId: 'basic_knife',
+    attackId: 'rune:1'
+  });
+
+  resolvePlayerProjectileHits({ projectiles: [projectile], enemies: [enemy], boss: null });
+  assert.equal(enemy.health, 19);
 });

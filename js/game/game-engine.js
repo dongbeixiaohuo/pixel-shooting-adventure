@@ -3,7 +3,7 @@ import { getActionTimeMs } from '../core/action-cost-table.js';
 import { calculateThreat } from '../core/threat-system.js';
 import { TimeController } from '../core/time-controller.js';
 import { applyUpgrade, createPlayerProgression, createUpgradeDraft, getUpgradeQuote } from '../core/progression.js';
-import { applyWeaponGemPickup, createProjectiles, getNextWeaponId, getWeaponStats, tryEvolveWeapon, WEAPON_MASTERIES, WEAPON_ORDER, WEAPONS } from '../core/weapon-system.js';
+import { applyWeaponGemPickup, createFinisherProjectile, createProjectiles, getNextWeaponId, getWeaponStats, tryEvolveWeapon, WEAPON_MASTERIES, WEAPON_ORDER, WEAPONS } from '../core/weapon-system.js';
 import { getWeaponEffectProfile } from '../core/weapon-effect-profiles.js';
 import { clamp, distance, normalize } from '../core/math.js';
 import { resolveIncomingDamage, resolvePlayerProjectileHits } from './combat-system.js';
@@ -19,6 +19,7 @@ import { addGems as addGemReward, collectGems, createGemDrop, createWeaponGemDro
 import { WORLD } from './world-data.js';
 import { AudioFeedback } from './audio-system.js';
 import { WeaponEffectSystem } from './weapon-effect-system.js';
+import { WeaponTriggerSystem } from './weapon-trigger-system.js';
 
 const LOCAL_LEADERBOARD_KEY = 'prism-era-build-leaderboard-v1';
 const PROFILE_STORAGE_KEY = 'prism-era-collection-profile-v1';
@@ -213,6 +214,7 @@ export class GameEngine {
     this.catalysts = ['attack_core'];
     this.playerProjectiles = [];
     this.weaponEffects = new WeaponEffectSystem();
+    this.weaponTriggers = new WeaponTriggerSystem();
     this.enemyProjectiles = [];
     this.enemies = [];
     this.gemsOnMap = [];
@@ -753,6 +755,7 @@ export class GameEngine {
     this.enemyProjectiles = [];
     this.playerProjectiles = [];
     this.weaponEffects.clear();
+    this.weaponTriggers.clear();
     this.boss = null;
     this.nextLevelDelayMs = 0;
 
@@ -782,10 +785,32 @@ export class GameEngine {
       onEnemyDefeated: (enemy, projectile) => this.defeatEnemy(enemy, projectile),
       onBossDefeated: () => this.defeatBoss(),
       onDamageText: (target, damage) => {
-        this.particles.text(target.x + target.width / 2, target.y, `-${damage}`, '#fff2a8');
+        this.particles.text(target.x + target.width / 2, target.y, `-${Math.max(1, Math.round(damage))}`, '#fff2a8');
       },
-      onImpactEffect: (effect) => this.renderImpactEffect(effect)
+      onImpactEffect: (effect) => this.renderImpactEffect(effect),
+      onWeaponHit: ({ projectile, target }) => {
+        this.weaponTriggers?.recordHit({ projectile, target, nowMs: this.worldTimeMs });
+      }
     });
+    this.flushWeaponTriggers();
+  }
+
+  flushWeaponTriggers() {
+    if (!this.weaponTriggers) {
+      return;
+    }
+    for (const event of this.weaponTriggers.drain(this.worldTimeMs)) {
+      if ((event.damage ?? 0) > 0) {
+        this.pushPlayerProjectiles([createFinisherProjectile(event)]);
+      }
+      this.weaponEffects?.emit({
+        ...event,
+        target: undefined,
+        layer: 'combat',
+        lifeMs: 240
+      });
+      this.audio?.playWeaponSpecial?.(event.weaponId);
+    }
   }
 
   renderImpactEffect(effect) {

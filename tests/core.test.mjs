@@ -261,7 +261,7 @@ test('basic knife follows its authored damage and multishot growth curve', () =>
   });
 
   assert.equal(bullets.length, 2);
-  assert.deepEqual(bullets.map((bullet) => bullet.damage), [11, 11]);
+  assert.deepEqual(bullets.map((bullet) => bullet.damage), [9.24, 9.24]);
   assert.ok(bullets[0].vy < 0);
   assert.ok(bullets[1].vy > 0);
 });
@@ -881,7 +881,11 @@ test('weapon skills inherit the selected mastery instead of reverting to the bas
     evolutionRouteId: 'wind_blade_array',
     masteryId: 'overdrive'
   }).damage;
-  assert.equal(engine.playerProjectiles[0].damage, masteredDamage);
+  const unmasteredDamage = getWeaponStats('basic_knife', 5, {
+    evolutionRouteId: 'wind_blade_array'
+  }).damage;
+  assert.equal(engine.playerProjectiles[0].damage, Number((masteredDamage * 0.84).toFixed(2)));
+  assert.ok(engine.playerProjectiles[0].damage > Number((unmasteredDamage * 0.84).toFixed(2)));
 });
 
 test('upgrade panel renders both mastery choices with their irreversible cost', () => {
