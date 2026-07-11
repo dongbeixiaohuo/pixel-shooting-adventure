@@ -1,5 +1,6 @@
 import { getUpgradeQuote, REGULAR_UPGRADE_IDS } from '../core/progression.js';
 import { GEM_LABELS } from './narrative-data.js';
+import { WEAPON_PRESENTATION_ORDER } from './weapon-presentation-data.js';
 
 export class UIController {
   constructor() {
@@ -55,6 +56,7 @@ export class UIController {
       'lootRevealTitle',
       'lootRevealBranch',
       'lootRevealLore',
+      'lootRevealImage',
       'lootRevealArt',
       'lootRevealArtLabel'
     ];
@@ -283,8 +285,17 @@ export class UIController {
     this.refs.lootRevealPanel.style.setProperty('--branch-color', reveal.branchColor ?? '#5ee7ff');
     this.refs.lootRevealRarity.textContent = String(reveal.rarity ?? 'unknown').toUpperCase();
     this.refs.lootRevealTitle.textContent = reveal.title;
-    this.refs.lootRevealBranch.textContent = `${reveal.branchName} / Lv.${reveal.level}`;
+    this.refs.lootRevealBranch.textContent = `${reveal.branchName ?? '未知流派'} / 继承锻造等级 Lv.${reveal.level}`;
     this.refs.lootRevealLore.textContent = reveal.lore || reveal.unlockHint || '武器记录已写入图鉴。';
+    if (this.refs.lootRevealImage) {
+      this.refs.lootRevealImage.src = `assets/reveals/${reveal.weaponId}.png`;
+      this.refs.lootRevealImage.hidden = false;
+      this.refs.lootRevealImage.onerror = () => {
+        this.refs.lootRevealImage.hidden = true;
+        if (this.refs.lootRevealArt) this.refs.lootRevealArt.hidden = false;
+      };
+      if (this.refs.lootRevealArt) this.refs.lootRevealArt.hidden = true;
+    }
     if (this.refs.lootRevealArt) {
       this.refs.lootRevealArt.dataset.art = reveal.artKey ?? 'unknown';
       this.refs.lootRevealArt.dataset.class = reveal.weaponClass ?? 'projectile';
@@ -496,15 +507,14 @@ function renderArmoryWeapon(weapon) {
   const statLine = weapon.unlocked
     ? `伤害 ${weapon.damage} / 弹数 ${weapon.projectileCount} / 冷却 ${weapon.cooldownMs}ms / 输出 ${weapon.estimatedDps}/秒 / 贯穿 ${weapon.pierce}`
     : escapeHtml(weapon.unlockHint);
+  const iconIndex = Math.max(0, WEAPON_PRESENTATION_ORDER.indexOf(weapon.id));
+  const iconX = -(iconIndex % 5) * 64;
+  const iconY = -Math.floor(iconIndex / 5) * 64;
 
   return `
     <article class="armory-weapon" data-unlocked="${weapon.unlocked ? 'true' : 'false'}" data-rarity="${escapeHtml(weapon.rarity)}" style="--branch-color: ${escapeHtml(weapon.branchColor)}">
       <div class="weapon-card-stage" aria-hidden="true">
-        <div class="weapon-art" data-art="${escapeHtml(weapon.artKey)}" data-class="${escapeHtml(weapon.weaponClass)}">
-          <span class="weapon-art-a"></span>
-          <span class="weapon-art-b"></span>
-          <span class="weapon-art-c"></span>
-        </div>
+        <div class="weapon-icon-sprite" style="--icon-x: ${iconX}px; --icon-y: ${iconY}px"></div>
         <small>${escapeHtml(weapon.artLabel)}</small>
       </div>
       <div class="armory-weapon-copy">

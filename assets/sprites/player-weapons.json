@@ -1,0 +1,1132 @@
+{
+  "image": "player-weapons.png",
+  "frameWidth": 32,
+  "frameHeight": 32,
+  "frames": {
+    "basic_knife:idle": {
+      "x": 0,
+      "y": 0,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        19,
+        16
+      ],
+      "muzzle": [
+        29,
+        11
+      ],
+      "recoil": 1
+    },
+    "basic_knife:move-a": {
+      "x": 32,
+      "y": 0,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        19,
+        16
+      ],
+      "muzzle": [
+        29,
+        11
+      ],
+      "recoil": 1
+    },
+    "basic_knife:move-b": {
+      "x": 64,
+      "y": 0,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        19,
+        16
+      ],
+      "muzzle": [
+        29,
+        11
+      ],
+      "recoil": 1
+    },
+    "basic_knife:attack-a": {
+      "x": 96,
+      "y": 0,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        19,
+        16
+      ],
+      "muzzle": [
+        29,
+        11
+      ],
+      "recoil": 1
+    },
+    "basic_knife:attack-b": {
+      "x": 128,
+      "y": 0,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        19,
+        16
+      ],
+      "muzzle": [
+        29,
+        11
+      ],
+      "recoil": 1
+    },
+    "combat_knife:idle": {
+      "x": 0,
+      "y": 32,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        17
+      ],
+      "muzzle": [
+        31,
+        9
+      ],
+      "recoil": 2
+    },
+    "combat_knife:move-a": {
+      "x": 32,
+      "y": 32,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        17
+      ],
+      "muzzle": [
+        31,
+        9
+      ],
+      "recoil": 2
+    },
+    "combat_knife:move-b": {
+      "x": 64,
+      "y": 32,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        17
+      ],
+      "muzzle": [
+        31,
+        9
+      ],
+      "recoil": 2
+    },
+    "combat_knife:attack-a": {
+      "x": 96,
+      "y": 32,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        17
+      ],
+      "muzzle": [
+        31,
+        9
+      ],
+      "recoil": 2
+    },
+    "combat_knife:attack-b": {
+      "x": 128,
+      "y": 32,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        17
+      ],
+      "muzzle": [
+        31,
+        9
+      ],
+      "recoil": 2
+    },
+    "pierce_lance:idle": {
+      "x": 0,
+      "y": 64,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        17
+      ],
+      "muzzle": [
+        31,
+        6
+      ],
+      "recoil": 1
+    },
+    "pierce_lance:move-a": {
+      "x": 32,
+      "y": 64,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        17
+      ],
+      "muzzle": [
+        31,
+        6
+      ],
+      "recoil": 1
+    },
+    "pierce_lance:move-b": {
+      "x": 64,
+      "y": 64,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        17
+      ],
+      "muzzle": [
+        31,
+        6
+      ],
+      "recoil": 1
+    },
+    "pierce_lance:attack-a": {
+      "x": 96,
+      "y": 64,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        17
+      ],
+      "muzzle": [
+        31,
+        6
+      ],
+      "recoil": 1
+    },
+    "pierce_lance:attack-b": {
+      "x": 128,
+      "y": 64,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        17
+      ],
+      "muzzle": [
+        31,
+        6
+      ],
+      "recoil": 1
+    },
+    "orbit_blade:idle": {
+      "x": 0,
+      "y": 96,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        16,
+        16
+      ],
+      "muzzle": [
+        29,
+        8
+      ],
+      "recoil": 1
+    },
+    "orbit_blade:move-a": {
+      "x": 32,
+      "y": 96,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        16,
+        16
+      ],
+      "muzzle": [
+        29,
+        8
+      ],
+      "recoil": 1
+    },
+    "orbit_blade:move-b": {
+      "x": 64,
+      "y": 96,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        16,
+        16
+      ],
+      "muzzle": [
+        29,
+        8
+      ],
+      "recoil": 1
+    },
+    "orbit_blade:attack-a": {
+      "x": 96,
+      "y": 96,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        16,
+        16
+      ],
+      "muzzle": [
+        29,
+        8
+      ],
+      "recoil": 1
+    },
+    "orbit_blade:attack-b": {
+      "x": 128,
+      "y": 96,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        16,
+        16
+      ],
+      "muzzle": [
+        29,
+        8
+      ],
+      "recoil": 1
+    },
+    "scatter_fang:idle": {
+      "x": 0,
+      "y": 128,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        19,
+        16
+      ],
+      "muzzle": [
+        30,
+        10
+      ],
+      "recoil": 2
+    },
+    "scatter_fang:move-a": {
+      "x": 32,
+      "y": 128,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        19,
+        16
+      ],
+      "muzzle": [
+        30,
+        10
+      ],
+      "recoil": 2
+    },
+    "scatter_fang:move-b": {
+      "x": 64,
+      "y": 128,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        19,
+        16
+      ],
+      "muzzle": [
+        30,
+        10
+      ],
+      "recoil": 2
+    },
+    "scatter_fang:attack-a": {
+      "x": 96,
+      "y": 128,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        19,
+        16
+      ],
+      "muzzle": [
+        30,
+        10
+      ],
+      "recoil": 2
+    },
+    "scatter_fang:attack-b": {
+      "x": 128,
+      "y": 128,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        19,
+        16
+      ],
+      "muzzle": [
+        30,
+        10
+      ],
+      "recoil": 2
+    },
+    "pulse_rifle:idle": {
+      "x": 0,
+      "y": 160,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        17
+      ],
+      "muzzle": [
+        31,
+        13
+      ],
+      "recoil": 3
+    },
+    "pulse_rifle:move-a": {
+      "x": 32,
+      "y": 160,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        17
+      ],
+      "muzzle": [
+        31,
+        13
+      ],
+      "recoil": 3
+    },
+    "pulse_rifle:move-b": {
+      "x": 64,
+      "y": 160,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        17
+      ],
+      "muzzle": [
+        31,
+        13
+      ],
+      "recoil": 3
+    },
+    "pulse_rifle:attack-a": {
+      "x": 96,
+      "y": 160,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        17
+      ],
+      "muzzle": [
+        31,
+        13
+      ],
+      "recoil": 3
+    },
+    "pulse_rifle:attack-b": {
+      "x": 128,
+      "y": 160,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        17
+      ],
+      "muzzle": [
+        31,
+        13
+      ],
+      "recoil": 3
+    },
+    "void_repeater:idle": {
+      "x": 0,
+      "y": 192,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        16
+      ],
+      "muzzle": [
+        30,
+        12
+      ],
+      "recoil": 2
+    },
+    "void_repeater:move-a": {
+      "x": 32,
+      "y": 192,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        16
+      ],
+      "muzzle": [
+        30,
+        12
+      ],
+      "recoil": 2
+    },
+    "void_repeater:move-b": {
+      "x": 64,
+      "y": 192,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        16
+      ],
+      "muzzle": [
+        30,
+        12
+      ],
+      "recoil": 2
+    },
+    "void_repeater:attack-a": {
+      "x": 96,
+      "y": 192,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        16
+      ],
+      "muzzle": [
+        30,
+        12
+      ],
+      "recoil": 2
+    },
+    "void_repeater:attack-b": {
+      "x": 128,
+      "y": 192,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        16
+      ],
+      "muzzle": [
+        30,
+        12
+      ],
+      "recoil": 2
+    },
+    "thunder_bow:idle": {
+      "x": 0,
+      "y": 224,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        16
+      ],
+      "muzzle": [
+        31,
+        13
+      ],
+      "recoil": 2
+    },
+    "thunder_bow:move-a": {
+      "x": 32,
+      "y": 224,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        16
+      ],
+      "muzzle": [
+        31,
+        13
+      ],
+      "recoil": 2
+    },
+    "thunder_bow:move-b": {
+      "x": 64,
+      "y": 224,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        16
+      ],
+      "muzzle": [
+        31,
+        13
+      ],
+      "recoil": 2
+    },
+    "thunder_bow:attack-a": {
+      "x": 96,
+      "y": 224,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        16
+      ],
+      "muzzle": [
+        31,
+        13
+      ],
+      "recoil": 2
+    },
+    "thunder_bow:attack-b": {
+      "x": 128,
+      "y": 224,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        16
+      ],
+      "muzzle": [
+        31,
+        13
+      ],
+      "recoil": 2
+    },
+    "chrono_cannon:idle": {
+      "x": 0,
+      "y": 256,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        16
+      ],
+      "muzzle": [
+        31,
+        10
+      ],
+      "recoil": 4
+    },
+    "chrono_cannon:move-a": {
+      "x": 32,
+      "y": 256,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        16
+      ],
+      "muzzle": [
+        31,
+        10
+      ],
+      "recoil": 4
+    },
+    "chrono_cannon:move-b": {
+      "x": 64,
+      "y": 256,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        16
+      ],
+      "muzzle": [
+        31,
+        10
+      ],
+      "recoil": 4
+    },
+    "chrono_cannon:attack-a": {
+      "x": 96,
+      "y": 256,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        16
+      ],
+      "muzzle": [
+        31,
+        10
+      ],
+      "recoil": 4
+    },
+    "chrono_cannon:attack-b": {
+      "x": 128,
+      "y": 256,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        16
+      ],
+      "muzzle": [
+        31,
+        10
+      ],
+      "recoil": 4
+    },
+    "singularity_lotus:idle": {
+      "x": 0,
+      "y": 288,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        14
+      ],
+      "muzzle": [
+        26,
+        7
+      ],
+      "recoil": 1
+    },
+    "singularity_lotus:move-a": {
+      "x": 32,
+      "y": 288,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        14
+      ],
+      "muzzle": [
+        26,
+        7
+      ],
+      "recoil": 1
+    },
+    "singularity_lotus:move-b": {
+      "x": 64,
+      "y": 288,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        14
+      ],
+      "muzzle": [
+        26,
+        7
+      ],
+      "recoil": 1
+    },
+    "singularity_lotus:attack-a": {
+      "x": 96,
+      "y": 288,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        14
+      ],
+      "muzzle": [
+        26,
+        7
+      ],
+      "recoil": 1
+    },
+    "singularity_lotus:attack-b": {
+      "x": 128,
+      "y": 288,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        14
+      ],
+      "muzzle": [
+        26,
+        7
+      ],
+      "recoil": 1
+    },
+    "starfall_staff:idle": {
+      "x": 0,
+      "y": 320,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        17
+      ],
+      "muzzle": [
+        25,
+        3
+      ],
+      "recoil": 1
+    },
+    "starfall_staff:move-a": {
+      "x": 32,
+      "y": 320,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        17
+      ],
+      "muzzle": [
+        25,
+        3
+      ],
+      "recoil": 1
+    },
+    "starfall_staff:move-b": {
+      "x": 64,
+      "y": 320,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        17
+      ],
+      "muzzle": [
+        25,
+        3
+      ],
+      "recoil": 1
+    },
+    "starfall_staff:attack-a": {
+      "x": 96,
+      "y": 320,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        17
+      ],
+      "muzzle": [
+        25,
+        3
+      ],
+      "recoil": 1
+    },
+    "starfall_staff:attack-b": {
+      "x": 128,
+      "y": 320,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        18,
+        17
+      ],
+      "muzzle": [
+        25,
+        3
+      ],
+      "recoil": 1
+    },
+    "prism_beam:idle": {
+      "x": 0,
+      "y": 352,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        17
+      ],
+      "muzzle": [
+        31,
+        12
+      ],
+      "recoil": 3
+    },
+    "prism_beam:move-a": {
+      "x": 32,
+      "y": 352,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        17
+      ],
+      "muzzle": [
+        31,
+        12
+      ],
+      "recoil": 3
+    },
+    "prism_beam:move-b": {
+      "x": 64,
+      "y": 352,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        17
+      ],
+      "muzzle": [
+        31,
+        12
+      ],
+      "recoil": 3
+    },
+    "prism_beam:attack-a": {
+      "x": 96,
+      "y": 352,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        17
+      ],
+      "muzzle": [
+        31,
+        12
+      ],
+      "recoil": 3
+    },
+    "prism_beam:attack-b": {
+      "x": 128,
+      "y": 352,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        17
+      ],
+      "muzzle": [
+        31,
+        12
+      ],
+      "recoil": 3
+    },
+    "rune_codex:idle": {
+      "x": 0,
+      "y": 384,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        15
+      ],
+      "muzzle": [
+        27,
+        8
+      ],
+      "recoil": 1
+    },
+    "rune_codex:move-a": {
+      "x": 32,
+      "y": 384,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        15
+      ],
+      "muzzle": [
+        27,
+        8
+      ],
+      "recoil": 1
+    },
+    "rune_codex:move-b": {
+      "x": 64,
+      "y": 384,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        15
+      ],
+      "muzzle": [
+        27,
+        8
+      ],
+      "recoil": 1
+    },
+    "rune_codex:attack-a": {
+      "x": 96,
+      "y": 384,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        15
+      ],
+      "muzzle": [
+        27,
+        8
+      ],
+      "recoil": 1
+    },
+    "rune_codex:attack-b": {
+      "x": 128,
+      "y": 384,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        17,
+        15
+      ],
+      "muzzle": [
+        27,
+        8
+      ],
+      "recoil": 1
+    },
+    "spirit_bell:idle": {
+      "x": 0,
+      "y": 416,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        19,
+        15
+      ],
+      "muzzle": [
+        27,
+        8
+      ],
+      "recoil": 2
+    },
+    "spirit_bell:move-a": {
+      "x": 32,
+      "y": 416,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        19,
+        15
+      ],
+      "muzzle": [
+        27,
+        8
+      ],
+      "recoil": 2
+    },
+    "spirit_bell:move-b": {
+      "x": 64,
+      "y": 416,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        19,
+        15
+      ],
+      "muzzle": [
+        27,
+        8
+      ],
+      "recoil": 2
+    },
+    "spirit_bell:attack-a": {
+      "x": 96,
+      "y": 416,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        19,
+        15
+      ],
+      "muzzle": [
+        27,
+        8
+      ],
+      "recoil": 2
+    },
+    "spirit_bell:attack-b": {
+      "x": 128,
+      "y": 416,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        19,
+        15
+      ],
+      "muzzle": [
+        27,
+        8
+      ],
+      "recoil": 2
+    },
+    "corrosive_hex:idle": {
+      "x": 0,
+      "y": 448,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        16,
+        15
+      ],
+      "muzzle": [
+        26,
+        8
+      ],
+      "recoil": 1
+    },
+    "corrosive_hex:move-a": {
+      "x": 32,
+      "y": 448,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        16,
+        15
+      ],
+      "muzzle": [
+        26,
+        8
+      ],
+      "recoil": 1
+    },
+    "corrosive_hex:move-b": {
+      "x": 64,
+      "y": 448,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        16,
+        15
+      ],
+      "muzzle": [
+        26,
+        8
+      ],
+      "recoil": 1
+    },
+    "corrosive_hex:attack-a": {
+      "x": 96,
+      "y": 448,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        16,
+        15
+      ],
+      "muzzle": [
+        26,
+        8
+      ],
+      "recoil": 1
+    },
+    "corrosive_hex:attack-b": {
+      "x": 128,
+      "y": 448,
+      "w": 32,
+      "h": 32,
+      "grip": [
+        16,
+        15
+      ],
+      "muzzle": [
+        26,
+        8
+      ],
+      "recoil": 1
+    }
+  }
+}

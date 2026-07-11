@@ -229,6 +229,9 @@ export class GameEngine {
       invulnerableMs: 0,
       dualWield: false,
       dualWieldMs: 0,
+      weaponId: this.activeWeaponId,
+      facingX: 1,
+      moveFrame: 0,
       pose: 'idle',
       poseMs: 0
     };
@@ -389,6 +392,8 @@ export class GameEngine {
   }
 
   updatePlayerPose(deltaMs, movementDistance) {
+    this.player.weaponId = this.activeWeaponId;
+    this.player.moveFrame = Math.floor((this.fireClockMs ?? 0) / 140) % 2;
     this.player.poseMs = Math.max(0, this.player.poseMs - deltaMs);
     if (this.player.poseMs > 0) {
       return;
@@ -429,6 +434,7 @@ export class GameEngine {
     };
     const target = this.getNearestTarget(origin);
     const direction = target ? normalize({ x: target.x - origin.x, y: target.y - origin.y }) : { x: 1, y: 0 };
+    if (direction.x !== 0) this.player.facingX = Math.sign(direction.x);
     const projectiles = createProjectiles({
       weaponId: this.activeWeaponId,
       level,

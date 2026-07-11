@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "assets:visual": "node scripts/generate-visual-assets.mjs",
+    "assets:verify": "node scripts/verify-asset-pack.mjs",
+    "balance": "node scripts/balance-audit.mjs",
     "test": "node --test tests/*.test.mjs",
     "serve": "node server.mjs"
   }

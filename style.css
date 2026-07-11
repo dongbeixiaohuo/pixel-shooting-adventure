@@ -312,11 +312,21 @@ button:disabled {
 }
 
 .loot-weapon-stage {
-  min-height: 154px;
+  min-height: 226px;
   display: grid;
   place-items: center;
   align-content: center;
   gap: 16px;
+}
+
+.loot-reveal-image {
+  width: min(256px, 68vw);
+  height: min(256px, 68vw);
+  object-fit: contain;
+  image-rendering: pixelated;
+  border: 1px solid color-mix(in srgb, var(--branch-color, #5ee7ff) 72%, white);
+  background: #050b13;
+  animation: lootWeaponIn 620ms cubic-bezier(0.16, 0.85, 0.24, 1.18) both;
 }
 
 .loot-weapon-stage .weapon-art {
@@ -776,6 +786,17 @@ h2 {
   font-size: 11px;
   text-align: center;
   white-space: nowrap;
+}
+
+.weapon-icon-sprite {
+  width: 64px;
+  height: 64px;
+  flex: 0 0 64px;
+  border: 1px solid color-mix(in srgb, var(--branch-color, #5ee7ff) 55%, rgba(255, 255, 255, 0.18));
+  background-image: url('assets/sprites/weapon-icons.png');
+  background-position: var(--icon-x, 0) var(--icon-y, 0);
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
 }
 
 .weapon-art {

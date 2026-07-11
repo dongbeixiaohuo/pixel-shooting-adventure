@@ -1,5 +1,6 @@
 import { clamp } from '../core/math.js';
 import { getBossSprite, getEnemySprite, getPlayerSprite } from './sprite-assets.js';
+import { resolvePlayerWeaponFrame } from './weapon-presentation-data.js';
 
 export class Renderer {
   constructor(canvas) {
@@ -8,6 +9,7 @@ export class Renderer {
     this.ctx.imageSmoothingEnabled = false;
     this.width = canvas.width;
     this.height = canvas.height;
+    this.playerWeaponAtlas = createImage('assets/sprites/player-weapons.png');
   }
 
   render(state) {
@@ -135,9 +137,12 @@ export class Renderer {
     const { ctx } = this;
     const sprite = getPlayerSprite(player.pose ?? 'idle');
     const visualSize = (Math.max(player.width, player.height) + 8) * (player.visualScale ?? 1);
+    const frame = resolvePlayerWeaponFrame(player.weaponId, player.pose, player.moveFrame);
+    const atlasReady = this.playerWeaponAtlas?.complete && this.playerWeaponAtlas.naturalWidth > 0;
 
     ctx.save();
     ctx.translate(player.x + player.width / 2, player.y + player.height / 2);
+    ctx.scale(player.facingX < 0 ? -1 : 1, 1);
     ctx.globalAlpha = 0.48;
     ctx.strokeStyle = '#f7fbff';
     ctx.lineWidth = 2;
@@ -147,9 +152,23 @@ export class Renderer {
     ctx.globalAlpha = 1;
     ctx.shadowBlur = 24;
     ctx.shadowColor = player.color;
-    drawPixelSprite(ctx, sprite, visualSize);
+    if (atlasReady) {
+      ctx.drawImage(
+        this.playerWeaponAtlas,
+        frame.x,
+        frame.y,
+        frame.w,
+        frame.h,
+        -visualSize / 2,
+        -visualSize / 2,
+        visualSize,
+        visualSize
+      );
+    } else {
+      drawPixelSprite(ctx, sprite, visualSize);
+    }
 
-    if (player.pose === 'shoot') {
+    if (!atlasReady && player.pose === 'shoot') {
       ctx.shadowBlur = 12;
       ctx.strokeStyle = '#ffcd54';
       ctx.lineWidth = 4;
@@ -530,6 +549,13 @@ export class Renderer {
     }
     ctx.globalAlpha = 1;
   }
+}
+
+function createImage(src) {
+  if (!globalThis.Image) return null;
+  const image = new Image();
+  image.src = src;
+  return image;
 }
 
 function drawDiamond(ctx, size) {

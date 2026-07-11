@@ -1,0 +1,185 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { WEAPON_ORDER } from '../js/core/weapon-system.js';
+import {
+  PLAYER_WEAPON_POSES,
+  WEAPON_PRESENTATIONS,
+  resolvePlayerWeaponFrame
+} from '../js/game/weapon-presentation-data.js';
+import { Renderer } from '../js/game/renderer.js';
+import { UIController } from '../js/game/ui-controller.js';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+
+test('every weapon owns five player frames one icon and one reveal', () => {
+  assert.equal(Object.keys(WEAPON_PRESENTATIONS).length, WEAPON_ORDER.length);
+  assert.deepEqual(PLAYER_WEAPON_POSES, ['idle', 'move-a', 'move-b', 'attack-a', 'attack-b']);
+
+  for (const weaponId of WEAPON_ORDER) {
+    const entry = WEAPON_PRESENTATIONS[weaponId];
+    assert.ok(entry, `${weaponId} presentation is missing`);
+    assert.deepEqual(Object.keys(entry.frames), PLAYER_WEAPON_POSES);
+    assert.equal(existsSync(resolve(ROOT, `assets/reveals/${weaponId}.png`)), true, `${weaponId} reveal is missing`);
+  }
+});
+
+test('generated atlases contain 75 bounded player frames and 15 icons', () => {
+  const playerAtlas = readJson('assets/sprites/player-weapons.json');
+  const playerPng = readPngHeader('assets/sprites/player-weapons.png');
+  const iconAtlas = readJson('assets/sprites/weapon-icons.json');
+  const iconPng = readPngHeader('assets/sprites/weapon-icons.png');
+
+  assert.equal(Object.keys(playerAtlas.frames).length, 75);
+  assert.equal(Object.keys(iconAtlas.frames).length, 15);
+  assertFramesBounded(playerAtlas.frames, playerPng);
+  assertFramesBounded(iconAtlas.frames, iconPng);
+});
+
+test('player frame selection changes by weapon and combat pose', () => {
+  assert.equal(resolvePlayerWeaponFrame('combat_knife', 'shoot', 0).key, 'combat_knife:attack-a');
+  assert.equal(resolvePlayerWeaponFrame('thunder_bow', 'move', 1).key, 'thunder_bow:move-b');
+  assert.equal(resolvePlayerWeaponFrame('unknown', 'idle', 0).key, 'basic_knife:idle');
+});
+
+test('new weapon reveal uses generated illustration and inherited level copy', () => {
+  const ui = Object.create(UIController.prototype);
+  ui.dismissedLootKeys = new Set();
+  ui.visibleLootKey = null;
+  ui.refs = {
+    lootRevealPanel: { classList: { remove() {} }, style: { setProperty() {} } },
+    lootRevealImage: { src: '', hidden: true },
+    lootRevealRarity: { textContent: '' },
+    lootRevealTitle: { textContent: '' },
+    lootRevealBranch: { textContent: '' },
+    lootRevealLore: { textContent: '' },
+    lootRevealArt: { dataset: {}, hidden: false },
+    lootRevealArtLabel: { textContent: '' }
+  };
+
+  ui.updateLootReveal({
+    weaponId: 'thunder_bow',
+    level: 4,
+    title: '新武器入手：雷相长弓',
+    rarity: 'epic',
+    branchName: '雷相系'
+  });
+
+  assert.match(ui.refs.lootRevealImage.src, /assets\/reveals\/thunder_bow\.png$/);
+  assert.equal(ui.refs.lootRevealImage.hidden, false);
+  assert.match(ui.refs.lootRevealBranch.textContent, /继承锻造等级 Lv\.4/);
+});
+
+test('renderer draws the selected weapon atlas frame and mirrors left-facing players', () => {
+  const calls = [];
+  const context = makeContext(calls);
+  const renderer = new Renderer({
+    width: 800,
+    height: 600,
+    getContext: () => context
+  });
+  renderer.playerWeaponAtlas = { complete: true, naturalWidth: 160 };
+
+  renderer.drawPlayer({
+    x: 100,
+    y: 100,
+    width: 24,
+    height: 24,
+    visualScale: 1,
+    color: '#00ff88',
+    pose: 'shoot',
+    weaponId: 'pulse_rifle',
+    facingX: -1,
+    moveFrame: 0,
+    shieldCharges: 0,
+    dualWield: false
+  });
+
+  assert.ok(calls.some((call) => call.name === 'scale' && call.args[0] === -1));
+  assert.ok(calls.some((call) => call.name === 'drawImage'));
+});
+
+test('armory cards use the generated weapon icon atlas', () => {
+  const ui = Object.create(UIController.prototype);
+  ui.refs = {
+    armoryPanel: { classList: { contains: () => false } },
+    armorySummary: { innerHTML: '' },
+    armoryWeapons: { innerHTML: '' },
+    armoryLeaderboard: { innerHTML: '' },
+    armoryDiscoveries: { innerHTML: '' }
+  };
+  ui.updateArmory({
+    unlockedCount: 1,
+    totalCount: 15,
+    relics: 0,
+    perfectDodges: 0,
+    buildHeat: 0,
+    rift: { progress: 0, requiredRelics: 3, label: '未开启' },
+    leaderboard: [],
+    discoveries: [],
+    weapons: [{
+      id: 'pulse_rifle',
+      unlocked: true,
+      active: true,
+      rarity: 'rare',
+      branchName: '脉冲系',
+      branchColor: '#49a7ff',
+      displayName: '脉冲步枪',
+      level: 2,
+      resonance: 0,
+      damage: 10,
+      projectileCount: 1,
+      cooldownMs: 120,
+      estimatedDps: 83,
+      pierce: 1,
+      lore: '测试武器',
+      routes: [],
+      masteryName: null,
+      unlockHint: '',
+      artKey: 'rifle',
+      artLabel: '脉冲步枪',
+      weaponClass: 'rifle'
+    }]
+  });
+
+  assert.match(ui.refs.armoryWeapons.innerHTML, /weapon-icon-sprite/);
+  assert.match(ui.refs.armoryWeapons.innerHTML, /--icon-x:/);
+});
+
+function readJson(path) {
+  return JSON.parse(readFileSync(resolve(ROOT, path), 'utf8'));
+}
+
+function readPngHeader(path) {
+  const bytes = readFileSync(resolve(ROOT, path));
+  assert.deepEqual([...bytes.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
+
+function assertFramesBounded(frames, dimensions) {
+  for (const [key, frame] of Object.entries(frames)) {
+    assert.ok(frame.x >= 0 && frame.y >= 0, `${key} has a negative origin`);
+    assert.ok(frame.x + frame.w <= dimensions.width, `${key} exceeds atlas width`);
+    assert.ok(frame.y + frame.h <= dimensions.height, `${key} exceeds atlas height`);
+  }
+}
+
+function makeContext(calls) {
+  return new Proxy({ imageSmoothingEnabled: false }, {
+    get(target, name) {
+      if (!(name in target)) {
+        target[name] = (...args) => {
+          calls.push({ name, args });
+        };
+      }
+      return target[name];
+    },
+    set(target, name, value) {
+      target[name] = value;
+      return true;
+    }
+  });
+}
