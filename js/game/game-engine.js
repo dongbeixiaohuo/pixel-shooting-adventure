@@ -18,6 +18,7 @@ import { Renderer } from './renderer.js';
 import { addGems as addGemReward, collectGems, createGemDrop, createWeaponGemDrop, getBossGemDrops, getEnemyGemDrops, getGemName } from './resource-system.js';
 import { WORLD } from './world-data.js';
 import { AudioFeedback } from './audio-system.js';
+import { WeaponEffectSystem } from './weapon-effect-system.js';
 
 const LOCAL_LEADERBOARD_KEY = 'prism-era-build-leaderboard-v1';
 const PROFILE_STORAGE_KEY = 'prism-era-collection-profile-v1';
@@ -211,6 +212,7 @@ export class GameEngine {
     this.activeWeaponId = 'basic_knife';
     this.catalysts = ['attack_core'];
     this.playerProjectiles = [];
+    this.weaponEffects = new WeaponEffectSystem();
     this.enemyProjectiles = [];
     this.enemies = [];
     this.gemsOnMap = [];
@@ -338,6 +340,7 @@ export class GameEngine {
     this.recalculateThreat();
 
     const worldDeltaMs = this.timeState.worldDeltaMs;
+    this.weaponEffects.update({ realDeltaMs: deltaMs, worldDeltaMs });
     if (worldDeltaMs <= 0) {
       return;
     }
@@ -447,12 +450,60 @@ export class GameEngine {
   }
 
   handleAttackCommand(command, stats) {
+    if (command.type === 'charge-start') {
+      this.weaponEffects?.emit({
+        kind: 'charge_ring',
+        attackToken: command.attackToken,
+        target: this.player,
+        color: stats.color,
+        timeDomain: 'real',
+        layer: 'player',
+        maxChargeMs: stats.effectProfile.charge.maxMs,
+        lifeMs: stats.effectProfile.charge.maxMs + stats.effectProfile.charge.autoReleaseDelayMs
+      });
+      return;
+    }
+    if (command.type === 'charge-threshold') {
+      this.weaponEffects?.emit({
+        kind: 'charge_threshold',
+        attackToken: command.attackToken,
+        target: this.player,
+        color: stats.color,
+        threshold: command.threshold,
+        timeDomain: 'real',
+        layer: 'player',
+        lifeMs: 120
+      });
+      return;
+    }
+    if (command.type === 'windup-start') {
+      const target = this.getNearestTarget(this.player);
+      this.weaponEffects?.emit({
+        kind: 'windup_marker',
+        attackToken: command.attackToken,
+        x: target ? target.x + target.width / 2 : this.player.x + 180,
+        y: target ? target.y + target.height / 2 : this.player.y + this.player.height / 2,
+        color: stats.color,
+        timeDomain: 'real',
+        layer: 'ground',
+        lifeMs: command.durationMs
+      });
+      return;
+    }
     if (command.type === 'fire') {
+      this.weaponEffects?.removeWhere((effect) => (
+        effect.attackToken === command.attackToken
+        && (effect.kind === 'charge_ring' || effect.kind === 'windup_marker')
+      ));
       this.releaseAttack(command, stats);
     }
   }
 
   cancelAttack() {
+    const attackToken = this.attackState?.attackToken;
+    if (attackToken) {
+      this.weaponEffects?.removeWhere((effect) => effect.attackToken === attackToken);
+    }
     this.attackState = cancelPlayerAttack(this.attackState);
   }
 
@@ -522,7 +573,7 @@ export class GameEngine {
     for (const projectile of projectiles) {
       this.applyPlayerProjectileUpgrades(projectile);
       this.applyCounterWindow(projectile);
-      this.playerProjectiles.push(projectile);
+      this.pushPlayerProjectiles([projectile]);
     }
 
     this.particles.burst(origin.x, origin.y, stats.color, 14, { size: 3, lifeMs: 260 });
@@ -565,7 +616,7 @@ export class GameEngine {
         y: target.y + target.height / 2 - (summon.y + summon.height / 2)
       });
       const speed = summon.summonedBoltSpeed ?? 640;
-      this.playerProjectiles.push({
+      this.pushPlayerProjectiles([{
         owner: 'player',
         weaponId: summon.weaponId,
         weaponClass: 'summon',
@@ -586,7 +637,7 @@ export class GameEngine {
         homingRange: 180,
         evolutionPath: summon.evolutionPath,
         ageMs: 0
-      });
+      }]);
       summon.summonCooldownMs = summon.summonFireCooldownMs ?? 520;
       this.particles?.burst?.(summon.x + summon.width / 2, summon.y + summon.height / 2, summon.color, 4, { size: 2, lifeMs: 180 });
     }
@@ -617,7 +668,7 @@ export class GameEngine {
         }
       });
       this.applyPlayerProjectileUpgrades(bullets[0]);
-      this.playerProjectiles.push(bullets[0]);
+      this.pushPlayerProjectiles([bullets[0]]);
     }
 
     this.particles.burst(center.x, center.y, '#ffffff', 28, { lifeMs: 500 });
@@ -645,6 +696,22 @@ export class GameEngine {
 
   queueAction(action) {
     this.time.queueActionTime(getActionTimeMs(action));
+  }
+
+  pushPlayerProjectiles(entries) {
+    const cappedPersistentTypes = new Set(['void_rift', 'singularity', 'rune_zone', 'corrosive_pool']);
+    for (const entry of entries.filter(Boolean)) {
+      if (cappedPersistentTypes.has(entry.persistentType)) {
+        while (this.playerProjectiles.filter((projectile) => projectile.persistentType === entry.persistentType).length >= 3) {
+          const oldestIndex = this.playerProjectiles.findIndex((projectile) => projectile.persistentType === entry.persistentType);
+          this.playerProjectiles.splice(oldestIndex, 1);
+        }
+      }
+      while (this.playerProjectiles.length >= 220) {
+        this.playerProjectiles.shift();
+      }
+      this.playerProjectiles.push(entry);
+    }
   }
 
   applyPlayerProjectileUpgrades(projectile) {
@@ -685,6 +752,7 @@ export class GameEngine {
     this.enemies = [];
     this.enemyProjectiles = [];
     this.playerProjectiles = [];
+    this.weaponEffects.clear();
     this.boss = null;
     this.nextLevelDelayMs = 0;
 
@@ -1701,6 +1769,7 @@ export class GameEngine {
       particles: this.particles.particles,
       floaters: this.particles.floaters,
       rings: this.particles.rings,
+      weaponEffects: this.weaponEffects.snapshot(),
       impact: { ...this.screenImpact },
       armory: this.getArmoryState(),
       presentation: {
