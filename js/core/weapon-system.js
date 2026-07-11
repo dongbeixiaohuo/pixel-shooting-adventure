@@ -612,6 +612,15 @@ export function createProjectiles(options) {
   if (stats.id === 'pulse_rifle') {
     return createPulseProjectiles(stats, attackOptions, direction, origins);
   }
+  if (stats.id === 'void_repeater') {
+    return createVoidRepeaterProjectiles(stats, attackOptions, direction, origins);
+  }
+  if (stats.id === 'thunder_bow') {
+    return createThunderBowProjectiles(stats, attackOptions, direction, origins);
+  }
+  if (stats.id === 'chrono_cannon') {
+    return createChronoCannonProjectiles(stats, attackOptions, direction, origins);
+  }
 
   if (stats.weaponClass === 'beam') {
     return createBeamProjectiles(stats, attackOptions, direction, origins);
@@ -970,8 +979,154 @@ function createPulseProjectiles(stats, options, direction, origins) {
   }));
 }
 
+function createVoidRepeaterProjectiles(stats, options, direction, origins) {
+  return origins.map((originOffset) => ({
+    owner: options.owner ?? 'player',
+    weaponId: stats.id,
+    weaponClass: stats.weaponClass,
+    damageType: stats.damageType,
+    x: options.origin.x,
+    y: options.origin.y + originOffset,
+    width: stats.projectileSize,
+    height: stats.projectileSize,
+    radius: stats.projectileSize,
+    vx: direction.x * stats.projectileSpeed,
+    vy: direction.y * stats.projectileSpeed,
+    direction,
+    damage: scaleDamage(stats.damage * options.damageScale),
+    color: stats.color,
+    lifeMs: 2200,
+    pierceLeft: Math.max(1, stats.pierce),
+    slowMs: 0,
+    riftSlowMs: stats.slowMs,
+    riftSlowMultiplier: stats.slowMultiplier,
+    riftPullRadius: Math.max(72, stats.pullRadius),
+    riftPullStrength: Math.max(16, stats.pullStrength),
+    hitIntervalMs: Infinity,
+    hitTimes: new Map(),
+    evolutionPath: stats.evolutionPath,
+    ageMs: 0,
+    ...createAttackMetadata(stats, options, 2200)
+  }));
+}
+
+function createThunderBowProjectiles(stats, options, direction, origins) {
+  const requestedCount = options.release?.projectileCount ?? stats.projectileCount;
+  const angles = requestedCount >= 5
+    ? [-0.14, -0.07, 0, 0.07, 0.14]
+    : requestedCount >= 3
+      ? [-0.08, 0, 0.08]
+      : [0];
+  const chargeRatio = options.release?.chargeRatio ?? 0;
+  const fullCharge = chargeRatio >= 0.999;
+
+  return origins.flatMap((originOffset) => angles.map((angle, releaseIndex) => {
+    const shotDirection = rotate(direction, angle);
+    return {
+      owner: options.owner ?? 'player',
+      weaponId: stats.id,
+      weaponClass: stats.weaponClass,
+      damageType: stats.damageType,
+      x: options.origin.x,
+      y: options.origin.y + originOffset,
+      width: stats.projectileSize,
+      height: stats.projectileSize * 2.4,
+      radius: stats.projectileSize,
+      vx: shotDirection.x * stats.projectileSpeed,
+      vy: shotDirection.y * stats.projectileSpeed,
+      direction: shotDirection,
+      damage: scaleDamage(stats.damage * options.damageScale),
+      color: stats.color,
+      lifeMs: 2400,
+      pierceLeft: Math.max(2, stats.pierce),
+      chainJumps: stats.chainJumps,
+      chainRadius: stats.chainRadius,
+      homingStrength: Math.max(2.2, stats.homingStrength),
+      homingRange: Math.max(280, stats.homingRange),
+      fullCharge,
+      releaseIndex,
+      releaseCount: angles.length,
+      isFinalReleaseProjectile: releaseIndex === angles.length - 1,
+      visualScale: 1 + chargeRatio * 0.2,
+      hitIntervalMs: Infinity,
+      hitTimes: new Map(),
+      evolutionPath: stats.evolutionPath,
+      ageMs: 0,
+      ...createAttackMetadata(stats, options, 2400)
+    };
+  }));
+}
+
+function createChronoCannonProjectiles(stats, options, direction, origins) {
+  const chargeRatio = options.release?.chargeRatio ?? 0;
+  const sizeScale = 1 + chargeRatio * 0.8;
+  const size = stats.projectileSize * sizeScale;
+
+  return origins.map((originOffset) => ({
+    owner: options.owner ?? 'player',
+    weaponId: stats.id,
+    weaponClass: stats.weaponClass,
+    damageType: stats.damageType,
+    x: options.origin.x,
+    y: options.origin.y + originOffset,
+    width: size,
+    height: size,
+    radius: size / 2,
+    vx: direction.x * stats.projectileSpeed,
+    vy: direction.y * stats.projectileSpeed,
+    direction,
+    damage: scaleDamage(stats.damage * options.damageScale),
+    color: stats.color,
+    lifeMs: 2600,
+    pierceLeft: Math.max(1, stats.pierce),
+    blastRadius: stats.blastRadius,
+    hitIntervalMs: Infinity,
+    hitTimes: new Map(),
+    evolutionPath: stats.evolutionPath,
+    ageMs: 0,
+    ...createAttackMetadata(stats, options, 2600)
+  }));
+}
+
 export function createFinisherProjectile(event) {
   const direction = normalize(event.direction ?? { x: 1, y: 0 });
+  if (event.kind === 'void_rift') {
+    const radius = event.radius ?? 72;
+    const lifeMs = event.durationMs ?? 520;
+    return {
+      owner: 'player',
+      weaponId: event.weaponId,
+      attackId: event.attackId,
+      x: event.x - radius,
+      y: event.y - radius,
+      width: radius * 2,
+      height: radius * 2,
+      radius,
+      vx: 0,
+      vy: 0,
+      damage: event.damage,
+      color: event.color ?? '#b56cff',
+      lifeMs,
+      maxLifeMs: lifeMs,
+      pierceLeft: 999,
+      shape: 'radius',
+      zone: true,
+      zoneRadius: radius,
+      zoneTickMs: event.zoneTickMs ?? 260,
+      zonePulseLimit: event.zonePulseLimit ?? 2,
+      zonePulseCount: 0,
+      lastZonePulseAt: -Infinity,
+      slowMs: event.slowMs,
+      slowMultiplier: event.slowMultiplier,
+      pullRadius: event.pullRadius,
+      pullStrength: event.pullStrength,
+      persistentType: 'void_rift',
+      visualType: event.kind,
+      triggered: true,
+      ageMs: 0
+    };
+  }
+
   const lifeMs = 70;
   if ((event.lineLength ?? 0) > 0) {
     const halfLength = event.lineLength / 2;

@@ -57,6 +57,37 @@ export class WeaponTriggerSystem {
         }
         break;
       }
+      case 'void_repeater':
+        if (this.incrementTarget(target, 'void') >= 3) {
+          this.setTarget(target, 'void', 0);
+          event = this.makeEvent(projectile, target, nowMs, 'void_rift', 0, 0.09, projectile.riftPullRadius, {
+            durationMs: 520,
+            zonePulseLimit: 2,
+            zoneTickMs: 260,
+            slowMs: projectile.riftSlowMs,
+            slowMultiplier: projectile.riftSlowMultiplier,
+            pullRadius: projectile.riftPullRadius,
+            pullStrength: projectile.riftPullStrength
+          });
+        }
+        break;
+      case 'chrono_cannon': {
+        const key = `chrono:${projectile.attackId}`;
+        if ((projectile.chargeRatio ?? 0) >= 0.35 && !this.attackMarks.has(key)) {
+          this.attackMarks.set(key, { createdAtMs: nowMs });
+          event = this.makeEvent(
+            projectile,
+            target,
+            nowMs,
+            'rewind_echo',
+            180,
+            projectile.finisherDamageScale,
+            projectile.blastRadius,
+            { targetOnly: target }
+          );
+        }
+        break;
+      }
     }
 
     if (event) {

@@ -165,6 +165,62 @@ test('projectile hit intervals prevent accidental frame-by-frame damage on one t
   assert.equal(target.health, 80);
 });
 
+test('chain feedback carries source and target coordinates', () => {
+  const effects = [];
+  const projectiles = [{
+    owner: 'player',
+    weaponId: 'thunder_bow',
+    x: 10,
+    y: 10,
+    width: 6,
+    height: 6,
+    damage: 10,
+    pierceLeft: 1,
+    chainJumps: 1,
+    chainRadius: 80
+  }];
+  const enemies = [
+    { x: 8, y: 8, width: 20, height: 20, health: 100, maxHealth: 100 },
+    { x: 48, y: 8, width: 20, height: 20, health: 100, maxHealth: 100 }
+  ];
+
+  resolvePlayerProjectileHits({
+    projectiles,
+    enemies,
+    boss: null,
+    onImpactEffect: (effect) => effects.push(effect)
+  });
+  const chain = effects.find((effect) => effect.kind === 'chain');
+  assert.ok(chain);
+  assert.deepEqual(
+    Object.keys(chain).filter((key) => ['sourceX', 'sourceY', 'targetX', 'targetY'].includes(key)).sort(),
+    ['sourceX', 'sourceY', 'targetX', 'targetY']
+  );
+});
+
+test('zone pulse limits prevent persistent fields from over-damaging one target', () => {
+  const enemy = { x: 90, y: 90, width: 20, height: 20, health: 100, maxHealth: 100 };
+  const zone = {
+    x: 70,
+    y: 70,
+    width: 60,
+    height: 60,
+    zoneRadius: 30,
+    zoneTickMs: 0,
+    zonePulseLimit: 2,
+    zonePulseCount: 0,
+    lastZonePulseAt: -Infinity,
+    ageMs: 0,
+    damage: 10,
+    pierceLeft: 999
+  };
+  for (const ageMs of [0, 1, 2]) {
+    zone.ageMs = ageMs;
+    resolvePlayerProjectileHits({ projectiles: [zone], enemies: [enemy], boss: null });
+  }
+  assert.equal(enemy.health, 80);
+});
+
 test('near-miss enemy projectiles create a perfect dodge counter window', () => {
   const player = { x: 100, y: 100, width: 20, height: 20, health: 100, shieldCharges: 0, invulnerableMs: 0 };
   const progression = { shieldCharges: 0 };

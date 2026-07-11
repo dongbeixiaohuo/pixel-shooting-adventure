@@ -220,6 +220,7 @@ export class GameEngine {
     this.gemsOnMap = [];
     this.boss = null;
     this.screenImpact = createScreenImpactState();
+    this.lastScreenImpactAt = -Infinity;
     this.memoryFragments = this.profile.memoryFragments.map((entry) => ({ ...entry }));
     this.seenChapterIds = new Set();
     this.player = this.createPlayer();
@@ -846,12 +847,19 @@ export class GameEngine {
 
   triggerScreenImpact(intensity = 4, durationMs = 140, color = '#ffffff') {
     this.screenImpact ??= createScreenImpactState();
+    const nowMs = this.fireClockMs ?? this.worldTimeMs ?? 0;
+    if (nowMs - (this.lastScreenImpactAt ?? -Infinity) < 80) {
+      return false;
+    }
     if (intensity >= this.screenImpact.intensity || this.screenImpact.remainingMs <= 0) {
       this.screenImpact.intensity = intensity;
       this.screenImpact.durationMs = durationMs;
       this.screenImpact.remainingMs = durationMs;
       this.screenImpact.color = color;
+      this.lastScreenImpactAt = nowMs;
+      return true;
     }
+    return false;
   }
 
   updateScreenImpact(deltaMs) {

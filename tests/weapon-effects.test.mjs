@@ -137,3 +137,69 @@ test('finisher projectiles deal actual damage through combat resolution', () => 
   resolvePlayerProjectileHits({ projectiles: [projectile], enemies: [enemy], boss: null });
   assert.equal(enemy.health, 19);
 });
+
+test('void slow moves from bullets into a two-pulse capped rift', () => {
+  const shot = createProjectiles({
+    weaponId: 'void_repeater',
+    level: 1,
+    origin: { x: 0, y: 0 },
+    direction: { x: 1, y: 0 },
+    attackId: 'void:1'
+  })[0];
+  assert.equal(shot.slowMs, 0);
+
+  const triggers = new WeaponTriggerSystem();
+  const target = { x: 100, y: 100, width: 20, height: 20, health: 100 };
+  for (let index = 0; index < 3; index += 1) {
+    triggers.recordHit({ target, projectile: shot, nowMs: index * 10 });
+  }
+  const rift = createFinisherProjectile(triggers.drain(30)[0]);
+  assert.equal(rift.persistentType, 'void_rift');
+  assert.equal(rift.zonePulseLimit, 2);
+  assert.equal(rift.lifeMs, 520);
+  assert.ok(rift.slowMs > 0 && rift.pullRadius > 0);
+});
+
+test('charge builders create one three five arrows and a charge-scaled chrono shell', () => {
+  const make = (weaponId, release) => createProjectiles({
+    weaponId,
+    level: 1,
+    origin: { x: 100, y: 100 },
+    direction: { x: 1, y: 0 },
+    attackId: `${weaponId}:charge`,
+    damageScale: release.projectileDamageScale,
+    release
+  });
+
+  const light = make('thunder_bow', { projectileCount: 1, projectileDamageScale: 1.1, chargeRatio: 0.13, finisherDamageScale: 0 });
+  const medium = make('thunder_bow', { projectileCount: 3, projectileDamageScale: 0.72, chargeRatio: 0.5, finisherDamageScale: 0 });
+  const full = make('thunder_bow', { projectileCount: 5, projectileDamageScale: 0.55, chargeRatio: 1, finisherDamageScale: 0 });
+  assert.deepEqual([light.length, medium.length, full.length], [1, 3, 5]);
+  assert.ok(full.every((projectile) => projectile.fullCharge));
+  assert.equal(full.filter((projectile) => projectile.isFinalReleaseProjectile).length, 1);
+
+  const tapShell = make('chrono_cannon', { projectileCount: 1, projectileDamageScale: 0.94, chargeRatio: 0.13, finisherDamageScale: 0 });
+  const fullShell = make('chrono_cannon', { projectileCount: 1, projectileDamageScale: 1.75, chargeRatio: 1, finisherDamageScale: 0.5 });
+  assert.ok(fullShell[0].width > tapShell[0].width);
+  assert.equal(fullShell[0].finisherDamageScale, 0.5);
+});
+
+test('chrono cannon schedules one real rewind echo 180ms after impact', () => {
+  const triggers = new WeaponTriggerSystem();
+  const target = { x: 100, y: 100, width: 20, height: 20, health: 100 };
+  const projectile = {
+    weaponId: 'chrono_cannon',
+    attackId: 'chrono:1',
+    baseAttackDamage: 28,
+    chargeRatio: 1,
+    finisherDamageScale: 0.5,
+    blastRadius: 42
+  };
+  triggers.recordHit({ target, nowMs: 1000, projectile });
+  triggers.recordHit({ target, nowMs: 1010, projectile });
+  assert.equal(triggers.drain(1179).length, 0);
+  const due = triggers.drain(1180);
+  assert.equal(due.length, 1);
+  assert.equal(due[0].kind, 'rewind_echo');
+  assert.equal(due[0].damage, 14);
+});

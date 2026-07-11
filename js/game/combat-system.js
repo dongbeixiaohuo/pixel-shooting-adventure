@@ -269,17 +269,34 @@ function applyChainDamage({ projectile, source, enemies, excludedEnemy, onEnemyD
 
   const hit = new Set([excludedEnemy]);
   let chainSource = source;
+  let visibleJumps = 0;
+  let chained = false;
   while (jumps > 0) {
     const target = findNearestChainTarget(chainSource, enemies, hit, radius);
     if (!target) {
-      return;
+      break;
     }
 
     hit.add(target);
+    chained = true;
     const damage = getProjectileDamageAgainstEnemy(target, Math.max(1, Math.ceil(projectile.damage * 0.65)));
     target.health -= damage;
     onDamageText?.(target, damage);
-    onImpactEffect?.({ kind: 'chain', source: chainSource, target, projectile });
+    if (visibleJumps < 5) {
+      const sourceCenter = getCenter(chainSource);
+      const targetCenter = getCenter(target);
+      onImpactEffect?.({
+        kind: 'chain',
+        source: chainSource,
+        target,
+        projectile,
+        sourceX: sourceCenter.x,
+        sourceY: sourceCenter.y,
+        targetX: targetCenter.x,
+        targetY: targetCenter.y
+      });
+      visibleJumps += 1;
+    }
     applyDirectProjectileEffects(target, projectile, onImpactEffect);
     if (target.health <= 0) {
       onEnemyDefeated?.(target, projectile);
@@ -290,6 +307,20 @@ function applyChainDamage({ projectile, source, enemies, excludedEnemy, onEnemyD
     }
     chainSource = target;
     jumps -= 1;
+  }
+
+  if (chained && projectile.fullCharge && projectile.isFinalReleaseProjectile) {
+    const center = getCenter(chainSource);
+    onImpactEffect?.({
+      kind: 'lightning_mark',
+      source: chainSource,
+      target: chainSource,
+      projectile,
+      sourceX: center.x,
+      sourceY: center.y,
+      targetX: center.x,
+      targetY: center.y
+    });
   }
 }
 
@@ -374,11 +405,26 @@ function applyZoneDamage({
   onImpactEffect
 }) {
   const radius = projectile.zoneRadius ?? 0;
-  if (radius <= 0 || (projectile.ageMs ?? 0) - (projectile.lastZonePulseAt ?? -Infinity) < (projectile.zoneTickMs ?? 360)) {
+  const ageMs = projectile.ageMs ?? 0;
+  if (
+    radius <= 0
+    || ageMs < (projectile.activationDelayMs ?? 0)
+    || (projectile.zonePulseCount ?? 0) >= (projectile.zonePulseLimit ?? Infinity)
+    || ageMs - (projectile.lastZonePulseAt ?? -Infinity) < (projectile.zoneTickMs ?? 360)
+  ) {
     return bossDefeated;
   }
 
-  projectile.lastZonePulseAt = projectile.ageMs ?? 0;
+  projectile.lastZonePulseAt = ageMs;
+  projectile.zonePulseCount = (projectile.zonePulseCount ?? 0) + 1;
+
+  applyPullEffect({
+    projectile,
+    source: projectile,
+    enemies,
+    excludedEnemy: null,
+    onImpactEffect
+  });
 
   for (let i = enemies.length - 1; i >= 0; i -= 1) {
     const enemy = enemies[i];

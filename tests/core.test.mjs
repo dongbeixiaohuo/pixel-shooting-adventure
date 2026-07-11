@@ -311,8 +311,10 @@ test('rare weapon families carry real impact traits beyond base stats', () => {
     owner: 'player'
   })[0];
 
-  assert.ok(voidShot.slowMs >= 700);
-  assert.ok(voidShot.slowMultiplier < 1);
+  assert.equal(voidShot.slowMs, 0);
+  assert.ok(voidShot.riftSlowMs >= 700);
+  assert.ok(voidShot.riftSlowMultiplier < 1);
+  assert.ok(voidShot.riftPullRadius >= 70);
   assert.ok(thunderShot.chainJumps >= 1);
   assert.ok(thunderShot.chainRadius >= 60);
   assert.ok(lotusShot.pullRadius >= 70);
@@ -1728,6 +1730,23 @@ test('prism blade width upgrade enlarges and empowers blades without resizing th
   assert.ok(engine.playerProjectiles[0].width > baselineProjectile.width);
   assert.ok(engine.playerProjectiles[0].height > baselineProjectile.height);
   assert.ok(engine.playerProjectiles[0].damage > baselineProjectile.damage);
+});
+
+test('screen impacts are throttled to one accepted shake per 80ms', () => {
+  const engine = Object.create(GameEngine.prototype);
+  engine.screenImpact = { intensity: 0, durationMs: 0, remainingMs: 0, color: '#ffffff' };
+  engine.fireClockMs = 1000;
+  engine.lastScreenImpactAt = -Infinity;
+  engine.triggerScreenImpact(5, 150, '#ffd95a');
+  assert.equal(engine.screenImpact.intensity, 5);
+
+  engine.fireClockMs = 1050;
+  engine.triggerScreenImpact(6, 150, '#ff3d5a');
+  assert.equal(engine.screenImpact.intensity, 5);
+
+  engine.fireClockMs = 1080;
+  engine.triggerScreenImpact(6, 150, '#ff3d5a');
+  assert.equal(engine.screenImpact.intensity, 6);
 });
 
 test('every weapon projectile carries its declared visual and bounded trail', () => {
