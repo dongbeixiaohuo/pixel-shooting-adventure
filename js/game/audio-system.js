@@ -87,6 +87,26 @@ export class AudioFeedback {
     return this.playCue('special:weapon', 520, 0.12, 0.075);
   }
 
+  playChargeThreshold(weaponId, threshold) {
+    const playbackRate = threshold >= 1 ? 1.22 : threshold >= 0.7 ? 1 : 0.82;
+    return this.playAsset(`weapon:${weaponId}:shot`, 70, {
+      bus: 'weapon',
+      playbackRate,
+      gain: 0.34
+    });
+  }
+
+  playBurstLayer(weaponId, sequenceIndex) {
+    if (sequenceIndex === 0) {
+      return this.playShot({ id: weaponId });
+    }
+    return this.playAsset(`weapon:${weaponId}:shot`, 30, {
+      bus: 'weapon',
+      playbackRate: sequenceIndex === 1 ? 1.04 : 1.1,
+      gain: 0.42
+    });
+  }
+
   playImpact(kind = 'blast') {
     const status = this.playAsset('combat:enemy-hit', 38, { bus: 'impact' });
     if (status !== 'missing') return status === 'played';

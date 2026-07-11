@@ -70,6 +70,7 @@ export function resolvePlayerProjectileHits(options) {
       bullet.pierceLeft -= 1;
       onDamageText?.(enemy, damage);
       onWeaponHit?.({ projectile: bullet, target: enemy, damage });
+      onImpactEffect?.({ kind: 'weapon_hit', target: enemy, projectile: bullet, damage });
       applyDirectProjectileEffects(enemy, bullet, onImpactEffect);
       applyChainDamage({
         projectile: bullet,
@@ -123,6 +124,7 @@ export function resolvePlayerProjectileHits(options) {
       bullet.pierceLeft -= 1;
       onDamageText?.(boss, bullet.damage);
       onWeaponHit?.({ projectile: bullet, target: boss, damage: bullet.damage });
+      onImpactEffect?.({ kind: 'weapon_hit', target: boss, projectile: bullet, damage: bullet.damage });
       applyDirectProjectileEffects(boss, bullet, onImpactEffect);
       applyChainDamage({
         projectile: bullet,

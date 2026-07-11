@@ -705,6 +705,39 @@ test('audio feedback records distinct cues for shooting, impacts, and build high
   ]);
 });
 
+test('game engine routes charge thresholds and pulse followups into layered weapon audio', () => {
+  const engine = makeAttackEngine('thunder_bow');
+  const calls = [];
+  engine.weaponEffects = { emit() {}, removeWhere() {} };
+  engine.audio = {
+    playChargeThreshold: (weaponId, threshold) => calls.push(['charge', weaponId, threshold]),
+    playBurstLayer: (weaponId, sequenceIndex) => calls.push(['burst', weaponId, sequenceIndex])
+  };
+
+  engine.handleAttackCommand(
+    { type: 'charge-threshold', attackToken: 'bow:1', threshold: 0.7 },
+    getWeaponStats('thunder_bow', 1)
+  );
+
+  engine.activeWeaponId = 'pulse_rifle';
+  engine.weaponLevels.pulse_rifle = 1;
+  engine.fireClockMs = 1000;
+  engine.releaseAttack({
+    type: 'fire',
+    startsCycle: true,
+    endsCycle: false,
+    attackToken: 'pulse:1',
+    sequenceIndex: 1,
+    damageScale: 0.28,
+    release: { projectileCount: 1, chargeRatio: 0, finisherDamageScale: 0 }
+  }, getWeaponStats('pulse_rifle', 1));
+
+  assert.deepEqual(calls, [
+    ['charge', 'thunder_bow', 0.7],
+    ['burst', 'pulse_rifle', 1]
+  ]);
+});
+
 test('weapon reveal audio varies its signature by weapon class and rarity', () => {
   const audio = new AudioFeedback({ contextFactory: () => null });
 
@@ -1452,11 +1485,16 @@ test('perfect dodge counter window empowers the next shot instead of only showin
   assert.ok(engine.player.counterWindowMs < 600);
 });
 
-test('shooting emits muzzle flash and shockwave feedback for stronger first-read action', () => {
+test('shooting emits a weapon-specific release signature without universal particle noise', () => {
   const engine = makeShootingEngine();
   const calls = [];
   const audioCalls = [];
+  const effects = [];
   engine.fireClockMs = 1000;
+  engine.weaponEffects = {
+    emit: (effect) => effects.push(effect),
+    removeWhere() {}
+  };
   engine.particles = {
     burst: (...args) => calls.push(['burst', ...args]),
     text() {},
@@ -1468,8 +1506,9 @@ test('shooting emits muzzle flash and shockwave feedback for stronger first-read
 
   engine.tryShoot();
 
-  assert.ok(calls.some((call) => call[0] === 'burst' && call[4] >= 10));
-  assert.ok(calls.some((call) => call[0] === 'shockwave'));
+  assert.equal(effects[0].kind, 'release_signature');
+  assert.equal(effects[0].visualType, 'rune_blade');
+  assert.equal(calls.length, 0);
   assert.equal(audioCalls.length, 1);
 });
 
@@ -1522,10 +1561,11 @@ test('clearing an arena emits a full-field shockwave, screen impact, and clear c
   assert.deepEqual(audioCalls[0], [false]);
 });
 
-test('special impact renderer emits labeled particles and shockwaves', () => {
+test('special impact renderer emits bounded debris and a typed combat effect without labels', () => {
   const engine = Object.create(GameEngine.prototype);
   const calls = [];
   const audioCalls = [];
+  const effects = [];
   engine.particles = {
     burst: (...args) => calls.push(['burst', ...args]),
     text: (...args) => calls.push(['text', ...args]),
@@ -1534,14 +1574,17 @@ test('special impact renderer emits labeled particles and shockwaves', () => {
   engine.audio = {
     playImpact: (...args) => audioCalls.push(args)
   };
+  engine.weaponEffects = { emit: (effect) => effects.push(effect) };
 
   engine.renderImpactEffect({
     kind: 'chain',
     target: { x: 100, y: 120, width: 20, height: 20 }
   });
 
-  assert.ok(calls.some((call) => call[0] === 'text' && call[3] === '连锁'));
-  assert.ok(calls.some((call) => call[0] === 'shockwave'));
+  assert.equal(effects[0].kind, 'chain');
+  assert.ok(calls.some((call) => call[0] === 'burst' && call[4] <= 5));
+  assert.equal(calls.some((call) => call[0] === 'text'), false);
+  assert.equal(calls.some((call) => call[0] === 'shockwave'), false);
   assert.deepEqual(audioCalls[0], ['chain']);
   assert.ok(engine.screenImpact.intensity >= 4);
 });

@@ -482,6 +482,7 @@ export class GameEngine {
         layer: 'player',
         lifeMs: 120
       });
+      this.audio?.playChargeThreshold?.(this.activeWeaponId, command.threshold);
       return;
     }
     if (command.type === 'windup-start') {
@@ -584,14 +585,35 @@ export class GameEngine {
       this.pushPlayerProjectiles([projectile]);
     }
 
-    this.emitMagicReleaseEffect(this.activeWeaponId, { origin, targetPoint, projectiles });
+    this.emitWeaponReleaseEffect(this.activeWeaponId, { origin, targetPoint, direction, projectiles, command });
 
-    this.particles.burst(origin.x, origin.y, stats.color, 14, { size: 3, lifeMs: 260 });
-    this.particles.shockwave?.(origin.x, origin.y, stats.color, { radius: 34, lifeMs: 220, width: 3 });
-    this.audio?.playShot?.(stats);
+    if (this.activeWeaponId === 'pulse_rifle' && this.audio?.playBurstLayer) {
+      this.audio.playBurstLayer(this.activeWeaponId, command.sequenceIndex ?? 0);
+    } else {
+      this.audio?.playShot?.(stats);
+    }
   }
 
-  emitMagicReleaseEffect(weaponId, { origin, targetPoint, projectiles }) {
+  emitWeaponReleaseEffect(weaponId, { origin, targetPoint, direction, projectiles, command }) {
+    const profile = getWeaponEffectProfile(weaponId);
+    const visibleProjectile = projectiles.find((projectile) => !projectile.hiddenProjectile) ?? projectiles[0];
+    this.weaponEffects?.emit({
+      kind: 'release_signature',
+      weaponId,
+      visualType: profile.projectileVisual,
+      x: origin.x,
+      y: origin.y,
+      width: clamp(visibleProjectile?.width ?? 8, 6, 18),
+      height: clamp(visibleProjectile?.height ?? 8, 6, 18),
+      radius: clamp(visibleProjectile?.radius ?? 5, 4, 12),
+      direction,
+      color: visibleProjectile?.color ?? '#f7fbff',
+      sequenceIndex: command.sequenceIndex ?? 0,
+      chargeRatio: command.release?.chargeRatio ?? 0,
+      lifeMs: 140,
+      layer: 'combat'
+    });
+
     let effect = null;
     if (weaponId === 'singularity_lotus') {
       const field = projectiles.find((projectile) => projectile.persistentType === 'singularity');
@@ -612,6 +634,8 @@ export class GameEngine {
       effect = { kind: 'codex_pages', x: targetPoint.x, y: targetPoint.y, lifeMs: 220, layer: 'combat' };
     } else if (weaponId === 'spirit_bell') {
       effect = { kind: 'bell_wave', x: origin.x, y: origin.y, lifeMs: 420, layer: 'ground' };
+    } else if (weaponId === 'chrono_cannon') {
+      effect = { kind: 'chrono_hitstop', x: origin.x, y: origin.y, radius: 34, lifeMs: 140, layer: 'combat' };
     }
     if (effect) {
       this.weaponEffects?.emit(effect);
@@ -921,8 +945,8 @@ export class GameEngine {
       this.weaponEffects?.emit({
         ...event,
         target: undefined,
-        layer: 'combat',
-        lifeMs: 240
+        layer: event.kind === 'void_rift' ? 'ground' : 'combat',
+        lifeMs: event.durationMs ?? 240
       });
       this.audio?.playWeaponSpecial?.(event.weaponId);
     }
@@ -966,23 +990,56 @@ export class GameEngine {
     }
 
     const meta = {
-      slow: { label: '迟滞', color: '#b56cff', count: 10, radius: 40 },
-      chain: { label: '连锁', color: '#ffd95a', count: 16, radius: 56 },
-      pull: { label: '坍缩', color: '#f7fbff', count: 14, radius: 64 },
-      blast: { label: '碎裂', color: '#ff3d5a', count: 18, radius: 72 },
-      zone: { label: '法阵', color: '#7dff9b', count: 12, radius: 58 },
-      curse: { label: '咒蚀', color: '#a8ff5a', count: 12, radius: 46 }
+      weapon_hit: { color: effect.projectile?.color ?? '#f7fbff', count: 3, radius: 16 },
+      slow: { color: '#b56cff', count: 3, radius: 30 },
+      chain: { color: '#ffd95a', count: 4, radius: 44 },
+      lightning_mark: { color: '#fff2a8', count: 5, radius: 52 },
+      pull: { color: '#f7fbff', count: 4, radius: 52 },
+      blast: { color: '#f05c8a', count: 5, radius: 64 },
+      zone: { color: effect.projectile?.color ?? '#7dff9b', count: 2, radius: effect.projectile?.zoneRadius ?? 48 },
+      curse: { color: '#a8ff5a', count: 3, radius: 36 }
     }[effect.kind];
     if (!meta) {
       return;
     }
 
-    this.particles.burst(x, y, meta.color, meta.count, { size: 2, lifeMs: 360 });
-    this.particles.text(x, y - 12, meta.label, meta.color);
-    this.particles.shockwave?.(x, y, meta.color, { radius: meta.radius, lifeMs: 360, width: 4 });
-    this.triggerScreenImpact(effect.kind === 'blast' ? 7 : effect.kind === 'chain' ? 5 : 4, 150, meta.color);
+    let visualX = x;
+    let visualY = y;
+    if (effect.kind === 'zone' && effect.projectile) {
+      const pulse = effect.projectile?.zonePulseCount ?? 0;
+      if (effect.projectile?.lastRenderedZonePulse === pulse) {
+        return;
+      }
+      effect.projectile.lastRenderedZonePulse = pulse;
+      visualX = effect.projectile.x + effect.projectile.width / 2;
+      visualY = effect.projectile.y + effect.projectile.height / 2;
+    }
+
+    if (!(effect.kind === 'curse' && effect.projectile?.weaponId === 'corrosive_hex')) {
+      this.weaponEffects?.emit({
+        ...effect,
+        target: undefined,
+        source: undefined,
+        projectile: undefined,
+        x: visualX,
+        y: visualY,
+        color: meta.color,
+        radius: meta.radius,
+        impactVisual: effect.projectile?.impactVisual,
+        layer: 'combat',
+        lifeMs: effect.kind === 'weapon_hit' ? 150 : 240
+      });
+    }
+    this.particles.burst(visualX, visualY, meta.color, clamp(meta.count, 2, 5), { size: 2, lifeMs: 180 });
+
+    const weaponId = effect.projectile?.weaponId ?? this.activeWeaponId;
+    const authoredImpact = effect.projectile?.weaponId
+      ? getWeaponEffectProfile(effect.projectile.weaponId).screenImpact.intensity
+      : 4;
+    const intensity = effect.kind === 'blast' ? Math.max(7, authoredImpact) : effect.kind === 'chain' ? Math.max(5, authoredImpact) : authoredImpact;
+    this.triggerScreenImpact(intensity, 140, meta.color);
     if (this.audio?.playWeaponImpact) {
-      this.audio.playWeaponImpact(this.activeWeaponId);
+      this.audio.playWeaponImpact(weaponId);
     } else {
       this.audio?.playImpact?.(effect.kind);
     }

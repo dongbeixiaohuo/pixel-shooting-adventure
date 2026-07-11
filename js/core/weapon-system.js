@@ -1357,6 +1357,7 @@ export function createFinisherProjectile(event) {
       pullStrength: event.pullStrength,
       persistentType: 'void_rift',
       visualType: event.kind,
+      hiddenProjectile: true,
       triggered: true,
       ageMs: 0
     };
@@ -1392,6 +1393,7 @@ export function createFinisherProjectile(event) {
       lineWidth: event.lineWidth ?? 12,
       direction,
       visualType: event.kind,
+      hiddenProjectile: true,
       triggered: true,
       hitIntervalMs: Infinity,
       hitTimes: new Map(),
@@ -1424,6 +1426,7 @@ export function createFinisherProjectile(event) {
     zonePulseCount: 0,
     lastZonePulseAt: -Infinity,
     visualType: event.kind,
+    hiddenProjectile: true,
     triggered: true,
     targetOnly: event.targetOnly ?? null,
     ageMs: 0

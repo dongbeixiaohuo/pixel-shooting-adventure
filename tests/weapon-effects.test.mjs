@@ -1,12 +1,134 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { WEAPON_EFFECT_PROFILES } from '../js/core/weapon-effect-profiles.js';
 import { createFinisherProjectile, createProjectiles } from '../js/core/weapon-system.js';
 import { resolvePlayerProjectileHits } from '../js/game/combat-system.js';
 import { GameEngine } from '../js/game/game-engine.js';
 import { updateProjectiles } from '../js/game/motion-system.js';
 import { WeaponEffectSystem } from '../js/game/weapon-effect-system.js';
+import { drawWeaponEffects, drawWeaponProjectile, PROJECTILE_DRAWERS } from '../js/game/weapon-effect-renderer.js';
 import { WeaponTriggerSystem } from '../js/game/weapon-trigger-system.js';
+
+test('every declared projectile visual has a dedicated canvas drawer', () => {
+  const declared = Object.values(WEAPON_EFFECT_PROFILES).map((entry) => entry.projectileVisual);
+  for (const visualType of declared) {
+    assert.equal(PROJECTILE_DRAWERS.has(visualType), true, visualType);
+  }
+  assert.equal(PROJECTILE_DRAWERS.has('spirit_bolt'), true);
+});
+
+test('all weapon and transient effect drawers execute against the canvas contract', () => {
+  const ctx = makeCanvasContext();
+  for (const weaponId of Object.keys(WEAPON_EFFECT_PROFILES)) {
+    const projectile = createProjectiles({
+      weaponId,
+      level: 1,
+      origin: { x: 100, y: 100 },
+      direction: { x: 1, y: 0 },
+      targetPoint: { x: 260, y: 120 },
+      attackId: `${weaponId}:draw`
+    }).find((entry) => !entry.hiddenProjectile);
+    assert.doesNotThrow(() => drawWeaponProjectile(ctx, projectile, { strict: true }), weaponId);
+  }
+
+  assert.doesNotThrow(() => drawWeaponProjectile(ctx, {
+    visualType: 'spirit_bolt',
+    x: 100,
+    y: 100,
+    width: 8,
+    height: 8,
+    vx: 1,
+    vy: 0,
+    color: '#d9e2f1'
+  }, { strict: true }));
+
+  const kinds = [
+    'charge_ring', 'charge_threshold', 'windup_marker', 'release_signature', 'rune_cross',
+    'mirror_slash', 'sun_endpoint', 'echo_cut', 'bite', 'cross_pulse', 'void_rift', 'chain',
+    'lightning_mark', 'chrono_hitstop', 'rewind_echo', 'singularity', 'lotus_collapse',
+    'star_marker', 'starburst', 'prism_afterimage', 'codex_pages', 'codex_collapse', 'bell_wave',
+    'spirit_muzzle', 'spirit_return', 'corrosive_pool', 'curse_sigil', 'curse_shatter',
+    'toxic_drip', 'corrosive_mist', 'weapon_hit', 'slow', 'pull', 'blast', 'zone', 'curse'
+  ];
+  const effects = kinds.map((kind, index) => ({
+    kind,
+    layer: index % 3 === 0 ? 'ground' : index % 3 === 1 ? 'combat' : 'player',
+    x: 120,
+    y: 120,
+    sourceX: 80,
+    sourceY: 100,
+    targetX: 160,
+    targetY: 130,
+    direction: { x: 1, y: 0 },
+    visualType: 'rune_blade',
+    color: '#9cf7ff',
+    radius: 28,
+    lineLength: 72,
+    lifeMs: 120,
+    maxLifeMs: 240,
+    maxChargeMs: 900,
+    ageMs: 120
+  }));
+  for (const layer of ['ground', 'combat', 'player']) {
+    assert.doesNotThrow(() => drawWeaponEffects(ctx, effects, layer), layer);
+  }
+});
+
+test('every runtime-visible projectile is registered and finisher damage carriers stay hidden', () => {
+  for (const weaponId of Object.keys(WEAPON_EFFECT_PROFILES)) {
+    const projectiles = createProjectiles({
+      weaponId,
+      level: 1,
+      origin: { x: 100, y: 100 },
+      direction: { x: 1, y: 0 },
+      targetPoint: { x: 260, y: 120 },
+      attackId: `${weaponId}:visibility`
+    });
+    for (const projectile of projectiles.filter((entry) => !entry.hiddenProjectile)) {
+      assert.equal(PROJECTILE_DRAWERS.has(projectile.visualType), true, `${weaponId}:${projectile.visualType}`);
+    }
+  }
+
+  for (const kind of ['rune_cross', 'mirror_slash', 'void_rift', 'rewind_echo', 'starburst', 'lotus_collapse', 'codex_collapse']) {
+    const projectile = createFinisherProjectile({
+      kind,
+      weaponId: 'basic_knife',
+      attackId: `finisher:${kind}`,
+      x: 100,
+      y: 100,
+      damage: 4,
+      radius: 28,
+      lineLength: kind === 'mirror_slash' ? 72 : 0
+    });
+    assert.equal(projectile.hiddenProjectile, true, kind);
+  }
+});
+
+function makeCanvasContext() {
+  const noop = () => {};
+  return {
+    globalAlpha: 1,
+    save: noop,
+    restore: noop,
+    translate: noop,
+    rotate: noop,
+    scale: noop,
+    beginPath: noop,
+    closePath: noop,
+    moveTo: noop,
+    lineTo: noop,
+    bezierCurveTo: noop,
+    quadraticCurveTo: noop,
+    arc: noop,
+    ellipse: noop,
+    fill: noop,
+    stroke: noop,
+    fillRect: noop,
+    strokeRect: noop,
+    setLineDash: noop
+  };
+}
 
 test('weapon effects enforce global and field-specific caps', () => {
   const effects = new WeaponEffectSystem();

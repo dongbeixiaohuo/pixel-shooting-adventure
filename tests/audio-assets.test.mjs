@@ -93,6 +93,29 @@ test('high-rate shots respect their weapon retrigger cooldown', () => {
   assert.equal(played.length, 2);
 });
 
+test('charge thresholds change playback rate and burst followups reduce gain', () => {
+  const calls = [];
+  const audio = new AudioFeedback({
+    enabled: true,
+    clock: () => calls.length * 1000,
+    assetPlayer: {
+      play: (key, options) => {
+        calls.push({ key, options });
+        return true;
+      }
+    }
+  });
+  audio.enabled = true;
+
+  audio.playChargeThreshold('thunder_bow', 0.35);
+  audio.playChargeThreshold('thunder_bow', 0.7);
+  audio.playChargeThreshold('thunder_bow', 1);
+  audio.playBurstLayer('pulse_rifle', 1);
+
+  assert.deepEqual(calls.slice(0, 3).map((entry) => entry.options.playbackRate), [0.82, 1, 1.22]);
+  assert.equal(calls[3].options.gain, 0.42);
+});
+
 function readManifest() {
   return JSON.parse(readFileSync(resolve(ROOT, 'assets/audio/manifest.json'), 'utf8'));
 }
