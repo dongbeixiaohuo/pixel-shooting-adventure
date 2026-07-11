@@ -4,11 +4,13 @@ import { calculateThreat } from '../core/threat-system.js';
 import { TimeController } from '../core/time-controller.js';
 import { applyUpgrade, createPlayerProgression, createUpgradeDraft, getUpgradeQuote } from '../core/progression.js';
 import { applyWeaponGemPickup, createProjectiles, getNextWeaponId, getWeaponStats, tryEvolveWeapon, WEAPON_MASTERIES, WEAPON_ORDER, WEAPONS } from '../core/weapon-system.js';
+import { getWeaponEffectProfile } from '../core/weapon-effect-profiles.js';
 import { clamp, distance, normalize } from '../core/math.js';
 import { resolveIncomingDamage, resolvePlayerProjectileHits } from './combat-system.js';
 import { updateBoss as updateBossBehavior, updateEnemies as updateEnemyBehaviors } from './enemy-ai-system.js';
 import { buildEncounter, getThemeForLevel } from './encounter-system.js';
 import { InputManager } from './input-manager.js';
+import { cancelPlayerAttack, createPlayerAttackState, updatePlayerAttack } from './player-attack-system.js';
 import { updateGems, updateProjectiles } from './motion-system.js';
 import { GEM_LABELS, GAME_TITLE, getBossDeathLine, getChapterForLevel, getLevelIntroLine, getMemoryFragment } from './narrative-data.js';
 import { ParticleSystem } from './particle-system.js';
@@ -122,6 +124,7 @@ export class GameEngine {
   }
 
   quit() {
+    this.cancelAttack();
     this.state = 'menu';
     this.paused = false;
     this.upgradeOpen = false;
@@ -144,6 +147,7 @@ export class GameEngine {
       return;
     }
 
+    this.cancelAttack();
     this.upgradeOpen = true;
     this.refreshUpgradeOptions();
     this.ui.showUpgrade(true);
@@ -164,6 +168,7 @@ export class GameEngine {
       return;
     }
 
+    this.cancelAttack();
     this.armoryOpen = true;
     this.ui.updateArmory?.(this.getArmoryState());
     this.ui.showArmory?.(true);
@@ -177,6 +182,8 @@ export class GameEngine {
     this.fireClockMs = 0;
     this.nextLevelDelayMs = 0;
     this.lastShotAt = -Infinity;
+    this.attackState = createPlayerAttackState();
+    this.attackOrdinal = 0;
     this.skillReadyAt = 0;
     this.lastForgeReady = false;
     this.messagePriorityMs = 0;
@@ -251,6 +258,7 @@ export class GameEngine {
         this.closeArmory();
       } else {
         this.paused = !this.paused;
+        if (this.paused) this.cancelAttack();
         this.ui.showPause(this.paused);
       }
     }
@@ -317,9 +325,7 @@ export class GameEngine {
     this.lastMovementDistance = movementDistance;
     this.messagePriorityMs = Math.max(0, this.messagePriorityMs - deltaMs);
 
-    if (this.input.wantsShoot()) {
-      this.tryShoot();
-    }
+    this.processAttackInput();
 
     this.updatePlayerPose(deltaMs, movementDistance);
 
@@ -375,7 +381,10 @@ export class GameEngine {
 
   movePlayer(deltaMs) {
     const movement = this.input.getMovementVector();
-    const speed = this.progression.speed * this.threat.modifiers.playerSpeedMultiplier;
+    const chargePenalty = this.attackState?.phase === 'charging'
+      ? (getWeaponEffectProfile(this.attackState.weaponId).charge?.movePenalty ?? 0)
+      : 0;
+    const speed = this.progression.speed * this.threat.modifiers.playerSpeedMultiplier * (1 - chargePenalty);
     const previous = { x: this.player.x, y: this.player.y };
     this.player.x = clamp(this.player.x + movement.x * speed * deltaMs / 1000, 0, WORLD.width - this.player.width);
     this.player.y = clamp(this.player.y + movement.y * speed * deltaMs / 1000, 0, WORLD.height - this.player.height);
@@ -414,20 +423,70 @@ export class GameEngine {
     });
   }
 
-  tryShoot() {
-    const level = this.weaponLevels[this.activeWeaponId];
-    const stats = getWeaponStats(this.activeWeaponId, level, {
+  getActiveWeaponStats() {
+    return getWeaponStats(this.activeWeaponId, this.weaponLevels[this.activeWeaponId], {
       cooldownMultiplier: this.threat.modifiers.playerCooldownMultiplier * (this.progression.shootCooldownMs / 200),
       evolutionRouteId: this.weaponEvolutions[this.activeWeaponId]?.id,
       masteryId: this.weaponMasteries?.[this.activeWeaponId]?.id
     });
+  }
 
+  processAttackInput() {
+    const stats = this.getActiveWeaponStats();
+    const result = updatePlayerAttack(this.attackState, {
+      profile: stats.effectProfile,
+      weaponId: this.activeWeaponId,
+      nowMs: this.fireClockMs,
+      cooldownReady: this.fireClockMs - this.lastShotAt >= stats.cooldownMs,
+      shoot: this.input.getShootSignal()
+    });
+    this.attackState = result.state;
+    for (const command of result.commands) {
+      this.handleAttackCommand(command, stats);
+    }
+  }
+
+  handleAttackCommand(command, stats) {
+    if (command.type === 'fire') {
+      this.releaseAttack(command, stats);
+    }
+  }
+
+  cancelAttack() {
+    this.attackState = cancelPlayerAttack(this.attackState);
+  }
+
+  tryShoot() {
+    const stats = this.getActiveWeaponStats();
     const shotClockMs = this.fireClockMs ?? this.worldTimeMs;
     if (shotClockMs - this.lastShotAt < stats.cooldownMs) {
       return;
     }
 
-    this.lastShotAt = shotClockMs;
+    this.releaseAttack({
+      type: 'fire',
+      startsCycle: true,
+      endsCycle: true,
+      attackToken: `${this.activeWeaponId}:${shotClockMs}`,
+      sequenceIndex: 0,
+      damageScale: stats.effectProfile.baseDamageScale ?? 1,
+      release: {
+        projectileCount: stats.effectProfile.projectileCount ?? stats.projectileCount,
+        chargeRatio: 0,
+        finisherDamageScale: 0
+      }
+    }, stats);
+  }
+
+  releaseAttack(command, stats) {
+    const level = this.weaponLevels[this.activeWeaponId];
+
+    const shotClockMs = this.fireClockMs ?? this.worldTimeMs;
+    if (command.startsCycle) {
+      this.lastShotAt = shotClockMs;
+      this.attackOrdinal = (this.attackOrdinal ?? 0) + 1;
+    }
+
     this.player.pose = 'shoot';
     this.player.poseMs = 150;
     const origin = {
@@ -435,15 +494,24 @@ export class GameEngine {
       y: this.player.y + this.player.height / 2
     };
     const target = this.getNearestTarget(origin);
-    const direction = target ? normalize({ x: target.x - origin.x, y: target.y - origin.y }) : { x: 1, y: 0 };
+    const targetPoint = target
+      ? { x: target.x + target.width / 2, y: target.y + target.height / 2 }
+      : { x: origin.x + 220, y: origin.y };
+    const direction = normalize({ x: targetPoint.x - origin.x, y: targetPoint.y - origin.y });
     if (direction.x !== 0) this.player.facingX = Math.sign(direction.x);
     const projectiles = createProjectiles({
       weaponId: this.activeWeaponId,
       level,
       origin,
       direction,
+      targetPoint,
       owner: 'player',
       dualWield: this.player.dualWield,
+      attackId: command.attackToken,
+      attackOrdinal: this.attackOrdinal,
+      sequenceIndex: command.sequenceIndex,
+      damageScale: command.damageScale,
+      release: command.release,
       modifiers: {
         cooldownMultiplier: this.threat.modifiers.playerCooldownMultiplier,
         evolutionRouteId: this.weaponEvolutions[this.activeWeaponId]?.id,
@@ -564,6 +632,7 @@ export class GameEngine {
   }
 
   switchWeapon() {
+    this.cancelAttack();
     let next = getNextWeaponId(this.activeWeaponId);
     while (!this.unlockedWeapons.includes(next)) {
       next = getNextWeaponId(next);
@@ -729,6 +798,7 @@ export class GameEngine {
     });
 
     if (outcome.dead) {
+      this.cancelAttack();
       this.state = 'gameover';
       this.recordRunResult();
       this.ui.showGameOver(true, `${this.currentPlayerName} / 等级 ${this.level} / 分数 ${this.score} / 最大连击 ${this.combo.maxCombo}`);
@@ -946,6 +1016,7 @@ export class GameEngine {
   applyWeaponGem(weaponId) {
     const wasUnlocked = this.unlockedWeapons.includes(weaponId);
     const result = applyWeaponGemPickup(this, weaponId);
+    this.cancelAttack();
     const profile = this.getPersistentProfile();
 
     if (!profile.unlockedWeapons.includes(weaponId)) {
@@ -975,6 +1046,7 @@ export class GameEngine {
   }
 
   queueWeaponReveal(weapon, level) {
+    this.cancelAttack();
     const art = WEAPON_ART[weapon.id] ?? { artKey: 'unknown', artLabel: weapon.name, weaponClass: weapon.weaponClass ?? 'projectile' };
     this.lootReveals.push({
       weaponId: weapon.id,

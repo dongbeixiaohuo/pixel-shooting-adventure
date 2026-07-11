@@ -591,8 +591,10 @@ export function applyWeaponGemPickup(loadout, weaponId) {
 export function createProjectiles(options) {
   const stats = getWeaponStats(options.weaponId, options.level, options.modifiers);
   const direction = normalize(options.direction ?? { x: 1, y: 0 });
-  const spread = getSpreadAngles(stats);
+  const projectileCount = options.release?.projectileCount ?? stats.projectileCount;
+  const spread = getSpreadAngles({ ...stats, projectileCount });
   const origins = options.dualWield ? [-6, 6] : [0];
+  const damageScale = options.damageScale ?? 1;
 
   if (stats.weaponClass === 'beam') {
     return createBeamProjectiles(stats, options, direction, origins);
@@ -621,7 +623,7 @@ export function createProjectiles(options) {
         radius: stats.projectileSize,
         vx: shotDirection.x * stats.projectileSpeed,
         vy: shotDirection.y * stats.projectileSpeed,
-        damage: stats.damage,
+        damage: scaleDamage(stats.damage * damageScale),
         color: stats.color,
         lifeMs: 3000,
         pierceLeft: stats.pierce,
@@ -641,7 +643,8 @@ export function createProjectiles(options) {
         damageTakenMultiplier: stats.damageTakenMultiplier,
         pattern: stats.pattern,
         evolutionPath: stats.evolutionPath,
-        ageMs: 0
+        ageMs: 0,
+        ...createAttackMetadata(stats, options)
       };
     });
   });
@@ -663,14 +666,15 @@ function createBeamProjectiles(stats, options, direction, origins) {
     radius: thickness / 2,
     vx: 0,
     vy: 0,
-    damage: stats.damage,
+    damage: scaleDamage(stats.damage * (options.damageScale ?? 1)),
     color: stats.color,
     lifeMs: stats.beamLifeMs || 180,
     pierceLeft: Math.max(stats.pierce, 4),
     beam: true,
     blastRadius: stats.blastRadius,
     evolutionPath: stats.evolutionPath,
-    ageMs: 0
+    ageMs: 0,
+    ...createAttackMetadata(stats, options)
   }));
 }
 
@@ -689,7 +693,7 @@ function createZoneProjectiles(stats, options, direction, origins) {
     radius,
     vx: 0,
     vy: 0,
-    damage: stats.damage,
+    damage: scaleDamage(stats.damage * (options.damageScale ?? 1)),
     color: stats.color,
     lifeMs: stats.zoneDurationMs || 1600,
     pierceLeft: 999,
@@ -699,7 +703,8 @@ function createZoneProjectiles(stats, options, direction, origins) {
     lastZonePulseAt: -Infinity,
     blastRadius: stats.blastRadius,
     evolutionPath: stats.evolutionPath,
-    ageMs: 0
+    ageMs: 0,
+    ...createAttackMetadata(stats, options)
   }));
 }
 
@@ -721,7 +726,7 @@ function createSummonProjectiles(stats, options, origins) {
         radius: stats.projectileSize + 2,
         vx: 0,
         vy: 0,
-        damage: Math.max(1, Math.ceil(stats.damage * 0.72)),
+        damage: scaleDamage(stats.damage * 0.72 * (options.damageScale ?? 1)),
         color: stats.color,
         lifeMs: 5200,
         pierceLeft: 999,
@@ -733,10 +738,27 @@ function createSummonProjectiles(stats, options, origins) {
         summonCooldownMs: 0,
         summonedBoltSpeed: stats.projectileSpeed,
         evolutionPath: stats.evolutionPath,
-        ageMs: 0
+        ageMs: 0,
+        ...createAttackMetadata(stats, options)
       };
     });
   });
+}
+
+function createAttackMetadata(stats, options) {
+  return {
+    attackId: options.attackId ?? `${stats.id}:preview`,
+    attackOrdinal: options.attackOrdinal ?? 0,
+    sequenceIndex: options.sequenceIndex ?? 0,
+    baseAttackDamage: stats.damage,
+    chargeRatio: options.release?.chargeRatio ?? 0,
+    finisherDamageScale: options.release?.finisherDamageScale ?? 0,
+    targetPoint: options.targetPoint ? { ...options.targetPoint } : null
+  };
+}
+
+function scaleDamage(value) {
+  return Math.max(0.25, Number(value.toFixed(2)));
 }
 
 export function tryEvolveWeapon(weaponId, level, catalysts = [], routeId = null) {

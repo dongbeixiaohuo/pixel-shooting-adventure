@@ -12,6 +12,7 @@ import { resolvePlayerProjectileHits } from '../js/game/combat-system.js';
 import { GameEngine, getGemPickupAction } from '../js/game/game-engine.js';
 import { AudioFeedback } from '../js/game/audio-system.js';
 import { InputManager } from '../js/game/input-manager.js';
+import { createPlayerAttackState } from '../js/game/player-attack-system.js';
 import { ParticleSystem } from '../js/game/particle-system.js';
 import { Renderer } from '../js/game/renderer.js';
 import { UIController } from '../js/game/ui-controller.js';
@@ -92,6 +93,61 @@ test('shooting while stationary does not create an action time pulse', () => {
   assert.equal(engine.time.worldTimeMs, 0);
 });
 
+test('stationary charging advances attack ratio without advancing world time', () => {
+  const engine = makeAttackEngine('thunder_bow');
+  engine.input.getShootSignal = () => ({ down: true, pressed: true, released: false });
+  engine.fireClockMs = 0;
+  engine.processAttackInput();
+
+  engine.input.getShootSignal = () => ({ down: true, pressed: false, released: false });
+  engine.fireClockMs = 450;
+  engine.processAttackInput();
+  const timeState = engine.time.update(450, { movementDistance: 0, sprinting: false });
+
+  assert.equal(timeState.worldDeltaMs, 0);
+  assert.equal(engine.time.worldTimeMs, 0);
+  assert.equal(engine.attackState.phase, 'charging');
+  assert.equal(engine.fireClockMs, 450);
+});
+
+test('opening an overlay and switching weapons cancel charge and queued bursts', () => {
+  const engine = makeAttackEngine('thunder_bow');
+  engine.attackState = {
+    ...createPlayerAttackState(),
+    phase: 'charging',
+    weaponId: 'thunder_bow',
+    attackToken: 'thunder_bow:0',
+    thresholdIndex: 1
+  };
+  engine.openUpgrade();
+  assert.equal(engine.attackState.phase, 'idle');
+
+  engine.attackState = {
+    ...createPlayerAttackState(),
+    phase: 'releasing',
+    weaponId: 'pulse_rifle',
+    queue: [{ releaseAtMs: 99 }]
+  };
+  engine.switchWeapon();
+  assert.deepEqual(engine.attackState.queue, []);
+});
+
+test('pulse rifle engine releases share one attack id across the three-shot queue', () => {
+  const engine = makeAttackEngine('pulse_rifle');
+  engine.fireClockMs = 1000;
+  engine.input.getShootSignal = () => ({ down: true, pressed: true, released: false });
+  engine.processAttackInput();
+  engine.input.getShootSignal = () => ({ down: true, pressed: false, released: false });
+  for (const nowMs of [1055, 1110]) {
+    engine.fireClockMs = nowMs;
+    engine.processAttackInput();
+  }
+
+  assert.equal(engine.playerProjectiles.length, 3);
+  assert.equal(new Set(engine.playerProjectiles.map((projectile) => projectile.attackId)).size, 1);
+  assert.deepEqual(engine.playerProjectiles.map((projectile) => projectile.sequenceIndex), [0, 1, 2]);
+});
+
 test('game engine reports actual player displacement for time accounting', () => {
   const engine = makeMovementEngine({ movement: { x: 1, y: 0 } });
 
@@ -100,6 +156,26 @@ test('game engine reports actual player displacement for time accounting', () =>
   assert.equal(movementDistance, 20);
   assert.equal(engine.player.x, 120);
   assert.equal(engine.player.y, 100);
+});
+
+test('charging applies only the authored bow and cannon movement penalties', () => {
+  const bow = makeMovementEngine({ movement: { x: 1, y: 0 } });
+  bow.activeWeaponId = 'thunder_bow';
+  bow.weaponLevels = { thunder_bow: 1 };
+  bow.attackState = { ...createPlayerAttackState(), phase: 'charging', weaponId: 'thunder_bow' };
+  assert.equal(Number(bow.movePlayer(100).toFixed(2)), 18.4);
+
+  const cannon = makeMovementEngine({ movement: { x: 1, y: 0 } });
+  cannon.activeWeaponId = 'chrono_cannon';
+  cannon.weaponLevels = { chrono_cannon: 1 };
+  cannon.attackState = { ...createPlayerAttackState(), phase: 'charging', weaponId: 'chrono_cannon' };
+  assert.equal(Number(cannon.movePlayer(100).toFixed(2)), 17.2);
+
+  const ordinary = makeMovementEngine({ movement: { x: 1, y: 0 } });
+  ordinary.activeWeaponId = 'basic_knife';
+  ordinary.weaponLevels = { basic_knife: 1 };
+  ordinary.attackState = { ...createPlayerAttackState(), phase: 'idle', weaponId: 'basic_knife' };
+  assert.equal(Number(ordinary.movePlayer(100).toFixed(2)), 20);
 });
 
 test('clamped movement does not count as time movement', () => {
@@ -1633,17 +1709,20 @@ test('prism blade width upgrade enlarges and empowers blades without resizing th
     setUpgradeFeedback() {}
   };
 
+  engine.tryShoot();
+  const baselineProjectile = { ...engine.playerProjectiles[0] };
+  engine.playerProjectiles = [];
+  engine.lastShotAt = -Infinity;
+
   engine.performUpgrade('bulletSize');
   engine.tryShoot();
 
-  const baseSize = getWeaponStats('basic_knife', 1).projectileSize;
-  const baseDamage = getWeaponStats('basic_knife', 1).damage;
   assert.equal(engine.progression.bulletSizeBonus, 2);
   assert.equal(engine.player.width, 20);
   assert.equal(engine.player.height, 20);
-  assert.ok(engine.playerProjectiles[0].width > baseSize);
-  assert.ok(engine.playerProjectiles[0].height > baseSize);
-  assert.ok(engine.playerProjectiles[0].damage > baseDamage);
+  assert.ok(engine.playerProjectiles[0].width > baselineProjectile.width);
+  assert.ok(engine.playerProjectiles[0].height > baselineProjectile.height);
+  assert.ok(engine.playerProjectiles[0].damage > baselineProjectile.damage);
 });
 
 test('upgrade menu can be toggled closed with U while it is open', () => {
@@ -1767,6 +1846,28 @@ function makeShootingEngine() {
   engine.time = {
     queueActionTime() {}
   };
+  return engine;
+}
+
+function makeAttackEngine(weaponId) {
+  const engine = makeShootingEngine();
+  engine.activeWeaponId = weaponId;
+  engine.weaponLevels = Object.fromEntries(WEAPON_ORDER.map((id) => [id, 1]));
+  engine.weaponEvolutions = {};
+  engine.weaponMasteries = {};
+  engine.unlockedWeapons = ['basic_knife', weaponId];
+  engine.attackState = createPlayerAttackState();
+  engine.attackOrdinal = 0;
+  engine.fireClockMs = 0;
+  engine.time = new TimeController();
+  engine.state = 'playing';
+  engine.paused = false;
+  engine.upgradeOpen = false;
+  engine.armoryOpen = false;
+  engine.input = { getShootSignal: () => ({ down: false, pressed: false, released: false }) };
+  engine.ui = { showUpgrade() {}, showArmory() {} };
+  engine.refreshUpgradeOptions = () => {};
+  engine.setMessage = () => {};
   return engine;
 }
 
