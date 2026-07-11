@@ -3,6 +3,7 @@ export class InputManager {
     this.target = target;
     this.keys = new Set();
     this.pressedThisFrame = new Set();
+    this.releasedThisFrame = new Set();
     this.mouseDown = false;
     this.pointer = { x: 0, y: 0 };
     this.boundHandlers = [];
@@ -26,7 +27,9 @@ export class InputManager {
     };
 
     const keyup = (event) => {
-      this.keys.delete(event.code);
+      if (this.keys.delete(event.code)) {
+        this.releasedThisFrame.add(event.code);
+      }
     };
 
     const pointermove = (event) => {
@@ -43,6 +46,9 @@ export class InputManager {
     };
 
     const pointerup = () => {
+      if (this.mouseDown) {
+        this.releasedThisFrame.add('PointerPrimary');
+      }
       this.mouseDown = false;
     };
 
@@ -102,8 +108,17 @@ export class InputManager {
     return this.isDown('Space') || this.mouseDown;
   }
 
+  getShootSignal() {
+    return {
+      down: this.wantsShoot(),
+      pressed: this.pressedThisFrame.has('Space') || this.pressedThisFrame.has('PointerPrimary'),
+      released: this.releasedThisFrame.has('Space') || this.releasedThisFrame.has('PointerPrimary')
+    };
+  }
+
   endFrame() {
     this.pressedThisFrame.clear();
+    this.releasedThisFrame.clear();
   }
 }
 
