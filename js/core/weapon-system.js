@@ -1,4 +1,5 @@
 import { clamp, normalize, rotate } from './math.js';
+import { getWeaponEffectProfile } from './weapon-effect-profiles.js';
 
 export const WEAPONS = {
   basic_knife: {
@@ -548,7 +549,8 @@ export function getWeaponStats(weaponId, level = 1, modifiers = {}) {
     pattern: weapon.pattern ?? 'standard',
     evolutionPath: evolution?.path ?? null,
     masteryId: masteryDefinition && evolution ? masteryDefinition.id : null,
-    masteryName: masteryDefinition && evolution ? masteryDefinition.name : null
+    masteryName: masteryDefinition && evolution ? masteryDefinition.name : null,
+    effectProfile: getWeaponEffectProfile(weapon.id)
   };
 }
 
