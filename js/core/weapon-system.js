@@ -7,7 +7,7 @@ export const WEAPONS = {
     rarity: 'common',
     branchName: '生命系',
     branchColor: '#5ee7ff',
-    unlockHint: '初始武器。拾取同系武器棱核可强化。',
+    unlockHint: '初始武器。重复武器棱核会转化为奥术晶核。',
     lore: '最稳定的入门刃，适合把移动、射击和时间脉冲接成节奏。',
     baseDamage: 5,
     baseCooldownMs: 200,
@@ -28,7 +28,7 @@ export const WEAPONS = {
     branchColor: '#ffcd54',
     unlockHint: '精英或第 5 关 Boss 有概率掉落。',
     lore: '棱面会折射行动时间，把短促点射切成密集节拍。',
-    baseDamage: 8,
+    baseDamage: 12,
     baseCooldownMs: 180,
     baseProjectileSpeed: 1000,
     baseSize: 5,
@@ -328,6 +328,118 @@ export const WEAPONS = {
   }
 };
 
+const WEAPON_LEVEL_CURVES = {
+  basic_knife: [
+    {},
+    { damageMultiplier: 1.3 },
+    { damageMultiplier: 1.55, projectileCountBonus: 1 },
+    { damageMultiplier: 1.85, cooldownMultiplier: 0.92, pierceBonus: 1 },
+    { damageMultiplier: 2.2, cooldownMultiplier: 0.85, projectileCountBonus: 1, pierceBonus: 1 }
+  ],
+  combat_knife: [
+    {},
+    { damageMultiplier: 1.33, sizeMultiplier: 1.2 },
+    { damageMultiplier: 1.67, sizeMultiplier: 1.5, pierceBonus: 1 },
+    { damageMultiplier: 2, cooldownMultiplier: 0.9, sizeMultiplier: 1.75, pierceBonus: 1 },
+    { damageMultiplier: 2.5, cooldownMultiplier: 0.8, sizeMultiplier: 2.1, pierceBonus: 2 }
+  ],
+  pierce_lance: [
+    {},
+    { damageMultiplier: 1.35, pierceBonus: 1 },
+    { damageMultiplier: 1.7, sizeMultiplier: 1.15, pierceBonus: 2 },
+    { damageMultiplier: 2.15, cooldownMultiplier: 0.94, pierceBonus: 2, blastRadiusBonus: 12 },
+    { damageMultiplier: 2.7, cooldownMultiplier: 0.88, pierceBonus: 3, blastRadiusBonus: 24 }
+  ],
+  orbit_blade: [
+    {},
+    { damageMultiplier: 1.3, pierceBonus: 1 },
+    { damageMultiplier: 1.6, cooldownMultiplier: 0.92, sizeMultiplier: 1.15, pierceBonus: 1 },
+    { damageMultiplier: 2, cooldownMultiplier: 0.86, sizeMultiplier: 1.3, pierceBonus: 2 },
+    { damageMultiplier: 2.45, cooldownMultiplier: 0.8, sizeMultiplier: 1.45, pierceBonus: 3 }
+  ],
+  scatter_fang: [
+    {},
+    { damageMultiplier: 1.2, projectileCountBonus: 1 },
+    { damageMultiplier: 1.45, projectileCountBonus: 2 },
+    { damageMultiplier: 1.7, cooldownMultiplier: 0.92, projectileCountBonus: 3 },
+    { damageMultiplier: 2, cooldownMultiplier: 0.85, projectileCountBonus: 4 }
+  ],
+  pulse_rifle: [
+    {},
+    { damageMultiplier: 1.25, cooldownMultiplier: 0.9 },
+    { damageMultiplier: 1.5, cooldownMultiplier: 0.8, projectileSpeedMultiplier: 1.15 },
+    { damageMultiplier: 1.8, cooldownMultiplier: 0.72, pierceBonus: 1 },
+    { damageMultiplier: 2.15, cooldownMultiplier: 0.64, projectileSpeedMultiplier: 1.3, pierceBonus: 1 }
+  ],
+  void_repeater: [
+    {},
+    { damageMultiplier: 1.25, slowMsBonus: 180 },
+    { damageMultiplier: 1.5, cooldownMultiplier: 0.9, slowMsBonus: 360 },
+    { damageMultiplier: 1.8, cooldownMultiplier: 0.82, slowMsBonus: 540, pierceBonus: 1 },
+    { damageMultiplier: 2.1, cooldownMultiplier: 0.74, slowMsBonus: 720, pierceBonus: 2 }
+  ],
+  thunder_bow: [
+    {},
+    { damageMultiplier: 1.3, chainRadiusBonus: 16 },
+    { damageMultiplier: 1.65, chainJumpsBonus: 1, chainRadiusBonus: 28 },
+    { damageMultiplier: 2.05, cooldownMultiplier: 0.92, chainJumpsBonus: 1, chainRadiusBonus: 42 },
+    { damageMultiplier: 2.5, cooldownMultiplier: 0.84, chainJumpsBonus: 2, chainRadiusBonus: 56 }
+  ],
+  chrono_cannon: [
+    {},
+    { damageMultiplier: 1.3, blastRadiusBonus: 10 },
+    { damageMultiplier: 1.65, sizeMultiplier: 1.2, blastRadiusBonus: 22 },
+    { damageMultiplier: 2.05, cooldownMultiplier: 0.94, blastRadiusBonus: 36 },
+    { damageMultiplier: 2.5, cooldownMultiplier: 0.88, sizeMultiplier: 1.4, blastRadiusBonus: 54 }
+  ],
+  singularity_lotus: [
+    {},
+    { damageMultiplier: 1.3, pullRadiusBonus: 18, pullStrengthBonus: 4 },
+    { damageMultiplier: 1.6, pullRadiusBonus: 36, pullStrengthBonus: 8 },
+    { damageMultiplier: 1.95, cooldownMultiplier: 0.92, pullRadiusBonus: 54, pullStrengthBonus: 12 },
+    { damageMultiplier: 2.35, cooldownMultiplier: 0.84, pullRadiusBonus: 72, pullStrengthBonus: 18, projectileCountBonus: 1 }
+  ],
+  starfall_staff: [
+    {},
+    { damageMultiplier: 1.3, homingStrengthBonus: 0.8, homingRangeBonus: 40 },
+    { damageMultiplier: 1.6, homingStrengthBonus: 1.6, homingRangeBonus: 80, projectileCountBonus: 1 },
+    { damageMultiplier: 1.95, cooldownMultiplier: 0.9, homingStrengthBonus: 2.4, homingRangeBonus: 120 },
+    { damageMultiplier: 2.3, cooldownMultiplier: 0.82, homingStrengthBonus: 3.2, homingRangeBonus: 160, projectileCountBonus: 1 }
+  ],
+  prism_beam: [
+    {},
+    { damageMultiplier: 1.3, beamThicknessBonus: 3, beamLifeMsBonus: 30 },
+    { damageMultiplier: 1.6, beamLengthBonus: 60, beamThicknessBonus: 5, beamLifeMsBonus: 60 },
+    { damageMultiplier: 1.95, cooldownMultiplier: 0.92, beamLengthBonus: 110, beamThicknessBonus: 7, beamLifeMsBonus: 90, pierceBonus: 2 },
+    { damageMultiplier: 2.35, cooldownMultiplier: 0.84, beamLengthBonus: 170, beamThicknessBonus: 10, beamLifeMsBonus: 130, pierceBonus: 4 }
+  ],
+  rune_codex: [
+    {},
+    { damageMultiplier: 1.25, zoneRadiusBonus: 12, zoneDurationMsBonus: 240 },
+    { damageMultiplier: 1.5, zoneRadiusBonus: 24, zoneDurationMsBonus: 480, zoneTickMsMultiplier: 0.92 },
+    { damageMultiplier: 1.8, cooldownMultiplier: 0.92, zoneRadiusBonus: 38, zoneDurationMsBonus: 720, zoneTickMsMultiplier: 0.82 },
+    { damageMultiplier: 2.15, cooldownMultiplier: 0.84, zoneRadiusBonus: 54, zoneDurationMsBonus: 980, zoneTickMsMultiplier: 0.7 }
+  ],
+  spirit_bell: [
+    {},
+    { damageMultiplier: 1.2, summonFireCooldownMultiplier: 0.9 },
+    { damageMultiplier: 1.45, summonCountBonus: 1, summonFireCooldownMultiplier: 0.82 },
+    { damageMultiplier: 1.75, summonFireCooldownMultiplier: 0.72, projectileSpeedMultiplier: 1.15 },
+    { damageMultiplier: 2.05, summonCountBonus: 2, summonFireCooldownMultiplier: 0.62, projectileSpeedMultiplier: 1.3 }
+  ],
+  corrosive_hex: [
+    {},
+    { damageMultiplier: 1.2, dotDpsBonus: 3, dotMsBonus: 200 },
+    { damageMultiplier: 1.45, dotDpsBonus: 6, dotMsBonus: 400, curseMsBonus: 240 },
+    { damageMultiplier: 1.7, cooldownMultiplier: 0.9, dotDpsBonus: 10, dotMsBonus: 650, curseMsBonus: 480, damageTakenMultiplierBonus: 0.08 },
+    { damageMultiplier: 2, cooldownMultiplier: 0.82, dotDpsBonus: 15, dotMsBonus: 900, curseMsBonus: 760, damageTakenMultiplierBonus: 0.16 }
+  ]
+};
+
+for (const [weaponId, levelCurve] of Object.entries(WEAPON_LEVEL_CURVES)) {
+  WEAPONS[weaponId].levelCurve = levelCurve;
+}
+
 export const WEAPON_ORDER = [
   'basic_knife',
   'combat_knife',
@@ -368,10 +480,29 @@ export function getWeaponStats(weaponId, level = 1, modifiers = {}) {
   const tradeoff = getEvolutionTradeoff(evolution?.path);
   const mastery = evolution ? getMasteryTradeoff(modifiers.masteryId) : getMasteryTradeoff(null);
   const masteryDefinition = WEAPON_MASTERIES.find((entry) => entry.id === modifiers.masteryId) ?? null;
-  const cooldownMultiplier = (modifiers.cooldownMultiplier ?? 1) * tradeoff.cooldownMultiplier * mastery.cooldownMultiplier;
-  const baseDamage = weapon.baseDamage + (safeLevel - 1) * 5;
-  const baseProjectileCount = Math.min(3, safeLevel);
-  const baseProjectileSize = weapon.baseSize + Math.floor((safeLevel - 1) / 2);
+  const growth = weapon.levelCurve[safeLevel - 1];
+  const cooldownMultiplier = (modifiers.cooldownMultiplier ?? 1)
+    * (growth.cooldownMultiplier ?? 1)
+    * tradeoff.cooldownMultiplier
+    * mastery.cooldownMultiplier;
+  const damage = Math.max(1, Math.round(
+    weapon.baseDamage
+    * (growth.damageMultiplier ?? 1)
+    * tradeoff.damageMultiplier
+    * mastery.damageMultiplier
+  ));
+  const projectileCount = (weapon.baseProjectileCount ?? 1)
+    + (growth.projectileCountBonus ?? 0)
+    + tradeoff.projectileCountBonus
+    + mastery.projectileCountBonus;
+  const projectileSize = Math.max(2, Math.round(weapon.baseSize * (growth.sizeMultiplier ?? 1)))
+    + tradeoff.sizeBonus
+    + mastery.sizeBonus;
+  const cooldownMs = Math.max(80, Math.round(weapon.baseCooldownMs * cooldownMultiplier));
+  const projectileSpeed = Math.round(
+    weapon.baseProjectileSpeed
+    * (growth.projectileSpeedMultiplier ?? 1)
+  );
 
   return {
     id: weapon.id,
@@ -383,36 +514,37 @@ export function getWeaponStats(weaponId, level = 1, modifiers = {}) {
     weaponClass: weapon.weaponClass ?? 'projectile',
     damageType: weapon.damageType ?? 'physical',
     level: safeLevel,
-    damage: Math.max(1, Math.round(baseDamage * tradeoff.damageMultiplier * mastery.damageMultiplier)),
-    cooldownMs: Math.max(80, Math.round((weapon.baseCooldownMs - (safeLevel - 1) * 18) * cooldownMultiplier)),
-    projectileSpeed: weapon.baseProjectileSpeed + (safeLevel - 1) * 100,
-    projectileSize: baseProjectileSize + tradeoff.sizeBonus + mastery.sizeBonus,
-    projectileCount: baseProjectileCount + tradeoff.projectileCountBonus + mastery.projectileCountBonus,
+    damage,
+    cooldownMs,
+    projectileSpeed,
+    projectileSize,
+    projectileCount,
+    estimatedDps: Math.round(damage * projectileCount * 1000 / cooldownMs),
     color: evolution?.color ?? weapon.color,
-    pierce: (weapon.pierce ?? 1) + tradeoff.pierceBonus + mastery.pierceBonus,
+    pierce: (weapon.pierce ?? 1) + (growth.pierceBonus ?? 0) + tradeoff.pierceBonus + mastery.pierceBonus,
     returns: Boolean(weapon.returns || tradeoff.returns),
-    blastRadius: (weapon.blastRadius ?? 0) + tradeoff.blastRadiusBonus + mastery.blastRadiusBonus,
-    slowMs: weapon.slowMs ?? 0,
+    blastRadius: (weapon.blastRadius ?? 0) + (growth.blastRadiusBonus ?? 0) + tradeoff.blastRadiusBonus + mastery.blastRadiusBonus,
+    slowMs: (weapon.slowMs ?? 0) + (growth.slowMsBonus ?? 0),
     slowMultiplier: weapon.slowMultiplier ?? 1,
-    chainJumps: weapon.chainJumps ?? 0,
-    chainRadius: weapon.chainRadius ?? 0,
-    pullRadius: weapon.pullRadius ?? 0,
-    pullStrength: weapon.pullStrength ?? 0,
-    homingStrength: weapon.homingStrength ?? 0,
-    homingRange: weapon.homingRange ?? 0,
-    beamLength: weapon.beamLength ?? 0,
-    beamThickness: weapon.beamThickness ?? 0,
-    beamLifeMs: weapon.beamLifeMs ?? 0,
-    zoneRadius: weapon.zoneRadius ?? 0,
-    zoneDurationMs: weapon.zoneDurationMs ?? 0,
-    zoneTickMs: weapon.zoneTickMs ?? 0,
-    summonCount: weapon.summonCount ?? 0,
+    chainJumps: (weapon.chainJumps ?? 0) + (growth.chainJumpsBonus ?? 0),
+    chainRadius: (weapon.chainRadius ?? 0) + (growth.chainRadiusBonus ?? 0),
+    pullRadius: (weapon.pullRadius ?? 0) + (growth.pullRadiusBonus ?? 0),
+    pullStrength: (weapon.pullStrength ?? 0) + (growth.pullStrengthBonus ?? 0),
+    homingStrength: (weapon.homingStrength ?? 0) + (growth.homingStrengthBonus ?? 0),
+    homingRange: (weapon.homingRange ?? 0) + (growth.homingRangeBonus ?? 0),
+    beamLength: (weapon.beamLength ?? 0) + (growth.beamLengthBonus ?? 0),
+    beamThickness: (weapon.beamThickness ?? 0) + (growth.beamThicknessBonus ?? 0),
+    beamLifeMs: (weapon.beamLifeMs ?? 0) + (growth.beamLifeMsBonus ?? 0),
+    zoneRadius: (weapon.zoneRadius ?? 0) + (growth.zoneRadiusBonus ?? 0),
+    zoneDurationMs: (weapon.zoneDurationMs ?? 0) + (growth.zoneDurationMsBonus ?? 0),
+    zoneTickMs: Math.round((weapon.zoneTickMs ?? 0) * (growth.zoneTickMsMultiplier ?? 1)),
+    summonCount: (weapon.summonCount ?? 0) + (growth.summonCountBonus ?? 0),
     summonOrbitRadius: weapon.summonOrbitRadius ?? 0,
-    summonFireCooldownMs: weapon.summonFireCooldownMs ?? 0,
-    dotMs: weapon.dotMs ?? 0,
-    dotDps: weapon.dotDps ?? 0,
-    curseMs: weapon.curseMs ?? 0,
-    damageTakenMultiplier: weapon.damageTakenMultiplier ?? 1,
+    summonFireCooldownMs: Math.round((weapon.summonFireCooldownMs ?? 0) * (growth.summonFireCooldownMultiplier ?? 1)),
+    dotMs: (weapon.dotMs ?? 0) + (growth.dotMsBonus ?? 0),
+    dotDps: (weapon.dotDps ?? 0) + (growth.dotDpsBonus ?? 0),
+    curseMs: (weapon.curseMs ?? 0) + (growth.curseMsBonus ?? 0),
+    damageTakenMultiplier: (weapon.damageTakenMultiplier ?? 1) + (growth.damageTakenMultiplierBonus ?? 0),
     pattern: weapon.pattern ?? 'standard',
     evolutionPath: evolution?.path ?? null,
     masteryId: masteryDefinition && evolution ? masteryDefinition.id : null,
@@ -423,29 +555,30 @@ export function getWeaponStats(weaponId, level = 1, modifiers = {}) {
 export function applyWeaponGemPickup(loadout, weaponId) {
   const weapon = getWeapon(weaponId);
   const currentId = loadout.activeWeaponId;
-  const currentLevel = clamp(Math.floor(loadout.weaponLevels[currentId] ?? 1), 1, 5);
-
-  if (Array.isArray(loadout.unlockedWeapons) && !loadout.unlockedWeapons.includes(weaponId)) {
-    loadout.unlockedWeapons.push(weaponId);
-  }
+  const unlockedWeapons = Array.isArray(loadout.unlockedWeapons) ? loadout.unlockedWeapons : null;
+  const wasUnlocked = weaponId === currentId || unlockedWeapons?.includes(weaponId);
 
   if (weaponId === currentId) {
-    const nextLevel = Math.min(5, currentLevel + 1);
-    loadout.weaponLevels[weaponId] = nextLevel;
     return {
-      mode: nextLevel === currentLevel ? 'overflow' : 'reinforce',
+      mode: 'convert',
       weaponId,
-      level: nextLevel,
+      level: clamp(Math.floor(loadout.weaponLevels[weaponId] ?? 1), 1, 5),
+      reward: { ultimate: 1 },
       weapon
     };
   }
 
-  const switchedLevel = Math.max(1, currentLevel - 1);
+  const activeLevel = clamp(Math.floor(loadout.weaponLevels[currentId] ?? 1), 1, 5);
+  const storedLevel = clamp(Math.floor(loadout.weaponLevels[weaponId] ?? 1), 1, 5);
+  const switchedLevel = wasUnlocked ? storedLevel : Math.max(1, activeLevel - 1);
+  if (unlockedWeapons && !wasUnlocked) {
+    unlockedWeapons.push(weaponId);
+  }
   loadout.activeWeaponId = weaponId;
   loadout.weaponLevels[weaponId] = switchedLevel;
 
   return {
-    mode: 'switch',
+    mode: wasUnlocked ? 'switch' : 'unlock',
     weaponId,
     previousWeaponId: currentId,
     level: switchedLevel,

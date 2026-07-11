@@ -33,7 +33,9 @@
       <div class="hud-group">
         <span>武器 <strong id="weaponValue">符文投射刃 Lv.1</strong></span>
         <span>连击 <strong id="comboValue">0x</strong></span>
-        <button id="openUpgradeBtn" class="hud-button" type="button">升级 U</button>
+        <button id="openUpgradeBtn" class="hud-button upgrade-entry" type="button">
+          升级 U <strong id="upgradeReadyCount" class="upgrade-ready-count" hidden>0</strong>
+        </button>
         <button id="openArmoryBtn" class="hud-button" type="button">图鉴 I</button>
         <button id="toggleCinematicBtn" class="hud-button" type="button">录屏 C</button>
       </div>
@@ -121,6 +123,8 @@
           <button id="closeUpgradeBtn" class="icon-button" aria-label="关闭升级面板">×</button>
         </div>
         <p id="upgradeFeedback" class="upgrade-feedback" data-tone="idle">选择一项强化，消耗对应晶体。</p>
+        <div id="upgradeWallet" class="upgrade-wallet" aria-label="本页材料预算"></div>
+        <p id="upgradeDraftStatus" class="upgrade-draft-status">清理关卡后获得协议强化机会。</p>
         <div id="upgradeOptions" class="upgrade-options"></div>
       </div>
     </section>

@@ -2,7 +2,7 @@ import { ComboTracker } from '../core/combo-tracker.js';
 import { getActionTimeMs } from '../core/action-cost-table.js';
 import { calculateThreat } from '../core/threat-system.js';
 import { TimeController } from '../core/time-controller.js';
-import { createPlayerProgression, applyUpgrade } from '../core/progression.js';
+import { applyUpgrade, createPlayerProgression, createUpgradeDraft, getUpgradeQuote } from '../core/progression.js';
 import { applyWeaponGemPickup, createProjectiles, getNextWeaponId, getWeaponStats, tryEvolveWeapon, WEAPON_MASTERIES, WEAPON_ORDER, WEAPONS } from '../core/weapon-system.js';
 import { clamp, distance, normalize } from '../core/math.js';
 import { resolveIncomingDamage, resolvePlayerProjectileHits } from './combat-system.js';
@@ -182,6 +182,9 @@ export class GameEngine {
     this.combo = new ComboTracker();
     this.progression = createPlayerProgression();
     this.gems = { normal: 0, ultimate: 0, advanced: 0, shield: 0, relic: 0 };
+    this.upgradeDraft = [];
+    this.upgradeDraftCharges = 0;
+    this.upgradeDraftLevel = 1;
     this.weaponLevels = Object.fromEntries(WEAPON_ORDER.map((id) => [id, 1]));
     this.weaponEvolutions = {};
     this.weaponMasteries = {};
@@ -564,16 +567,20 @@ export class GameEngine {
   }
 
   applyPlayerProjectileUpgrades(projectile) {
-    const sizeBonus = this.progression.bulletSizeBonus;
-    if (sizeBonus <= 0) {
+    const sizeMultiplier = this.progression.bladeSizeMultiplier ?? 1;
+    const damageMultiplier = this.progression.bladeDamageMultiplier ?? 1;
+    const pierceBonus = this.progression.bladePierceBonus ?? 0;
+    if (sizeMultiplier <= 1 && damageMultiplier <= 1 && pierceBonus <= 0) {
       return projectile;
     }
 
-    projectile.width += sizeBonus;
-    projectile.height += sizeBonus;
+    projectile.width = Math.round(projectile.width * sizeMultiplier);
+    projectile.height = Math.round(projectile.height * sizeMultiplier);
     if (Number.isFinite(projectile.radius)) {
-      projectile.radius += sizeBonus;
+      projectile.radius = Math.round(projectile.radius * sizeMultiplier);
     }
+    projectile.damage = Math.max(1, Math.round(projectile.damage * damageMultiplier));
+    projectile.pierceLeft = Math.max(1, (projectile.pierceLeft ?? 1) + pierceBonus);
     return projectile;
   }
 
@@ -925,18 +932,15 @@ export class GameEngine {
       this.queueWeaponReveal(result.weapon, result.level);
     }
 
-    if (result.mode === 'reinforce') {
-      this.setMessage(`${weapon.name} 强化至 Lv.${result.level}`, 1800);
+    if (result.mode === 'convert') {
+      this.addGems({ normal: 0, ultimate: result.reward?.ultimate ?? 1, advanced: 0, shield: 0 });
+      this.setMessage(`${weapon.name} 重复棱核转化为${GEM_LABELS.ultimate}，武器等级保持 Lv.${result.level}。`, 1800);
       return;
     }
 
-    if (result.mode === 'overflow') {
-      this.addGems({ normal: 0, ultimate: 1, advanced: 0, shield: 0 });
-      this.setMessage(`${weapon.name} 已满级，武器棱核转化为${GEM_LABELS.ultimate}。`, 1800);
-      return;
-    }
-
-    this.setMessage(`切换武器：${weapon.name} Lv.${result.level}，异色宝石降 1 级。`, 1800);
+    this.setMessage(result.mode === 'unlock'
+      ? `新武器：${weapon.name}，继承锻造等级 Lv.${result.level}。`
+      : `切换武器：${weapon.name} Lv.${result.level}，已保存原有锻造等级。`, 1800);
     this.queueAction('switchWeapon');
   }
 
@@ -1067,7 +1071,26 @@ export class GameEngine {
     if (this.nextLevelDelayMs <= 0) {
       this.level += 1;
       this.spawnLevel();
+      this.grantUpgradeDraft(this.level);
+      this.setMessage('协议强化已就绪，按 U 选择。', 1600);
+      this.audio?.playUpgradeReady?.();
+      this.refreshUpgradeOptions();
     }
+  }
+
+  grantUpgradeDraft(level = this.level) {
+    this.upgradeDraftLevel = level;
+    this.upgradeDraftCharges = Math.min(3, (this.upgradeDraftCharges ?? 0) + 1);
+    this.upgradeDraft = createUpgradeDraft(level, this.progression);
+    return this.getUpgradeDraftState();
+  }
+
+  getUpgradeDraftState() {
+    return {
+      charges: this.upgradeDraftCharges ?? 0,
+      level: this.upgradeDraftLevel ?? this.level,
+      options: [...(this.upgradeDraft ?? [])]
+    };
   }
 
   performUpgrade(upgradeId) {
@@ -1078,9 +1101,50 @@ export class GameEngine {
       return;
     }
 
+    if (request.upgradeId === 'weapon'
+      && request.evolutionRouteId
+      && this.weaponLevels[this.activeWeaponId] >= 5) {
+      const evolution = tryEvolveWeapon(
+        this.activeWeaponId,
+        this.weaponLevels[this.activeWeaponId],
+        this.catalysts,
+        request.evolutionRouteId
+      );
+      if (!evolution) {
+        const feedback = '缺少对应协议催化剂，暂时无法进化。';
+        this.setMessage(feedback, 1200);
+        this.refreshUpgradeOptions();
+        this.ui.setUpgradeFeedback?.(feedback, 'error');
+        return;
+      }
+
+      this.weaponEvolutions[this.activeWeaponId] = evolution;
+      const feedback = `武器进化：${evolution.name}`;
+      this.setMessage(feedback, 1800);
+      this.refreshUpgradeOptions();
+      this.ui.setUpgradeFeedback?.(feedback, 'success');
+      return;
+    }
+
+    const isRegularChoice = request.upgradeId !== 'weapon';
+    if (isRegularChoice
+      && Number.isFinite(this.upgradeDraftCharges)
+      && (this.upgradeDraftCharges <= 0 || !this.upgradeDraft?.includes(request.upgradeId))) {
+      const feedback = this.upgradeDraftCharges <= 0
+        ? '清理下一关后获得新的协议强化机会。'
+        : '本轮只能从三项协议中选择一项。';
+      this.setMessage(feedback, 1200);
+      this.refreshUpgradeOptions();
+      this.ui.setUpgradeFeedback?.(feedback, 'error');
+      return;
+    }
+
     const result = applyUpgrade(this.progression, this.gems, request.upgradeId);
     if (!result.applied) {
-      const feedback = result.reason === 'max-level' ? '当前武器已满级。' : '宝石不足，无法升级。';
+      const required = result.required;
+      const feedback = result.reason === 'max-level'
+        ? `${required?.label ?? '该强化'}已达上限。`
+        : `需要 ${required.cost} 枚${GEM_LABELS[required.gemType]}，当前 ${required.held}，还差 ${required.missing}。${required.sourceHint}`;
       this.setMessage(feedback, 1200);
       this.refreshUpgradeOptions();
       this.ui.setUpgradeFeedback?.(feedback, 'error');
@@ -1109,6 +1173,10 @@ export class GameEngine {
       this.syncPlayerProgression(request.upgradeId);
       feedback = this.getUpgradeSuccessFeedback(request.upgradeId, result.upgrade);
       this.setMessage(feedback, 1200);
+      if (Number.isFinite(this.upgradeDraftCharges)) {
+        this.upgradeDraftCharges = Math.max(0, this.upgradeDraftCharges - 1);
+        this.upgradeDraft = createUpgradeDraft(this.level + 1, this.progression);
+      }
     }
 
     this.refreshUpgradeOptions();
@@ -1154,7 +1222,14 @@ export class GameEngine {
 
   refreshUpgradeOptions() {
     this.syncActiveWeaponProgression();
-    this.ui.updateUpgradeOptions(this.gems, this.progression, this.getWeaponUpgradeState());
+    const weaponUpgrade = this.getWeaponUpgradeState();
+    this.ui.updateUpgradeOptions(
+      this.gems,
+      this.progression,
+      weaponUpgrade,
+      this.getUpgradeDraftState()
+    );
+    this.ui.updateUpgradeReadiness?.(this.getUpgradeReadiness(weaponUpgrade));
   }
 
   syncActiveWeaponProgression() {
@@ -1173,9 +1248,9 @@ export class GameEngine {
 
   getUpgradeSuccessFeedback(upgradeId, upgrade) {
     if (upgradeId === 'bulletSize') {
-      return `${upgrade.label} 已升级：刀气命中范围 +${this.progression.bulletSizeBonus}px。`;
+      return `${upgrade.label} 已升级：${upgrade.currentValue} → ${upgrade.nextValue}。`;
     }
-    return `${upgrade.label} 已升级。`;
+    return `${upgrade.label} 已升级：${upgrade.currentValue} → ${upgrade.nextValue}。`;
   }
 
   getNearestTarget(origin) {
@@ -1241,6 +1316,13 @@ export class GameEngine {
     return evolution ? { ...base, name: evolution.name, color: evolution.color } : base;
   }
 
+  getUpgradeReadiness(weaponUpgrade = this.getWeaponUpgradeState()) {
+    return {
+      draftCharges: this.upgradeDraftCharges ?? 0,
+      forgeReady: isWeaponActionReady(weaponUpgrade, this.gems ?? {})
+    };
+  }
+
   getWeaponUpgradeState() {
     const currentLevel = this.weaponLevels[this.activeWeaponId];
     const nextLevel = Math.min(5, currentLevel + 1);
@@ -1253,7 +1335,18 @@ export class GameEngine {
     const next = currentLevel < 5 ? getWeaponStats(this.activeWeaponId, nextLevel, {
       evolutionRouteId: activeEvolution?.id
     }) : null;
-    const nextEvolution = !activeEvolution && next ? tryEvolveWeapon(this.activeWeaponId, next.level, this.catalysts) : null;
+    const evolutionLevel = next?.level ?? currentLevel;
+    const nextEvolution = !activeEvolution
+      ? tryEvolveWeapon(this.activeWeaponId, evolutionLevel, this.catalysts)
+      : null;
+    const catalystId = WEAPONS[this.activeWeaponId].catalyst;
+    const quoteProgression = this.progression ?? { ...createPlayerProgression(), weaponLevel: currentLevel };
+    quoteProgression.weaponLevel = currentLevel;
+    const forgeQuote = getUpgradeQuote(
+      quoteProgression,
+      this.gems ?? { ultimate: 0 },
+      'weapon'
+    );
 
     return {
       id: this.activeWeaponId,
@@ -1266,15 +1359,26 @@ export class GameEngine {
         damage: current.damage,
         projectileCount: current.projectileCount,
         cooldownMs: current.cooldownMs,
-        projectileSpeed: current.projectileSpeed
+        projectileSpeed: current.projectileSpeed,
+        projectileSize: current.projectileSize,
+        pierce: current.pierce,
+        estimatedDps: current.estimatedDps
       },
       next: next ? {
         level: next.level,
         damage: next.damage,
         projectileCount: next.projectileCount,
         cooldownMs: next.cooldownMs,
-        projectileSpeed: next.projectileSpeed
+        projectileSpeed: next.projectileSpeed,
+        projectileSize: next.projectileSize,
+        pierce: next.pierce,
+        estimatedDps: next.estimatedDps
       } : null,
+      forgeQuote,
+      catalyst: {
+        id: catalystId,
+        owned: (this.catalysts ?? []).includes(catalystId)
+      },
       evolution: activeEvolution ?? nextEvolution,
       evolutionState: activeEvolution ? 'active' : nextEvolution ? 'ready' : 'locked',
       routes: WEAPONS[this.activeWeaponId].evolutions.map((route) => ({
@@ -1325,6 +1429,9 @@ export class GameEngine {
         damage: unlocked ? stats.damage : null,
         cooldownMs: unlocked ? stats.cooldownMs : null,
         projectileCount: unlocked ? stats.projectileCount : null,
+        estimatedDps: unlocked ? stats.estimatedDps : null,
+        projectileSize: unlocked ? stats.projectileSize : null,
+        pierce: unlocked ? stats.pierce : null,
         unlockHint: weapon.unlockHint,
         lore: unlocked ? weapon.lore : '图鉴记录仍是灰色。下一枚武器棱核、遗物密钥或隐藏通道可能会改写它。',
         routes: weapon.evolutions.map((route) => ({
@@ -1488,10 +1595,20 @@ export class GameEngine {
         focusLabel: this.presentationMode ? 'CLIP' : 'PLAY'
       },
       lootReveal: this.lootReveals.at(-1) ?? null,
+      upgradeReadiness: this.getUpgradeReadiness(),
       message: this.message,
       messagePriorityMs: this.messagePriorityMs
     };
   }
+}
+
+function isWeaponActionReady(weapon, gems) {
+  if (!weapon) return false;
+  if (weapon.masteryState === 'ready') {
+    return weapon.masteries.some((mastery) => (gems.advanced ?? 0) >= mastery.cost);
+  }
+  if (weapon.evolutionState === 'ready') return true;
+  return Boolean(weapon.next && weapon.forgeQuote?.affordable);
 }
 
 export function getGemPickupAction(type) {

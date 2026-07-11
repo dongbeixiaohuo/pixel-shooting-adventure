@@ -168,12 +168,12 @@ test('threat score increases with boss, elites, projectiles, and time pressure',
   assert.ok(high.visuals.shake > low.visuals.shake);
 });
 
-test('weapon levels add damage, speed, and capped multishot projectiles', () => {
+test('basic knife follows its authored damage and multishot growth curve', () => {
   const stats = getWeaponStats('basic_knife', 5);
 
-  assert.equal(stats.damage, 25);
-  assert.equal(stats.projectileSpeed, 1200);
-  assert.equal(stats.projectileCount, 3);
+  assert.equal(stats.damage, 11);
+  assert.equal(stats.projectileSpeed, 800);
+  assert.equal(stats.projectileCount, 2);
 
   const bullets = createProjectiles({
     weaponId: 'basic_knife',
@@ -183,10 +183,10 @@ test('weapon levels add damage, speed, and capped multishot projectiles', () => 
     owner: 'player'
   });
 
-  assert.equal(bullets.length, 3);
-  assert.deepEqual(bullets.map((bullet) => bullet.damage), [25, 25, 25]);
-  assert.ok(bullets[0].vy < bullets[1].vy);
-  assert.ok(bullets[2].vy > bullets[1].vy);
+  assert.equal(bullets.length, 2);
+  assert.deepEqual(bullets.map((bullet) => bullet.damage), [11, 11]);
+  assert.ok(bullets[0].vy < 0);
+  assert.ok(bullets[1].vy > 0);
 });
 
 test('weapon families fire distinct projectile patterns beyond renamed stats', () => {
@@ -612,7 +612,7 @@ test('weapon reveal audio varies its signature by weapon class and rarity', () =
   assert.equal(mythicFrequencies.length, 3);
 });
 
-test('matching weapon gems reinforce the current branch', () => {
+test('matching weapon gems convert into forge currency without changing level', () => {
   const loadout = {
     activeWeaponId: 'basic_knife',
     weaponLevels: {
@@ -623,14 +623,16 @@ test('matching weapon gems reinforce the current branch', () => {
 
   const result = applyWeaponGemPickup(loadout, 'basic_knife');
 
-  assert.equal(result.mode, 'reinforce');
+  assert.equal(result.mode, 'convert');
+  assert.deepEqual(result.reward, { ultimate: 1 });
   assert.equal(loadout.activeWeaponId, 'basic_knife');
-  assert.equal(loadout.weaponLevels.basic_knife, 3);
+  assert.equal(loadout.weaponLevels.basic_knife, 2);
 });
 
-test('different weapon gems switch branch and lower one level', () => {
+test('first-time weapon pickup inherits active weapon level minus one', () => {
   const loadout = {
     activeWeaponId: 'basic_knife',
+    unlockedWeapons: ['basic_knife'],
     weaponLevels: {
       basic_knife: 5,
       combat_knife: 1
@@ -639,9 +641,34 @@ test('different weapon gems switch branch and lower one level', () => {
 
   const result = applyWeaponGemPickup(loadout, 'combat_knife');
 
-  assert.equal(result.mode, 'switch');
+  assert.equal(result.mode, 'unlock');
   assert.equal(loadout.activeWeaponId, 'combat_knife');
   assert.equal(loadout.weaponLevels.combat_knife, 4);
+});
+
+test('first-time weapon inheritance never drops below level one', () => {
+  const loadout = {
+    activeWeaponId: 'basic_knife',
+    unlockedWeapons: ['basic_knife'],
+    weaponLevels: { basic_knife: 1, combat_knife: 1 }
+  };
+
+  applyWeaponGemPickup(loadout, 'combat_knife');
+
+  assert.equal(loadout.weaponLevels.combat_knife, 1);
+});
+
+test('owned weapon keeps its higher saved level when switched back', () => {
+  const loadout = {
+    activeWeaponId: 'basic_knife',
+    unlockedWeapons: ['basic_knife', 'combat_knife'],
+    weaponLevels: { basic_knife: 2, combat_knife: 5 }
+  };
+
+  const result = applyWeaponGemPickup(loadout, 'combat_knife');
+
+  assert.equal(result.mode, 'switch');
+  assert.equal(loadout.weaponLevels.combat_knife, 5);
 });
 
 test('weapon evolution requires the paired catalyst and max weapon level', () => {
@@ -1561,7 +1588,7 @@ test('max level weapon upgrades do not consume ultimate gems', () => {
   assert.equal(gems.ultimate, 2);
 });
 
-test('time blade size upgrade visibly enlarges blades without resizing the player', () => {
+test('prism blade width upgrade enlarges and empowers blades without resizing the player', () => {
   const engine = Object.create(GameEngine.prototype);
   engine.progression = createPlayerProgression();
   engine.gems = { normal: 2, ultimate: 0, advanced: 0, shield: 0 };
@@ -1604,11 +1631,13 @@ test('time blade size upgrade visibly enlarges blades without resizing the playe
   engine.tryShoot();
 
   const baseSize = getWeaponStats('basic_knife', 1).projectileSize;
+  const baseDamage = getWeaponStats('basic_knife', 1).damage;
   assert.equal(engine.progression.bulletSizeBonus, 2);
   assert.equal(engine.player.width, 20);
   assert.equal(engine.player.height, 20);
-  assert.equal(engine.playerProjectiles[0].width, baseSize + 2);
-  assert.equal(engine.playerProjectiles[0].height, baseSize + 2);
+  assert.ok(engine.playerProjectiles[0].width > baseSize);
+  assert.ok(engine.playerProjectiles[0].height > baseSize);
+  assert.ok(engine.playerProjectiles[0].damage > baseDamage);
 });
 
 test('upgrade menu can be toggled closed with U while it is open', () => {
