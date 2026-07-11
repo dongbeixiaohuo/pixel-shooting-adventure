@@ -402,9 +402,9 @@ function renderWeaponUpgradeCard(gems, weapon) {
   const branchColor = escapeHtml(weapon.branchColor ?? '#49a7ff');
   const actionReady = isWeaponCardReady(gems, weapon);
   const actionLabel = weapon.masteryState === 'ready'
-    ? '可选择终局专精'
+    ? actionReady ? '可选择终局专精' : '专精材料不足'
     : weapon.evolutionState === 'ready'
-      ? '可进化'
+      ? actionReady ? '可进化' : '进化材料不足'
       : actionReady ? '可锻造' : '锻造准备中';
 
   return `
@@ -490,7 +490,9 @@ function isWeaponCardReady(gems, weapon) {
   if (weapon.masteryState === 'ready') {
     return weapon.masteries.some((mastery) => (gems.advanced ?? 0) >= mastery.cost);
   }
-  if (weapon.evolutionState === 'ready') return true;
+  if (weapon.evolutionState === 'ready') {
+    return weapon.level >= weapon.maxLevel || Boolean(weapon.forgeQuote?.affordable);
+  }
   return Boolean(weapon.next && weapon.forgeQuote?.affordable);
 }
 

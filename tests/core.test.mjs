@@ -1673,6 +1673,7 @@ test('resetting a run clears shot cooldown so restarted games can fire immediate
   engine.messagePriorityMs = 0;
   engine.lastShotAt = 5000;
   engine.skillReadyAt = 8000;
+  engine.lastForgeReady = true;
   engine.particles = {
     burst() {},
     text() {}
@@ -1682,6 +1683,7 @@ test('resetting a run clears shot cooldown so restarted games can fire immediate
 
   assert.equal(engine.lastShotAt, -Infinity);
   assert.equal(engine.skillReadyAt, 0);
+  assert.equal(engine.lastForgeReady, false);
 
   engine.tryShoot();
 

@@ -259,6 +259,25 @@ test('affordable weapon upgrade presents an explicit forge call to action', () =
   assert.match(ui.refs.upgradeOptions.innerHTML, /立即锻造 Lv\.2 → Lv\.3/);
 });
 
+test('owned catalyst does not mark a level four weapon ready without forge currency', () => {
+  const engine = makeForgeEngine({ level: 4, catalysts: ['speed_core'] });
+  const weapon = engine.getWeaponUpgradeState();
+
+  assert.equal(weapon.evolutionState, 'ready');
+  assert.equal(engine.getUpgradeReadiness(weapon).forgeReady, false);
+
+  const ui = Object.create(UIController.prototype);
+  ui.refs = {
+    upgradeWallet: { innerHTML: '' },
+    upgradeDraftStatus: { textContent: '' },
+    upgradeOptions: { innerHTML: '' }
+  };
+  ui.updateUpgradeOptions(engine.gems, engine.progression, weapon, { charges: 0, options: [] });
+
+  assert.doesNotMatch(ui.refs.upgradeOptions.innerHTML, /data-ready="true"/);
+  assert.match(ui.refs.upgradeOptions.innerHTML, /进化材料不足/);
+});
+
 test('forge success and denied purchases emit distinct audio events', () => {
   const events = [];
   const engine = makeForgeEngine({ level: 1, catalysts: [] });

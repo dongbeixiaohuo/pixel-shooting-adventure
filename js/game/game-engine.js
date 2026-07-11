@@ -58,6 +58,7 @@ export class GameEngine {
     this.lastFrameAt = 0;
     this.lastShotAt = -Infinity;
     this.skillReadyAt = 0;
+    this.lastForgeReady = false;
     this.diagnosticsVisible = false;
     this.message = '选择模式开始。';
     this.messagePriorityMs = 0;
@@ -177,6 +178,7 @@ export class GameEngine {
     this.nextLevelDelayMs = 0;
     this.lastShotAt = -Infinity;
     this.skillReadyAt = 0;
+    this.lastForgeReady = false;
     this.messagePriorityMs = 0;
     this.time = new TimeController();
     this.combo = new ComboTracker();
@@ -1647,7 +1649,9 @@ function isWeaponActionReady(weapon, gems) {
   if (weapon.masteryState === 'ready') {
     return weapon.masteries.some((mastery) => (gems.advanced ?? 0) >= mastery.cost);
   }
-  if (weapon.evolutionState === 'ready') return true;
+  if (weapon.evolutionState === 'ready') {
+    return weapon.level >= weapon.maxLevel || Boolean(weapon.forgeQuote?.affordable);
+  }
   return Boolean(weapon.next && weapon.forgeQuote?.affordable);
 }
 

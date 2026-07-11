@@ -59,7 +59,9 @@ export function createEnemy(typeId, { level, index, theme, encounterRule = null 
     throw new Error(`Unknown enemy type: ${typeId}`);
   }
 
-  const scale = 1 + level * 0.08;
+  const scale = 1
+    + Math.min(level, 20) * 0.045
+    + Math.max(0, level - 20) * 0.025;
   const size = base.size;
   const rule = getEncounterRuleModifiers(encounterRule);
   const maxHealth = Math.round(base.health * scale * rule.healthMultiplier);
