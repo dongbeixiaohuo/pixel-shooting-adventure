@@ -38,3 +38,72 @@ test('nearby gems rotate and move toward the player', () => {
   assert.ok(gems[0].rotation > 0);
   assert.ok(gems[0].x < 80);
 });
+
+test('motion samples bounded trails, bottle height, and expiration callbacks', () => {
+  const expired = [];
+  const projectiles = [{
+    x: 0,
+    y: 0,
+    vx: 100,
+    vy: 0,
+    width: 6,
+    height: 6,
+    ageMs: 0,
+    lifeMs: 100,
+    maxLifeMs: 100,
+    pierceLeft: 1,
+    trail: [],
+    trailMaxSegments: 3,
+    arcHeight: 30
+  }];
+
+  updateProjectiles(projectiles, 50, { x: 0, y: 0, width: 20, height: 20 }, {
+    onExpire: (entry) => expired.push(entry)
+  });
+  assert.ok(projectiles[0].visualOffsetY < 0);
+  assert.ok(projectiles[0].trail.length <= 3);
+
+  updateProjectiles(projectiles, 60, { x: 0, y: 0, width: 20, height: 20 }, {
+    onExpire: (entry) => expired.push(entry)
+  });
+  assert.equal(projectiles.length, 0);
+  assert.equal(expired.length, 1);
+});
+
+test('spiral motion offsets its base path and returning projectiles expose inbound phase', () => {
+  const spiral = [{
+    x: 0,
+    y: 0,
+    vx: 100,
+    vy: 0,
+    width: 6,
+    height: 6,
+    ageMs: 0,
+    lifeMs: 1000,
+    maxLifeMs: 1000,
+    pierceLeft: 1,
+    spiralAmplitude: 24,
+    spiralPhase: Math.PI / 4
+  }];
+  updateProjectiles(spiral, 100, { x: 0, y: 0, width: 20, height: 20 });
+  assert.ok(Math.hypot(spiral[0].visualOffsetX ?? 0, spiral[0].visualOffsetY ?? 0) > 0);
+
+  const returning = [{
+    x: 200,
+    y: 0,
+    vx: 100,
+    vy: 0,
+    width: 4,
+    height: 4,
+    lifeMs: 400,
+    maxLifeMs: 1000,
+    ageMs: 600,
+    returns: true,
+    returnPhase: 'outbound',
+    pierceLeft: 2,
+    hitTimes: new Map([['old', 1]])
+  }];
+  updateProjectiles(returning, 16, { x: 0, y: 0, width: 20, height: 20 });
+  assert.equal(returning[0].returnPhase, 'inbound');
+  assert.equal(returning[0].hitTimes.size, 0);
+});

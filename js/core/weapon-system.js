@@ -644,7 +644,7 @@ export function createProjectiles(options) {
         pattern: stats.pattern,
         evolutionPath: stats.evolutionPath,
         ageMs: 0,
-        ...createAttackMetadata(stats, options)
+        ...createAttackMetadata(stats, options, 3000)
       };
     });
   });
@@ -653,6 +653,7 @@ export function createProjectiles(options) {
 function createBeamProjectiles(stats, options, direction, origins) {
   const length = stats.beamLength + (stats.level - 1) * 18;
   const thickness = Math.max(6, stats.beamThickness + Math.floor((stats.level - 1) / 2));
+  const lifeMs = stats.beamLifeMs || 180;
   const facing = direction.x < 0 ? -1 : 1;
   return origins.map((originOffset) => ({
     owner: options.owner ?? 'player',
@@ -668,19 +669,20 @@ function createBeamProjectiles(stats, options, direction, origins) {
     vy: 0,
     damage: scaleDamage(stats.damage * (options.damageScale ?? 1)),
     color: stats.color,
-    lifeMs: stats.beamLifeMs || 180,
+    lifeMs,
     pierceLeft: Math.max(stats.pierce, 4),
     beam: true,
     blastRadius: stats.blastRadius,
     evolutionPath: stats.evolutionPath,
     ageMs: 0,
-    ...createAttackMetadata(stats, options)
+    ...createAttackMetadata(stats, options, lifeMs)
   }));
 }
 
 function createZoneProjectiles(stats, options, direction, origins) {
   const radius = stats.zoneRadius + (stats.level - 1) * 4;
   const offset = 78;
+  const lifeMs = stats.zoneDurationMs || 1600;
   return origins.map((originOffset) => ({
     owner: options.owner ?? 'player',
     weaponId: stats.id,
@@ -695,7 +697,7 @@ function createZoneProjectiles(stats, options, direction, origins) {
     vy: 0,
     damage: scaleDamage(stats.damage * (options.damageScale ?? 1)),
     color: stats.color,
-    lifeMs: stats.zoneDurationMs || 1600,
+    lifeMs,
     pierceLeft: 999,
     zone: true,
     zoneRadius: radius,
@@ -704,7 +706,7 @@ function createZoneProjectiles(stats, options, direction, origins) {
     blastRadius: stats.blastRadius,
     evolutionPath: stats.evolutionPath,
     ageMs: 0,
-    ...createAttackMetadata(stats, options)
+    ...createAttackMetadata(stats, options, lifeMs)
   }));
 }
 
@@ -739,13 +741,14 @@ function createSummonProjectiles(stats, options, origins) {
         summonedBoltSpeed: stats.projectileSpeed,
         evolutionPath: stats.evolutionPath,
         ageMs: 0,
-        ...createAttackMetadata(stats, options)
+        ...createAttackMetadata(stats, options, 5200)
       };
     });
   });
 }
 
-function createAttackMetadata(stats, options) {
+function createAttackMetadata(stats, options, maxLifeMs) {
+  const profile = stats.effectProfile;
   return {
     attackId: options.attackId ?? `${stats.id}:preview`,
     attackOrdinal: options.attackOrdinal ?? 0,
@@ -753,7 +756,14 @@ function createAttackMetadata(stats, options) {
     baseAttackDamage: stats.damage,
     chargeRatio: options.release?.chargeRatio ?? 0,
     finisherDamageScale: options.release?.finisherDamageScale ?? 0,
-    targetPoint: options.targetPoint ? { ...options.targetPoint } : null
+    targetPoint: options.targetPoint ? { ...options.targetPoint } : null,
+    visualType: profile.projectileVisual,
+    trailType: profile.trailVisual.type,
+    trailMaxSegments: profile.trailVisual.maxSegments,
+    trail: [],
+    impactVisual: profile.impactVisual,
+    finisherType: profile.finisher.type,
+    maxLifeMs
   };
 }
 

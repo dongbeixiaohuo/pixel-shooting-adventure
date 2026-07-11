@@ -1,4 +1,4 @@
-import { distance, normalize } from '../core/math.js';
+import { clamp, distance, normalize } from '../core/math.js';
 import { WORLD } from './world-data.js';
 
 export function updateProjectiles(projectiles, deltaMs, player, options = {}) {
@@ -7,7 +7,9 @@ export function updateProjectiles(projectiles, deltaMs, player, options = {}) {
 
     applyHoming(projectile, deltaMs, options.targets ?? []);
 
-    if (projectile.returns && projectile.ageMs > projectile.lifeMs * 0.48) {
+    const totalLifeMs = projectile.maxLifeMs ?? projectile.ageMs + projectile.lifeMs;
+    const progress = clamp(projectile.ageMs / Math.max(1, totalLifeMs), 0, 1);
+    if (projectile.returns && progress >= 0.5 && projectile.returnPhase !== 'inbound') {
       const toPlayer = normalize({
         x: player.x + player.width / 2 - projectile.x,
         y: player.y + player.height / 2 - projectile.y
@@ -15,17 +17,62 @@ export function updateProjectiles(projectiles, deltaMs, player, options = {}) {
       const speed = Math.hypot(projectile.vx, projectile.vy);
       projectile.vx = toPlayer.x * speed;
       projectile.vy = toPlayer.y * speed;
+      projectile.returnPhase = 'inbound';
+      projectile.hitTimes?.clear?.();
+    } else if (projectile.returns && !projectile.returnPhase) {
+      projectile.returnPhase = 'outbound';
     }
 
     projectile.x += projectile.vx * deltaMs / 1000;
     projectile.y += projectile.vy * deltaMs / 1000;
+    updateVisualMotion(projectile, progress);
+    sampleTrail(projectile);
     projectile.lifeMs -= deltaMs;
   }
 
   for (let i = projectiles.length - 1; i >= 0; i -= 1) {
     if (!shouldKeepProjectile(projectiles[i])) {
+      const projectile = projectiles[i];
+      if (projectile.lifeMs <= 0 && !projectile.expireNotified) {
+        projectile.expireNotified = true;
+        options.onExpire?.(projectile);
+      }
       projectiles.splice(i, 1);
     }
+  }
+}
+
+function updateVisualMotion(projectile, progress) {
+  projectile.visualOffsetX = 0;
+  projectile.visualOffsetY = 0;
+
+  if ((projectile.arcHeight ?? 0) > 0) {
+    projectile.visualOffsetY = -Math.sin(Math.PI * progress) * projectile.arcHeight;
+  }
+
+  if ((projectile.spiralAmplitude ?? 0) > 0) {
+    const direction = normalize({ x: projectile.vx, y: projectile.vy });
+    const offset = Math.sin(progress * Math.PI * 4 + (projectile.spiralPhase ?? 0))
+      * projectile.spiralAmplitude
+      * (1 - progress);
+    projectile.visualOffsetX += -direction.y * offset;
+    projectile.visualOffsetY += direction.x * offset;
+  }
+}
+
+function sampleTrail(projectile) {
+  const maxSegments = projectile.trailMaxSegments ?? 0;
+  if (!Array.isArray(projectile.trail) || maxSegments <= 0) {
+    return;
+  }
+
+  const sample = { x: projectile.x, y: projectile.y };
+  const previous = projectile.trail.at(-1);
+  if (!previous || distance(previous, sample) >= 4) {
+    projectile.trail.push(sample);
+  }
+  while (projectile.trail.length > maxSegments) {
+    projectile.trail.shift();
   }
 }
 

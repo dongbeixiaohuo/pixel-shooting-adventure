@@ -58,9 +58,12 @@ export function resolvePlayerProjectileHits(options) {
 
     for (let e = enemies.length - 1; e >= 0; e -= 1) {
       const enemy = enemies[e];
-      if (!rectsIntersect(bullet, enemy)) continue;
+      if (bullet.targetOnly && bullet.targetOnly !== enemy) continue;
+      if (!canHitTargetAgain(bullet, enemy)) continue;
+      if (!projectileIntersectsTarget(bullet, enemy)) continue;
 
       hit = true;
+      recordProjectileHit(bullet, enemy);
       const damage = getProjectileDamageAgainstEnemy(enemy, bullet.damage);
       enemy.health -= damage;
       bullet.pierceLeft -= 1;
@@ -104,8 +107,16 @@ export function resolvePlayerProjectileHits(options) {
       break;
     }
 
-    if (!hit && !bossDefeated && boss && rectsIntersect(bullet, boss)) {
+    if (
+      !hit
+      && !bossDefeated
+      && boss
+      && (!bullet.targetOnly || bullet.targetOnly === boss)
+      && canHitTargetAgain(bullet, boss)
+      && projectileIntersectsTarget(bullet, boss)
+    ) {
       hit = true;
+      recordProjectileHit(bullet, boss);
       boss.health -= bullet.damage;
       bullet.pierceLeft -= 1;
       onDamageText?.(boss, bullet.damage);
@@ -165,6 +176,69 @@ export function getProjectileDamageAgainstEnemy(enemy, damage) {
 
   const reduction = clamp(enemy.shieldDamageReduction ?? 0.55, 0, 0.85);
   return Math.max(1, Math.ceil(cursedDamage * (1 - reduction)));
+}
+
+export function projectileIntersectsTarget(projectile, target) {
+  if (projectile.shape === 'arc') {
+    const center = getCenter(target);
+    const dx = center.x - projectile.centerX;
+    const dy = center.y - projectile.centerY;
+    const targetRadius = Math.max(target.width ?? 0, target.height ?? 0) / 2;
+    const radialHit = Math.hypot(dx, dy) <= projectile.arcRadius + targetRadius;
+    const delta = normalizeAngle(Math.atan2(dy, dx) - projectile.angle);
+    return radialHit && Math.abs(delta) <= projectile.arcWidth / 2;
+  }
+
+  if (projectile.shape === 'line') {
+    const center = getCenter(target);
+    const targetRadius = Math.max(target.width ?? 0, target.height ?? 0) / 2;
+    return distanceToSegment(
+      center.x,
+      center.y,
+      projectile.startX,
+      projectile.startY,
+      projectile.endX,
+      projectile.endY
+    ) <= projectile.lineWidth / 2 + targetRadius;
+  }
+
+  if ((projectile.zoneRadius ?? 0) > 0) {
+    return getCenterDistance(projectile, target) <= projectile.zoneRadius;
+  }
+
+  return rectsIntersect(projectile, target);
+}
+
+function normalizeAngle(value) {
+  return Math.atan2(Math.sin(value), Math.cos(value));
+}
+
+function distanceToSegment(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lengthSquared = dx * dx + dy * dy || 1;
+  const ratio = clamp(((px - x1) * dx + (py - y1) * dy) / lengthSquared, 0, 1);
+  return Math.hypot(px - (x1 + dx * ratio), py - (y1 + dy * ratio));
+}
+
+function canHitTargetAgain(projectile, target) {
+  if (!Number.isFinite(projectile.hitIntervalMs) && projectile.hitIntervalMs !== Infinity) {
+    return true;
+  }
+  projectile.hitTimes ??= new Map();
+  const lastHitAt = projectile.hitTimes.get(target);
+  if (lastHitAt === undefined) {
+    return true;
+  }
+  return (projectile.ageMs ?? 0) - lastHitAt >= projectile.hitIntervalMs;
+}
+
+function recordProjectileHit(projectile, target) {
+  if (!Number.isFinite(projectile.hitIntervalMs) && projectile.hitIntervalMs !== Infinity) {
+    return;
+  }
+  projectile.hitTimes ??= new Map();
+  projectile.hitTimes.set(target, projectile.ageMs ?? 0);
 }
 
 function applyDirectProjectileEffects(target, projectile, onImpactEffect) {

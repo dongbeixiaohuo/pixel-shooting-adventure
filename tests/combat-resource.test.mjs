@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { applyPlayerDamage, resolveIncomingDamage, resolvePlayerProjectileHits } from '../js/game/combat-system.js';
+import { applyPlayerDamage, projectileIntersectsTarget, resolveIncomingDamage, resolvePlayerProjectileHits } from '../js/game/combat-system.js';
 import { addGems, collectGems, createGemDrop, createWeaponGemDrop, getBossGemDrops, getEnemyGemDrops } from '../js/game/resource-system.js';
 
 test('shield charge absorbs one player hit before health is reduced', () => {
@@ -118,6 +118,51 @@ test('player projectiles damage and remove defeated enemies', () => {
   assert.equal(projectiles.length, 0);
   assert.equal(enemies.length, 0);
   assert.equal(defeated.length, 1);
+});
+
+test('arc and line projectiles use geometric collision instead of their bounding box', () => {
+  const target = { x: 88, y: 88, width: 24, height: 24 };
+  assert.equal(projectileIntersectsTarget({
+    shape: 'arc',
+    centerX: 50,
+    centerY: 100,
+    arcRadius: 58,
+    arcWidth: Math.PI / 2,
+    angle: 0
+  }, target), true);
+
+  assert.equal(projectileIntersectsTarget({
+    shape: 'line',
+    startX: 0,
+    startY: 0,
+    endX: 120,
+    endY: 0,
+    lineWidth: 8
+  }, { x: 50, y: 20, width: 8, height: 8 }), false);
+});
+
+test('projectile hit intervals prevent accidental frame-by-frame damage on one target', () => {
+  const target = { x: 8, y: 8, width: 20, height: 20, health: 100, maxHealth: 100 };
+  const projectile = {
+    x: 10,
+    y: 10,
+    width: 6,
+    height: 6,
+    damage: 10,
+    pierceLeft: 99,
+    ageMs: 0,
+    hitIntervalMs: 100,
+    hitTimes: new Map()
+  };
+
+  resolvePlayerProjectileHits({ projectiles: [projectile], enemies: [target], boss: null });
+  projectile.ageMs = 50;
+  resolvePlayerProjectileHits({ projectiles: [projectile], enemies: [target], boss: null });
+  assert.equal(target.health, 90);
+
+  projectile.ageMs = 100;
+  resolvePlayerProjectileHits({ projectiles: [projectile], enemies: [target], boss: null });
+  assert.equal(target.health, 80);
 });
 
 test('near-miss enemy projectiles create a perfect dodge counter window', () => {

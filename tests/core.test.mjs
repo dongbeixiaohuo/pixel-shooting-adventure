@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { ACTION_COSTS, getActionTimeMs } from '../js/core/action-cost-table.js';
+import { getWeaponEffectProfile } from '../js/core/weapon-effect-profiles.js';
 import { TimeController } from '../js/core/time-controller.js';
 import { calculateThreat } from '../js/core/threat-system.js';
 import { applyWeaponGemPickup, createProjectiles, getWeaponStats, tryEvolveWeapon, WEAPON_ORDER, WEAPONS } from '../js/core/weapon-system.js';
@@ -1723,6 +1724,22 @@ test('prism blade width upgrade enlarges and empowers blades without resizing th
   assert.ok(engine.playerProjectiles[0].width > baselineProjectile.width);
   assert.ok(engine.playerProjectiles[0].height > baselineProjectile.height);
   assert.ok(engine.playerProjectiles[0].damage > baselineProjectile.damage);
+});
+
+test('every weapon projectile carries its declared visual and bounded trail', () => {
+  for (const weaponId of WEAPON_ORDER) {
+    const projectile = createProjectiles({
+      weaponId,
+      level: 1,
+      origin: { x: 100, y: 100 },
+      direction: { x: 1, y: 0 },
+      targetPoint: { x: 260, y: 100 }
+    })[0];
+    const profile = getWeaponEffectProfile(weaponId);
+    assert.equal(projectile.visualType, profile.projectileVisual);
+    assert.ok(projectile.trailMaxSegments <= (profile.highRate ? 5 : 10));
+    assert.deepEqual(projectile.trail, []);
+  }
 });
 
 test('upgrade menu can be toggled closed with U while it is open', () => {
