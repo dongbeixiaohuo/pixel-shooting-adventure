@@ -621,6 +621,15 @@ export function createProjectiles(options) {
   if (stats.id === 'chrono_cannon') {
     return createChronoCannonProjectiles(stats, attackOptions, direction, origins);
   }
+  if (stats.id === 'singularity_lotus') {
+    return createSingularityLotusProjectiles(stats, attackOptions, direction, origins);
+  }
+  if (stats.id === 'starfall_staff') {
+    return createStarfallProjectiles(stats, attackOptions, origins);
+  }
+  if (stats.id === 'corrosive_hex') {
+    return createCorrosiveHexProjectiles(stats, attackOptions, direction, origins);
+  }
 
   if (stats.weaponClass === 'beam') {
     return createBeamProjectiles(stats, attackOptions, direction, origins);
@@ -684,41 +693,67 @@ function createBeamProjectiles(stats, options, direction, origins) {
   const thickness = Math.max(6, stats.beamThickness + Math.floor((stats.level - 1) / 2));
   const lifeMs = stats.beamLifeMs || 180;
   const facing = direction.x < 0 ? -1 : 1;
-  return origins.map((originOffset) => ({
-    owner: options.owner ?? 'player',
-    weaponId: stats.id,
-    weaponClass: stats.weaponClass,
-    damageType: stats.damageType,
-    x: facing > 0 ? options.origin.x : options.origin.x - length,
-    y: options.origin.y + originOffset - thickness / 2,
-    width: length,
-    height: thickness,
-    radius: thickness / 2,
-    vx: 0,
-    vy: 0,
-    damage: scaleDamage(stats.damage * (options.damageScale ?? 1)),
-    color: stats.color,
-    lifeMs,
-    pierceLeft: Math.max(stats.pierce, 4),
-    beam: true,
-    blastRadius: stats.blastRadius,
-    evolutionPath: stats.evolutionPath,
-    ageMs: 0,
-    ...createAttackMetadata(stats, options, lifeMs)
-  }));
+  const pierce = Math.max(stats.pierce, 4);
+  return origins.map((originOffset) => {
+    const x = facing > 0 ? options.origin.x : options.origin.x - length;
+    const y = options.origin.y + originOffset - thickness / 2;
+    return {
+      owner: options.owner ?? 'player',
+      weaponId: stats.id,
+      weaponClass: stats.weaponClass,
+      damageType: stats.damageType,
+      x,
+      y,
+      width: length,
+      height: thickness,
+      radius: thickness / 2,
+      vx: 0,
+      vy: 0,
+      damage: scaleDamage(stats.damage * (options.damageScale ?? 1)),
+      color: stats.color,
+      lifeMs,
+      pierceLeft: pierce,
+      beam: true,
+      deferRemovalOnDeplete: true,
+      direction,
+      blastRadius: stats.blastRadius,
+      hitIntervalMs: Math.max(24, Math.floor(lifeMs / pierce)),
+      hitTimes: new Map(),
+      evolutionPath: stats.evolutionPath,
+      terminalEvent: {
+        kind: 'prism_afterimage',
+        weaponId: stats.id,
+        attackId: options.attackId,
+        x: x + length / 2,
+        y: y + thickness / 2,
+        damage: 0,
+        durationMs: 120,
+        lineLength: length,
+        lineWidth: thickness,
+        direction,
+        layer: 'ground'
+      },
+      ageMs: 0,
+      ...createAttackMetadata(stats, options, lifeMs)
+    };
+  });
 }
 
 function createZoneProjectiles(stats, options, direction, origins) {
   const radius = stats.zoneRadius + (stats.level - 1) * 4;
   const offset = 78;
   const lifeMs = stats.zoneDurationMs || 1600;
+  const targetPoint = options.targetPoint ?? {
+    x: options.origin.x + direction.x * offset,
+    y: options.origin.y + direction.y * offset
+  };
   return origins.map((originOffset) => ({
     owner: options.owner ?? 'player',
     weaponId: stats.id,
     weaponClass: stats.weaponClass,
     damageType: stats.damageType,
-    x: options.origin.x + direction.x * offset - radius,
-    y: options.origin.y + direction.y * offset + originOffset - radius,
+    x: targetPoint.x - radius,
+    y: targetPoint.y + originOffset - radius,
     width: radius * 2,
     height: radius * 2,
     radius,
@@ -731,9 +766,23 @@ function createZoneProjectiles(stats, options, direction, origins) {
     zone: true,
     zoneRadius: radius,
     zoneTickMs: stats.zoneTickMs || 420,
+    zonePulseLimit: 5,
+    zonePulseCount: 0,
+    zoneNodeIndex: 0,
     lastZonePulseAt: -Infinity,
+    persistentType: 'rune_zone',
     blastRadius: stats.blastRadius,
     evolutionPath: stats.evolutionPath,
+    terminalEvent: {
+      kind: 'codex_collapse',
+      weaponId: stats.id,
+      attackId: options.attackId,
+      x: targetPoint.x,
+      y: targetPoint.y + originOffset,
+      damage: scaleDamage(stats.damage * 0.8),
+      radius,
+      layer: 'combat'
+    },
     ageMs: 0,
     ...createAttackMetadata(stats, options, lifeMs)
   }));
@@ -745,13 +794,15 @@ function createSummonProjectiles(stats, options, origins) {
     return Array.from({ length: count }, (_, index) => {
       const angle = (index / count) * Math.PI * 2 + originOffset * 0.05;
       const radius = stats.summonOrbitRadius || 42;
+      const x = options.origin.x + Math.cos(angle) * radius;
+      const y = options.origin.y + Math.sin(angle) * radius;
       return {
         owner: options.owner ?? 'player',
         weaponId: stats.id,
         weaponClass: stats.weaponClass,
         damageType: stats.damageType,
-        x: options.origin.x + Math.cos(angle) * radius,
-        y: options.origin.y + Math.sin(angle) * radius,
+        x,
+        y,
         width: stats.projectileSize + 4,
         height: stats.projectileSize + 4,
         radius: stats.projectileSize + 2,
@@ -769,6 +820,16 @@ function createSummonProjectiles(stats, options, origins) {
         summonCooldownMs: 0,
         summonedBoltSpeed: stats.projectileSpeed,
         evolutionPath: stats.evolutionPath,
+        terminalEvent: {
+          kind: 'spirit_return',
+          weaponId: stats.id,
+          attackId: options.attackId,
+          x,
+          y,
+          damage: 0,
+          durationMs: 360,
+          layer: 'ground'
+        },
         ageMs: 0,
         ...createAttackMetadata(stats, options, 5200)
       };
@@ -1085,6 +1146,180 @@ function createChronoCannonProjectiles(stats, options, direction, origins) {
     evolutionPath: stats.evolutionPath,
     ageMs: 0,
     ...createAttackMetadata(stats, options, 2600)
+  }));
+}
+
+function createSingularityLotusProjectiles(stats, options, direction, origins) {
+  const petalCount = 4 + Math.max(0, stats.projectileCount - 1);
+  const targetPoint = options.targetPoint ?? {
+    x: options.origin.x + direction.x * 240,
+    y: options.origin.y + direction.y * 240
+  };
+  const convergenceMs = 280;
+  const fieldRadius = Math.max(48, stats.pullRadius);
+  const petalDamage = scaleDamage(stats.damage * options.damageScale / petalCount);
+  const fieldDamage = scaleDamage(stats.damage * stats.effectProfile.fieldDamageScale / 2);
+  const results = origins.flatMap((originOffset) => Array.from({ length: petalCount }, (_, index) => {
+    const spread = (index - (petalCount - 1) / 2) * 10;
+    const startX = options.origin.x;
+    const startY = options.origin.y + originOffset + spread;
+    return {
+      owner: options.owner ?? 'player',
+      weaponId: stats.id,
+      weaponClass: stats.weaponClass,
+      damageType: stats.damageType,
+      x: startX,
+      y: startY,
+      width: stats.projectileSize,
+      height: stats.projectileSize * 1.5,
+      radius: stats.projectileSize,
+      vx: (targetPoint.x - startX) * 1000 / convergenceMs,
+      vy: (targetPoint.y - startY) * 1000 / convergenceMs,
+      direction,
+      damage: petalDamage,
+      color: stats.color,
+      lifeMs: 320,
+      pierceLeft: 1,
+      spiralAmplitude: 28,
+      spiralPhase: index / petalCount * Math.PI * 2,
+      hitIntervalMs: Infinity,
+      hitTimes: new Map(),
+      evolutionPath: stats.evolutionPath,
+      ageMs: 0,
+      ...createAttackMetadata(stats, options, 320)
+    };
+  }));
+
+  results.push({
+    owner: options.owner ?? 'player',
+    weaponId: stats.id,
+    weaponClass: stats.weaponClass,
+    damageType: stats.damageType,
+    x: targetPoint.x - fieldRadius,
+    y: targetPoint.y - fieldRadius,
+    width: fieldRadius * 2,
+    height: fieldRadius * 2,
+    radius: fieldRadius,
+    vx: 0,
+    vy: 0,
+    damage: fieldDamage,
+    color: stats.color,
+    lifeMs: 1180,
+    pierceLeft: 999,
+    zone: true,
+    zoneRadius: fieldRadius,
+    zoneTickMs: 450,
+    zonePulseLimit: 2,
+    zonePulseCount: 0,
+    lastZonePulseAt: -Infinity,
+    activationDelayMs: convergenceMs,
+    pullRadius: fieldRadius,
+    pullStrength: stats.pullStrength,
+    persistentType: 'singularity',
+    visualType: 'singularity_field',
+    hiddenProjectile: true,
+    terminalEvent: {
+      kind: 'lotus_collapse',
+      weaponId: stats.id,
+      attackId: options.attackId,
+      x: targetPoint.x,
+      y: targetPoint.y,
+      damage: scaleDamage(stats.damage * 0.15),
+      radius: fieldRadius,
+      layer: 'combat'
+    },
+    ageMs: 0,
+    ...createAttackMetadata(stats, options, 1180),
+    visualType: 'singularity_field'
+  });
+
+  return results;
+}
+
+function createStarfallProjectiles(stats, options, origins) {
+  const count = 3 + Math.max(0, stats.projectileCount - 1);
+  const targetPoint = options.targetPoint ?? { x: options.origin.x + 220, y: options.origin.y };
+  const damage = scaleDamage(stats.damage * (options.damageScale ?? 0.28) * 3 / count);
+
+  return origins.flatMap((originOffset) => Array.from({ length: count }, (_, index) => {
+    const startX = targetPoint.x + (index - (count - 1) / 2) * 38;
+    const startY = -48 - index * 24;
+    const destination = {
+      x: targetPoint.x + (index - (count - 1) / 2) * 18,
+      y: targetPoint.y + originOffset
+    };
+    const shotDirection = normalize({ x: destination.x - startX, y: destination.y - startY });
+    return {
+      owner: options.owner ?? 'player',
+      weaponId: stats.id,
+      weaponClass: stats.weaponClass,
+      damageType: stats.damageType,
+      x: startX,
+      y: startY,
+      width: stats.projectileSize * 1.4,
+      height: stats.projectileSize * 1.8,
+      radius: stats.projectileSize,
+      vx: shotDirection.x * stats.projectileSpeed,
+      vy: Math.abs(shotDirection.y * stats.projectileSpeed),
+      direction: shotDirection,
+      damage,
+      color: stats.color,
+      lifeMs: 1800,
+      pierceLeft: Math.max(1, stats.pierce),
+      homingStrength: stats.homingStrength,
+      homingRange: stats.homingRange,
+      allowOffscreenSpawn: true,
+      isFinalMeteor: index === count - 1,
+      releaseIndex: index,
+      releaseCount: count,
+      hitIntervalMs: Infinity,
+      hitTimes: new Map(),
+      evolutionPath: stats.evolutionPath,
+      ageMs: 0,
+      ...createAttackMetadata(stats, options, 1800)
+    };
+  }));
+}
+
+function createCorrosiveHexProjectiles(stats, options, direction, origins) {
+  return origins.map((originOffset) => ({
+    owner: options.owner ?? 'player',
+    weaponId: stats.id,
+    weaponClass: stats.weaponClass,
+    damageType: stats.damageType,
+    x: options.origin.x,
+    y: options.origin.y + originOffset,
+    width: stats.projectileSize * 1.2,
+    height: stats.projectileSize * 1.5,
+    radius: stats.projectileSize,
+    vx: direction.x * stats.projectileSpeed,
+    vy: direction.y * stats.projectileSpeed,
+    direction,
+    damage: scaleDamage(stats.damage * options.damageScale),
+    color: stats.color,
+    lifeMs: 1800,
+    pierceLeft: Math.max(1, stats.pierce),
+    arcHeight: 86,
+    groundShadow: true,
+    dotMs: stats.dotMs,
+    dotDps: stats.dotDps,
+    curseMs: stats.curseMs,
+    damageTakenMultiplier: stats.damageTakenMultiplier,
+    hitIntervalMs: Infinity,
+    hitTimes: new Map(),
+    evolutionPath: stats.evolutionPath,
+    terminalEvent: {
+      kind: 'curse_shatter',
+      weaponId: stats.id,
+      attackId: options.attackId,
+      x: options.origin.x,
+      y: options.origin.y + originOffset,
+      damage: 0,
+      durationMs: 260,
+      layer: 'ground'
+    },
+    ageMs: 0,
+    ...createAttackMetadata(stats, options, 1800)
   }));
 }
 

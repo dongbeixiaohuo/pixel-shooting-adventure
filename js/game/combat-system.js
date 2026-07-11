@@ -160,7 +160,7 @@ export function resolvePlayerProjectileHits(options) {
       }
     }
 
-    if (hit && bullet.pierceLeft <= 0) {
+    if (hit && bullet.pierceLeft <= 0 && !bullet.deferRemovalOnDeplete) {
       projectiles.splice(b, 1);
     }
   }
@@ -256,6 +256,8 @@ function applyDirectProjectileEffects(target, projectile, onImpactEffect) {
     target.dotDps = Math.max(target.dotDps ?? 0, projectile.dotDps ?? 0);
     target.curseMs = Math.max(target.curseMs ?? 0, projectile.curseMs ?? 0);
     target.damageTakenMultiplier = Math.max(target.damageTakenMultiplier ?? 1, projectile.damageTakenMultiplier ?? 1);
+    target.curseSourceWeaponId = projectile.weaponId;
+    target.toxicDripCooldownMs ??= 0;
     onImpactEffect?.({ kind: 'curse', target, projectile });
   }
 }
@@ -417,6 +419,7 @@ function applyZoneDamage({
 
   projectile.lastZonePulseAt = ageMs;
   projectile.zonePulseCount = (projectile.zonePulseCount ?? 0) + 1;
+  projectile.zoneNodeIndex = (projectile.zonePulseCount - 1) % 4;
 
   applyPullEffect({
     projectile,

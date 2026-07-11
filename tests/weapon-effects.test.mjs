@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createFinisherProjectile, createProjectiles } from '../js/core/weapon-system.js';
 import { resolvePlayerProjectileHits } from '../js/game/combat-system.js';
 import { GameEngine } from '../js/game/game-engine.js';
+import { updateProjectiles } from '../js/game/motion-system.js';
 import { WeaponEffectSystem } from '../js/game/weapon-effect-system.js';
 import { WeaponTriggerSystem } from '../js/game/weapon-trigger-system.js';
 
@@ -203,3 +204,107 @@ test('chrono cannon schedules one real rewind echo 180ms after impact', () => {
   assert.equal(due[0].kind, 'rewind_echo');
   assert.equal(due[0].damage, 14);
 });
+
+test('final starfall meteor creates one real starburst finisher', () => {
+  const triggers = new WeaponTriggerSystem();
+  const target = { x: 100, y: 100, width: 20, height: 20, health: 100 };
+  const projectile = {
+    weaponId: 'starfall_staff',
+    attackId: 'starfall:1',
+    baseAttackDamage: 10,
+    isFinalMeteor: true
+  };
+
+  triggers.recordHit({ target, projectile, nowMs: 200 });
+  const event = triggers.drain(200)[0];
+  assert.equal(event.kind, 'starburst');
+  assert.equal(event.damage, 1.6);
+  assert.equal(createFinisherProjectile(event).triggered, true);
+});
+
+test('lotus and codex expirations create real terminal damage while prism and spirit expirations do not', () => {
+  const engine = makeExpirationEngine();
+  engine.handlePlayerProjectileExpire({
+    weaponId: 'singularity_lotus',
+    terminalEvent: { kind: 'lotus_collapse', weaponId: 'singularity_lotus', x: 100, y: 100, damage: 3, radius: 90 }
+  });
+  engine.handlePlayerProjectileExpire({
+    weaponId: 'rune_codex',
+    terminalEvent: { kind: 'codex_collapse', weaponId: 'rune_codex', x: 100, y: 100, damage: 6, radius: 58 }
+  });
+  engine.handlePlayerProjectileExpire({
+    weaponId: 'prism_beam',
+    terminalEvent: { kind: 'prism_afterimage', weaponId: 'prism_beam', x: 100, y: 100, damage: 0, durationMs: 120 }
+  });
+  engine.handlePlayerProjectileExpire({
+    weaponId: 'spirit_bell',
+    terminalEvent: { kind: 'spirit_return', weaponId: 'spirit_bell', x: 100, y: 100, damage: 0, durationMs: 360 }
+  });
+
+  assert.equal(engine.playerProjectiles.filter((entry) => entry.triggered).length, 2);
+  assert.equal(engine.weaponEffects.items.some((entry) => entry.kind === 'prism_afterimage'), true);
+  assert.equal(engine.weaponEffects.items.some((entry) => entry.kind === 'spirit_return'), true);
+});
+
+test('depleted prism beam reaches motion expiration so its afterimage is not skipped', () => {
+  const projectiles = createProjectiles({
+    weaponId: 'prism_beam',
+    level: 1,
+    origin: { x: 100, y: 100 },
+    direction: { x: 1, y: 0 },
+    attackId: 'beam:1'
+  });
+  projectiles[0].pierceLeft = 1;
+  const enemy = { x: 110, y: 90, width: 20, height: 20, health: 100, maxHealth: 100 };
+
+  resolvePlayerProjectileHits({ projectiles, enemies: [enemy], boss: null });
+  assert.equal(projectiles.length, 1);
+  let terminal = null;
+  updateProjectiles(projectiles, 0, { x: 0, y: 0, width: 20, height: 20 }, {
+    onExpire: (projectile) => { terminal = projectile.terminalEvent; }
+  });
+  assert.equal(terminal.kind, 'prism_afterimage');
+});
+
+test('magic signatures keep their authored direct field and finisher damage budgets', () => {
+  const make = (weaponId) => createProjectiles({
+    weaponId,
+    level: 1,
+    origin: { x: 100, y: 300 },
+    direction: { x: 1, y: 0 },
+    targetPoint: { x: 400, y: 220 },
+    attackId: `${weaponId}:budget`
+  });
+
+  const lotus = make('singularity_lotus');
+  const lotusField = lotus.find((entry) => entry.persistentType === 'singularity');
+  const lotusPetalDamage = lotus
+    .filter((entry) => !entry.zone)
+    .reduce((sum, entry) => sum + entry.damage, 0);
+  assertAlmostEqual(
+    lotusPetalDamage + lotusField.damage * lotusField.zonePulseLimit + lotusField.terminalEvent.damage,
+    lotus[0].baseAttackDamage
+  );
+
+  const meteors = make('starfall_staff');
+  const meteorDamage = meteors.reduce((sum, entry) => sum + entry.damage, 0);
+  assertAlmostEqual(meteorDamage + meteors[0].baseAttackDamage * 0.16, meteors[0].baseAttackDamage);
+
+  const [codex] = make('rune_codex');
+  assertAlmostEqual(
+    codex.damage * codex.zonePulseLimit + codex.terminalEvent.damage,
+    codex.baseAttackDamage * 5
+  );
+});
+
+function assertAlmostEqual(actual, expected, epsilon = 0.05) {
+  assert.ok(Math.abs(actual - expected) <= epsilon, `${actual} should be within ${epsilon} of ${expected}`);
+}
+
+function makeExpirationEngine() {
+  const engine = Object.create(GameEngine.prototype);
+  engine.playerProjectiles = [];
+  engine.weaponEffects = new WeaponEffectSystem();
+  engine.audio = { playWeaponSpecial() {} };
+  return engine;
+}

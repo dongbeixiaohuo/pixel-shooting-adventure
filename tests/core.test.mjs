@@ -303,13 +303,14 @@ test('rare weapon families carry real impact traits beyond base stats', () => {
     direction: { x: 1, y: 0 },
     owner: 'player'
   })[0];
-  const lotusShot = createProjectiles({
+  const lotusProjectiles = createProjectiles({
     weaponId: 'singularity_lotus',
     level: 1,
     origin: { x: 100, y: 200 },
     direction: { x: 1, y: 0 },
     owner: 'player'
-  })[0];
+  });
+  const lotusField = lotusProjectiles.find((projectile) => projectile.persistentType === 'singularity');
 
   assert.equal(voidShot.slowMs, 0);
   assert.ok(voidShot.riftSlowMs >= 700);
@@ -317,8 +318,8 @@ test('rare weapon families carry real impact traits beyond base stats', () => {
   assert.ok(voidShot.riftPullRadius >= 70);
   assert.ok(thunderShot.chainJumps >= 1);
   assert.ok(thunderShot.chainRadius >= 60);
-  assert.ok(lotusShot.pullRadius >= 70);
-  assert.ok(lotusShot.pullStrength >= 12);
+  assert.ok(lotusField.pullRadius >= 70);
+  assert.ok(lotusField.pullStrength >= 12);
 });
 
 test('weapon catalogue covers the missing magic, beam, zone, summon, and curse archetypes', () => {
@@ -419,7 +420,10 @@ test('spirit bell summons autonomous familiars that fire at nearby enemies', () 
 
   engine.updateSummons(520);
 
-  assert.ok(engine.playerProjectiles.some((projectile) => projectile.summonedBolt));
+  const bolt = engine.playerProjectiles.find((projectile) => projectile.summonedBolt);
+  assert.ok(bolt);
+  assert.equal(bolt.visualType, 'spirit_bolt');
+  assert.ok(bolt.trailMaxSegments <= 6);
 });
 
 test('corrosive hex applies curse damage amplification and lasting damage metadata', () => {
@@ -451,6 +455,29 @@ test('corrosive hex applies curse damage amplification and lasting damage metada
   });
 
   assert.ok(enemies[0].health <= 80 - hex.damage - 12, 'curse should amplify the follow-up hit');
+});
+
+test('corrosive hex impact creates pool sigil and harmless bottle shatter visuals', () => {
+  const engine = Object.create(GameEngine.prototype);
+  const effects = [];
+  engine.weaponEffects = { emit: (effect) => effects.push(effect) };
+  engine.particles = { burst() {}, text() {}, shockwave() {} };
+  engine.triggerScreenImpact = () => {};
+  engine.audio = { playWeaponImpact() {} };
+  engine.activeWeaponId = 'corrosive_hex';
+  const target = { x: 100, y: 100, width: 20, height: 20, health: 40 };
+
+  engine.renderImpactEffect({
+    kind: 'curse',
+    target,
+    projectile: { weaponId: 'corrosive_hex', curseMs: 1700 }
+  });
+
+  assert.deepEqual(
+    effects.map((effect) => effect.kind).sort(),
+    ['corrosive_pool', 'curse_shatter', 'curse_sigil']
+  );
+  assert.ok(effects.every((effect) => (effect.damage ?? 0) === 0));
 });
 
 test('evolution routes change combat tradeoffs instead of only changing names', () => {
@@ -888,6 +915,31 @@ test('weapon skills inherit the selected mastery instead of reverting to the bas
   }).damage;
   assert.equal(engine.playerProjectiles[0].damage, Number((masteredDamage * 0.84).toFixed(2)));
   assert.ok(engine.playerProjectiles[0].damage > Number((unmasteredDamage * 0.84).toFixed(2)));
+});
+
+test('magic builders use petals, descending meteors, beam, rune field, spirits, and bottle arc', () => {
+  const make = (weaponId) => createProjectiles({
+    weaponId,
+    level: 1,
+    origin: { x: 100, y: 300 },
+    direction: { x: 1, y: 0 },
+    targetPoint: { x: 400, y: 220 },
+    attackId: `${weaponId}:1`
+  });
+
+  const lotus = make('singularity_lotus');
+  assert.ok(lotus.filter((entry) => entry.visualType === 'lotus_petal').length >= 4);
+  assert.ok(lotus.some((entry) => entry.zone && entry.activationDelayMs > 0));
+
+  const meteors = make('starfall_staff');
+  assert.equal(meteors.length, 3);
+  assert.ok(meteors.every((entry) => entry.y < 0 && entry.vy > 0));
+  assert.equal(meteors.filter((entry) => entry.isFinalMeteor).length, 1);
+
+  assert.equal(make('prism_beam')[0].visualType, 'prism_beam');
+  assert.equal(make('rune_codex')[0].zonePulseLimit, 5);
+  assert.ok(make('spirit_bell').every((entry) => entry.summon));
+  assert.ok(make('corrosive_hex')[0].arcHeight > 0);
 });
 
 test('upgrade panel renders both mastery choices with their irreversible cost', () => {

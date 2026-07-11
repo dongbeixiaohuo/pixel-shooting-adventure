@@ -33,8 +33,12 @@ export function updateProjectiles(projectiles, deltaMs, player, options = {}) {
   for (let i = projectiles.length - 1; i >= 0; i -= 1) {
     if (!shouldKeepProjectile(projectiles[i])) {
       const projectile = projectiles[i];
-      if (projectile.lifeMs <= 0 && !projectile.expireNotified) {
+      if (!projectile.expireNotified) {
         projectile.expireNotified = true;
+        if (projectile.terminalEvent) {
+          projectile.terminalEvent.x = projectile.x + (projectile.width ?? 0) / 2;
+          projectile.terminalEvent.y = projectile.y + (projectile.height ?? 0) / 2;
+        }
         options.onExpire?.(projectile);
       }
       projectiles.splice(i, 1);
@@ -137,11 +141,12 @@ export function updateGems(gemsOnMap, deltaMs, player) {
 }
 
 function shouldKeepProjectile(projectile) {
+  const topBound = projectile.allowOffscreenSpawn ? -260 : -80;
   return (
     projectile.lifeMs > 0 &&
     projectile.x > -80 &&
     projectile.x < WORLD.width + 80 &&
-    projectile.y > -80 &&
+    projectile.y > topBound &&
     projectile.y < WORLD.height + 80 &&
     projectile.pierceLeft !== 0
   );

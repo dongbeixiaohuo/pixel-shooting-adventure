@@ -4,12 +4,12 @@ import { advanceTelegraph, advanceTelegraphGroup, createAimedTelegraph, createSp
 import { WORLD } from './world-data.js';
 
 export function updateEnemies(options) {
-  const { enemies, player, threat, deltaMs, enemyProjectiles, onHealText } = options;
+  const { enemies, player, threat, deltaMs, enemyProjectiles, onHealText, onStatusTick, onCurseExpire } = options;
   const playerCenter = getEntityCenter(player);
   const aggression = threat.modifiers.enemyAggression;
 
   for (const enemy of enemies) {
-    applyStatusEffects(enemy, deltaMs);
+    applyStatusEffects(enemy, deltaMs, { onStatusTick, onCurseExpire });
     enemy.phase += deltaMs / 450;
     const enemyCenter = getEntityCenter(enemy);
     const distanceToPlayer = distance(enemyCenter, playerCenter);
@@ -96,17 +96,24 @@ export function updateEnemies(options) {
   }
 }
 
-function applyStatusEffects(enemy, deltaMs) {
+function applyStatusEffects(enemy, deltaMs, callbacks = {}) {
   if ((enemy.dotMs ?? 0) > 0 && (enemy.dotDps ?? 0) > 0) {
     const damage = enemy.dotDps * deltaMs / 1000;
     enemy.health -= damage;
     enemy.dotMs = Math.max(0, enemy.dotMs - deltaMs);
+    enemy.toxicDripCooldownMs = Math.max(0, (enemy.toxicDripCooldownMs ?? 0) - deltaMs);
+    if (enemy.toxicDripCooldownMs === 0) {
+      callbacks.onStatusTick?.(enemy, 'toxic_drip');
+      enemy.toxicDripCooldownMs = 220;
+    }
   }
 
   if ((enemy.curseMs ?? 0) > 0) {
     enemy.curseMs = Math.max(0, enemy.curseMs - deltaMs);
     if (enemy.curseMs === 0) {
       enemy.damageTakenMultiplier = 1;
+      callbacks.onCurseExpire?.(enemy);
+      enemy.curseSourceWeaponId = null;
     }
   }
 }
@@ -115,7 +122,10 @@ export function updateBoss(options) {
   const { boss, enemies, enemyProjectiles, player, threat, deltaMs, worldTimeMs, level, theme } = options;
   if (!boss) return;
 
-  applyStatusEffects(boss, deltaMs);
+  applyStatusEffects(boss, deltaMs, {
+    onStatusTick: options.onStatusTick,
+    onCurseExpire: options.onCurseExpire
+  });
   updateBossPose(boss, deltaMs, worldTimeMs);
   boss.activeTimeRule = boss.timeRule ?? boss.archetype ?? 'phase_barrage';
 

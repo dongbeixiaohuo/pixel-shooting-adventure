@@ -221,6 +221,39 @@ test('zone pulse limits prevent persistent fields from over-damaging one target'
   assert.equal(enemy.health, 80);
 });
 
+test('delayed fields cannot damage slow or pull before activation', () => {
+  const enemy = { x: 90, y: 90, width: 20, height: 20, health: 100, maxHealth: 100 };
+  const zone = {
+    x: 70,
+    y: 70,
+    width: 60,
+    height: 60,
+    zoneRadius: 30,
+    zoneTickMs: 0,
+    zonePulseLimit: 1,
+    zonePulseCount: 0,
+    lastZonePulseAt: -Infinity,
+    activationDelayMs: 100,
+    ageMs: 99,
+    damage: 10,
+    slowMs: 500,
+    slowMultiplier: 0.5,
+    pullRadius: 60,
+    pullStrength: 20,
+    pierceLeft: 999
+  };
+
+  resolvePlayerProjectileHits({ projectiles: [zone], enemies: [enemy], boss: null });
+  assert.equal(enemy.health, 100);
+  assert.equal(enemy.slowMs, undefined);
+  assert.equal(enemy.x, 90);
+
+  zone.ageMs = 100;
+  resolvePlayerProjectileHits({ projectiles: [zone], enemies: [enemy], boss: null });
+  assert.equal(enemy.health, 90);
+  assert.equal(enemy.slowMs, 500);
+});
+
 test('near-miss enemy projectiles create a perfect dodge counter window', () => {
   const player = { x: 100, y: 100, width: 20, height: 20, health: 100, shieldCharges: 0, invulnerableMs: 0 };
   const progression = { shieldCharges: 0 };

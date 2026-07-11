@@ -129,6 +129,46 @@ test('slow status reduces enemy movement and expires over time', () => {
   assert.equal(slowed[0].slowMs, 0);
 });
 
+test('curse status emits bounded toxic drips and one natural expiry event', () => {
+  const enemy = {
+    type: 'basic',
+    x: 400,
+    y: 100,
+    width: 20,
+    height: 20,
+    speed: 0,
+    damage: 10,
+    phase: 0,
+    health: 100,
+    dotMs: 500,
+    dotDps: 8,
+    curseMs: 300,
+    damageTakenMultiplier: 1.28,
+    curseSourceWeaponId: 'corrosive_hex',
+    toxicDripCooldownMs: 0
+  };
+  const drips = [];
+  const expirations = [];
+  const update = (deltaMs) => updateEnemies({
+    enemies: [enemy],
+    player: { x: 100, y: 100, width: 20, height: 20 },
+    threat,
+    deltaMs,
+    enemyProjectiles: [],
+    onStatusTick: (target, kind) => drips.push({ target, kind }),
+    onCurseExpire: (target) => expirations.push(target)
+  });
+
+  update(16);
+  update(100);
+  assert.equal(drips.length, 1);
+  update(120);
+  assert.equal(drips.length, 2);
+  update(80);
+  assert.equal(expirations.length, 1);
+  assert.equal(enemy.damageTakenMultiplier, 1);
+});
+
 test('time warper telegraphs before firing a marked slow projectile', () => {
   const enemies = [{
     type: 'time_warper',

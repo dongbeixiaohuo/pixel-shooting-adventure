@@ -88,6 +88,11 @@ export class WeaponTriggerSystem {
         }
         break;
       }
+      case 'starfall_staff':
+        if (projectile.isFinalMeteor) {
+          event = this.makeEvent(projectile, target, nowMs, 'starburst', 0, 0.16, 38);
+        }
+        break;
     }
 
     if (event) {

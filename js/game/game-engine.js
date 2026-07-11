@@ -351,7 +351,8 @@ export class GameEngine {
     this.updateTimers(worldDeltaMs);
     this.updateSummons(worldDeltaMs);
     updateProjectiles(this.playerProjectiles, worldDeltaMs, this.player, {
-      targets: this.getCombatTargets()
+      targets: this.getCombatTargets(),
+      onExpire: (projectile) => this.handlePlayerProjectileExpire(projectile)
     });
     updateProjectiles(this.enemyProjectiles, worldDeltaMs, this.player);
     updateEnemyBehaviors({
@@ -360,7 +361,9 @@ export class GameEngine {
       threat: this.threat,
       deltaMs: worldDeltaMs,
       enemyProjectiles: this.enemyProjectiles,
-      onHealText: (enemy) => this.particles.text(enemy.x, enemy.y, '+12', '#7dff9b')
+      onHealText: (enemy) => this.particles.text(enemy.x, enemy.y, '+12', '#7dff9b'),
+      onStatusTick: (enemy, kind) => this.handleStatusTick(enemy, kind),
+      onCurseExpire: (enemy) => this.handleCurseExpire(enemy)
     });
     this.cleanupDefeatedByStatus();
     updateBossBehavior({
@@ -373,7 +376,9 @@ export class GameEngine {
       worldTimeMs: this.worldTimeMs,
       level: this.level,
       theme: this.getTheme(),
-      timeState: this.timeState
+      timeState: this.timeState,
+      onStatusTick: (boss, kind) => this.handleStatusTick(boss, kind),
+      onCurseExpire: (boss) => this.handleCurseExpire(boss)
     });
     if (this.boss?.health <= 0) {
       this.defeatBoss();
@@ -579,9 +584,38 @@ export class GameEngine {
       this.pushPlayerProjectiles([projectile]);
     }
 
+    this.emitMagicReleaseEffect(this.activeWeaponId, { origin, targetPoint, projectiles });
+
     this.particles.burst(origin.x, origin.y, stats.color, 14, { size: 3, lifeMs: 260 });
     this.particles.shockwave?.(origin.x, origin.y, stats.color, { radius: 34, lifeMs: 220, width: 3 });
     this.audio?.playShot?.(stats);
+  }
+
+  emitMagicReleaseEffect(weaponId, { origin, targetPoint, projectiles }) {
+    let effect = null;
+    if (weaponId === 'singularity_lotus') {
+      const field = projectiles.find((projectile) => projectile.persistentType === 'singularity');
+      if (field) {
+        effect = {
+          kind: 'singularity',
+          x: field.x + field.width / 2,
+          y: field.y + field.height / 2,
+          radius: field.zoneRadius,
+          activationDelayMs: field.activationDelayMs,
+          lifeMs: field.maxLifeMs,
+          layer: 'ground'
+        };
+      }
+    } else if (weaponId === 'starfall_staff') {
+      effect = { kind: 'star_marker', x: targetPoint.x, y: targetPoint.y, lifeMs: 320, layer: 'ground' };
+    } else if (weaponId === 'rune_codex') {
+      effect = { kind: 'codex_pages', x: targetPoint.x, y: targetPoint.y, lifeMs: 220, layer: 'combat' };
+    } else if (weaponId === 'spirit_bell') {
+      effect = { kind: 'bell_wave', x: origin.x, y: origin.y, lifeMs: 420, layer: 'ground' };
+    }
+    if (effect) {
+      this.weaponEffects?.emit(effect);
+    }
   }
 
   updateSummons(deltaMs) {
@@ -638,12 +672,92 @@ export class GameEngine {
         pierceLeft: 1,
         homingStrength: 1.8,
         homingRange: 180,
+        visualType: 'spirit_bolt',
+        trailType: 'spirit_tail',
+        trailMaxSegments: 6,
+        trail: [],
+        impactVisual: 'spirit_spark',
+        attackId: summon.attackId,
         evolutionPath: summon.evolutionPath,
         ageMs: 0
       }]);
       summon.summonCooldownMs = summon.summonFireCooldownMs ?? 520;
+      this.weaponEffects?.emit({
+        kind: 'spirit_muzzle',
+        x: summon.x + summon.width / 2,
+        y: summon.y + summon.height / 2,
+        lifeMs: 160,
+        layer: 'combat'
+      });
       this.particles?.burst?.(summon.x + summon.width / 2, summon.y + summon.height / 2, summon.color, 4, { size: 2, lifeMs: 180 });
     }
+  }
+
+  handlePlayerProjectileExpire(projectile) {
+    const terminal = projectile.terminalEvent;
+    if (!terminal) {
+      return;
+    }
+
+    const event = {
+      weaponId: projectile.weaponId,
+      attackId: projectile.attackId,
+      ...terminal
+    };
+    if ((event.damage ?? 0) > 0) {
+      this.pushPlayerProjectiles([createFinisherProjectile(event)]);
+    }
+    this.weaponEffects?.emit({
+      ...event,
+      lifeMs: event.durationMs ?? 260,
+      layer: event.layer ?? 'combat'
+    });
+    if (!['prism_afterimage', 'spirit_return', 'curse_shatter'].includes(event.kind)) {
+      this.audio?.playWeaponSpecial?.(projectile.weaponId);
+    }
+  }
+
+  handleStatusTick(target, kind) {
+    if (kind !== 'toxic_drip') {
+      return;
+    }
+    this.weaponEffects?.emit({
+      kind,
+      x: target.x + target.width / 2,
+      y: target.y + target.height / 2,
+      damage: 0,
+      lifeMs: 220,
+      layer: 'ground'
+    });
+  }
+
+  handleCurseExpire(target) {
+    if (target.curseSourceWeaponId !== 'corrosive_hex') {
+      return;
+    }
+    this.weaponEffects?.emit({
+      kind: 'curse_shatter',
+      x: target.x + target.width / 2,
+      y: target.y + target.height / 2,
+      damage: 0,
+      lifeMs: 260,
+      layer: 'ground'
+    });
+  }
+
+  emitCorrosiveMist(target) {
+    if (target?.curseSourceWeaponId !== 'corrosive_hex') {
+      return;
+    }
+    this.weaponEffects?.emit({
+      kind: 'corrosive_mist',
+      x: target.x + target.width / 2,
+      y: target.y + target.height / 2,
+      damage: 0,
+      lifeMs: 360,
+      layer: 'ground'
+    });
+    target.curseSourceWeaponId = null;
   }
 
   useWeaponSkill() {
@@ -820,6 +934,37 @@ export class GameEngine {
       return;
     }
 
+    const x = target.x + target.width / 2;
+    const y = target.y + target.height / 2;
+    if (effect.kind === 'curse' && effect.projectile?.weaponId === 'corrosive_hex') {
+      this.weaponEffects?.emit({
+        kind: 'corrosive_pool',
+        x,
+        y,
+        radius: 34,
+        damage: 0,
+        lifeMs: 700,
+        layer: 'ground'
+      });
+      this.weaponEffects?.emit({
+        kind: 'curse_sigil',
+        target,
+        x,
+        y,
+        damage: 0,
+        lifeMs: effect.projectile.curseMs,
+        layer: 'ground'
+      });
+      this.weaponEffects?.emit({
+        kind: 'curse_shatter',
+        x,
+        y,
+        damage: 0,
+        lifeMs: 260,
+        layer: 'ground'
+      });
+    }
+
     const meta = {
       slow: { label: '迟滞', color: '#b56cff', count: 10, radius: 40 },
       chain: { label: '连锁', color: '#ffd95a', count: 16, radius: 56 },
@@ -832,8 +977,6 @@ export class GameEngine {
       return;
     }
 
-    const x = target.x + target.width / 2;
-    const y = target.y + target.height / 2;
     this.particles.burst(x, y, meta.color, meta.count, { size: 2, lifeMs: 360 });
     this.particles.text(x, y - 12, meta.label, meta.color);
     this.particles.shockwave?.(x, y, meta.color, { radius: meta.radius, lifeMs: 360, width: 4 });
@@ -945,6 +1088,7 @@ export class GameEngine {
   }
 
   defeatEnemy(enemy, projectile = null) {
+    this.emitCorrosiveMist(enemy);
     this.score += enemy.rank === 'elite' ? 50 : enemy.rank === 'support' ? 35 : 20;
     this.particles.burst(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, enemy.color, enemy.rank === 'elite' ? 18 : 10);
     this.particles.shatter?.(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, enemy.color, enemy.rank === 'elite' ? 28 : 16);
@@ -1059,6 +1203,7 @@ export class GameEngine {
 
   defeatBoss() {
     const boss = this.boss;
+    this.emitCorrosiveMist(boss);
     this.score += 300 + this.level * 20;
     this.particles.burst(boss.x + boss.width / 2, boss.y + boss.height / 2, boss.color, 40, { lifeMs: 900 });
     this.particles.shatter?.(boss.x + boss.width / 2, boss.y + boss.height / 2, boss.color, 72);
