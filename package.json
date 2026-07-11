@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "assets:visual": "node scripts/generate-visual-assets.mjs",
+    "assets:signatures": "node scripts/render-weapon-signatures.mjs",
     "assets:audio": "node scripts/generate-audio-assets.mjs",
     "assets:verify": "node scripts/verify-asset-pack.mjs",
     "balance": "node scripts/balance-audit.mjs",

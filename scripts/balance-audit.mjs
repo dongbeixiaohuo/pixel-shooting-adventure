@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 import { applyUpgrade, createPlayerProgression } from '../js/core/progression.js';
+import { estimateChargeDpsRatio, getWeaponEffectProfile } from '../js/core/weapon-effect-profiles.js';
 import { getWeaponStats, WEAPON_ORDER, WEAPONS } from '../js/core/weapon-system.js';
 import { buildEncounter, createEnemy, getThemeForLevel } from '../js/game/encounter-system.js';
 import { getBossGemDrops, getEnemyGemDrops } from '../js/game/resource-system.js';
@@ -33,6 +34,8 @@ try {
     assert.equal(WEAPONS[weaponId].levelCurve.length, 5);
   }
 
+  const signatureRatios = auditWeaponSignatures();
+
   const lateTank = createEnemy('tank', {
     level: 55,
     index: 0,
@@ -54,6 +57,7 @@ try {
       pierceBonus: progression.bladePierceBonus
     },
     weaponForgeCostLv1ToLv5: 8,
+    signatureRatios,
     lateTank: {
       health: lateTank.maxHealth,
       combatKnifeLv5Dps: blade.estimatedDps,
@@ -86,6 +90,38 @@ function simulateDrops(trials, maxLevel) {
   return Object.fromEntries(
     Object.entries(totals).map(([type, count]) => [type, Number((count / trials).toFixed(2))])
   );
+}
+
+function auditWeaponSignatures() {
+  const audit = [];
+  for (const weaponId of WEAPON_ORDER) {
+    const profile = getWeaponEffectProfile(weaponId);
+    for (const level of [1, 5]) {
+      const stats = getWeaponStats(weaponId, level);
+      if (profile.attackMode === 'charge') {
+        const tap = estimateChargeDpsRatio(profile, profile.charge.minMs / profile.charge.maxMs, stats.cooldownMs);
+        const full = estimateChargeDpsRatio(profile, 1, stats.cooldownMs);
+        assert.ok(tap >= 0.78, `${weaponId} Lv.${level} tap ${tap}`);
+        assert.ok(full <= 1.12, `${weaponId} Lv.${level} full ${full}`);
+        audit.push({ weaponId, level, tap: roundRatio(tap), full: roundRatio(full) });
+        continue;
+      }
+
+      const ratio = weaponId === 'rune_codex'
+        ? (() => {
+            const pulses = Math.ceil(stats.zoneDurationMs / stats.zoneTickMs);
+            return (pulses * profile.baseDamageScale + profile.finisher.damageScale) / pulses;
+          })()
+        : profile.expectedDamageScale / profile.baselineDamageScale;
+      assert.ok(ratio >= 0.92 && ratio <= 1.08, `${weaponId} Lv.${level} ratio ${ratio}`);
+      audit.push({ weaponId, level, ratio: roundRatio(ratio) });
+    }
+  }
+  return audit;
+}
+
+function roundRatio(value) {
+  return Number(value.toFixed(3));
 }
 
 function createSeededRandom(seed) {

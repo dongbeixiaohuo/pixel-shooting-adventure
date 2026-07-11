@@ -743,6 +743,7 @@ function createZoneProjectiles(stats, options, direction, origins) {
   const radius = stats.zoneRadius + (stats.level - 1) * 4;
   const offset = 78;
   const lifeMs = stats.zoneDurationMs || 1600;
+  const zoneTickMs = stats.zoneTickMs || 420;
   const targetPoint = options.targetPoint ?? {
     x: options.origin.x + direction.x * offset,
     y: options.origin.y + direction.y * offset
@@ -765,8 +766,8 @@ function createZoneProjectiles(stats, options, direction, origins) {
     pierceLeft: 999,
     zone: true,
     zoneRadius: radius,
-    zoneTickMs: stats.zoneTickMs || 420,
-    zonePulseLimit: 5,
+    zoneTickMs,
+    zonePulseLimit: Math.ceil(lifeMs / zoneTickMs),
     zonePulseCount: 0,
     zoneNodeIndex: 0,
     lastZonePulseAt: -Infinity,
