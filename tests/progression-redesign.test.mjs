@@ -259,6 +259,34 @@ test('affordable weapon upgrade presents an explicit forge call to action', () =
   assert.match(ui.refs.upgradeOptions.innerHTML, /立即锻造 Lv\.2 → Lv\.3/);
 });
 
+test('forge success and denied purchases emit distinct audio events', () => {
+  const events = [];
+  const engine = makeForgeEngine({ level: 1, catalysts: [] });
+  engine.audio = {
+    playForge: () => events.push('forge'),
+    playDenied: () => events.push('denied')
+  };
+
+  engine.performUpgrade('weapon');
+  engine.gems.ultimate = 2;
+  engine.performUpgrade('weapon');
+
+  assert.deepEqual(events, ['denied', 'forge']);
+});
+
+test('regular upgrade success emits its progression audio event', () => {
+  const events = [];
+  const engine = makeForgeEngine({ level: 1, catalysts: [] });
+  engine.audio = { playUpgrade: () => events.push('upgrade') };
+  engine.gems.normal = 10;
+  engine.grantUpgradeDraft(2);
+  const choice = engine.upgradeDraft.find((id) => ['speed', 'bulletSize'].includes(id));
+
+  engine.performUpgrade(choice);
+
+  assert.deepEqual(events, ['upgrade']);
+});
+
 test('upgrade cards explain that a clear reward is missing when materials are already sufficient', () => {
   const engine = makeForgeEngine({ level: 1, catalysts: [] });
   const ui = Object.create(UIController.prototype);

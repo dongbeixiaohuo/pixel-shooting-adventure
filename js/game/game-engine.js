@@ -552,7 +552,11 @@ export class GameEngine {
 
     this.particles.burst(center.x, center.y, '#ffffff', 28, { lifeMs: 500 });
     this.particles.shockwave?.(center.x, center.y, '#ffffff', { radius: 96, lifeMs: 520, width: 5 });
-    this.audio?.playHighlight?.();
+    if (this.audio?.playWeaponSpecial) {
+      this.audio.playWeaponSpecial(this.activeWeaponId);
+    } else {
+      this.audio?.playHighlight?.();
+    }
     this.setMessage('武器技能释放。', 1200);
     this.queueAction('weaponSkill');
   }
@@ -618,6 +622,7 @@ export class GameEngine {
     this.enemies = encounter.enemies;
     this.boss = encounter.boss;
     this.setMessage(this.getLevelMessage(encounter, chapter), 2200);
+    if (this.boss) this.audio?.playBossEnter?.();
 
     if (this.level === 1) {
       this.dropGem(210, this.player.y + 2, 'weapon', { weaponId: this.activeWeaponId });
@@ -668,7 +673,11 @@ export class GameEngine {
     this.particles.text(x, y - 12, meta.label, meta.color);
     this.particles.shockwave?.(x, y, meta.color, { radius: meta.radius, lifeMs: 360, width: 4 });
     this.triggerScreenImpact(effect.kind === 'blast' ? 7 : effect.kind === 'chain' ? 5 : 4, 150, meta.color);
-    this.audio?.playImpact?.(effect.kind);
+    if (this.audio?.playWeaponImpact) {
+      this.audio.playWeaponImpact(this.activeWeaponId);
+    } else {
+      this.audio?.playImpact?.(effect.kind);
+    }
   }
 
   triggerScreenImpact(intensity = 4, durationMs = 140, color = '#ffffff') {
@@ -697,10 +706,14 @@ export class GameEngine {
       enemyProjectiles: this.enemyProjectiles,
       boss: this.boss,
       movementDistance: this.lastMovementDistance,
-      onDamage: () => this.particles.burst(this.player.x, this.player.y, '#ff3d5a', 16),
+      onDamage: () => {
+        this.particles.burst(this.player.x, this.player.y, '#ff3d5a', 16);
+        this.audio?.playPlayerHit?.();
+      },
       onShielded: () => {
         this.particles.burst(this.player.x, this.player.y, '#5ee7ff', 18);
         this.setMessage('护盾抵消伤害。', 1200);
+        this.audio?.playShieldHit?.();
       },
       onPerfectDodge: ({ player, projectile }) => {
         this.perfectDodges += 1;
@@ -709,6 +722,7 @@ export class GameEngine {
         this.particles.burst(x, y, '#f7fbff', 18, { size: 2, lifeMs: 360 });
         this.particles.text(projectile.x, projectile.y, '完美闪避', '#f7fbff');
         this.setMessage('完美闪避：反杀窗口开启，下一轮刀光更狠。', 1100);
+        this.audio?.playPerfectDodge?.();
       }
     });
 
@@ -748,6 +762,13 @@ export class GameEngine {
         this.queueAction(action);
       }
     }
+
+    if (collected.length > 0) {
+      const readiness = this.getUpgradeReadiness?.();
+      if (readiness?.forgeReady && !this.lastForgeReady) this.audio?.playForgeReady?.();
+      this.lastForgeReady = readiness?.forgeReady ?? this.lastForgeReady;
+      this.ui?.updateUpgradeReadiness?.(readiness);
+    }
   }
 
   defeatEnemy(enemy, projectile = null) {
@@ -760,6 +781,7 @@ export class GameEngine {
       width: enemy.rank === 'elite' ? 5 : 3
     });
     this.triggerScreenImpact(enemy.rank === 'elite' ? 6 : 2.5, enemy.rank === 'elite' ? 190 : 110, enemy.color);
+    this.audio?.playEnemyKill?.();
 
     const comboReward = this.combo.recordKill(this.worldTimeMs);
     this.recordBuildHighlight(enemy, projectile);
@@ -1121,6 +1143,7 @@ export class GameEngine {
         this.setMessage(feedback, 1200);
         this.refreshUpgradeOptions();
         this.ui.setUpgradeFeedback?.(feedback, 'error');
+        this.audio?.playDenied?.();
         return;
       }
 
@@ -1129,6 +1152,7 @@ export class GameEngine {
       this.setMessage(feedback, 1800);
       this.refreshUpgradeOptions();
       this.ui.setUpgradeFeedback?.(feedback, 'success');
+      this.audio?.playEvolve?.();
       return;
     }
 
@@ -1142,6 +1166,7 @@ export class GameEngine {
       this.setMessage(feedback, 1200);
       this.refreshUpgradeOptions();
       this.ui.setUpgradeFeedback?.(feedback, 'error');
+      this.audio?.playDenied?.();
       return;
     }
 
@@ -1154,6 +1179,7 @@ export class GameEngine {
       this.setMessage(feedback, 1200);
       this.refreshUpgradeOptions();
       this.ui.setUpgradeFeedback?.(feedback, 'error');
+      this.audio?.playDenied?.();
       return;
     }
 
@@ -1171,9 +1197,11 @@ export class GameEngine {
         this.weaponEvolutions[this.activeWeaponId] = evolution;
         feedback = `武器进化：${evolution.name}`;
         this.setMessage(feedback, 1800);
+        this.audio?.playEvolve?.();
       } else {
         feedback = `${this.getWeaponDisplay().name} 升至 Lv.${this.weaponLevels[this.activeWeaponId]}`;
         this.setMessage(feedback, 1200);
+        this.audio?.playForge?.();
       }
     } else {
       this.syncPlayerProgression(request.upgradeId);
@@ -1183,6 +1211,7 @@ export class GameEngine {
         this.upgradeDraftCharges = Math.max(0, this.upgradeDraftCharges - 1);
         this.upgradeDraft = createUpgradeDraft(this.level + 1, this.progression);
       }
+      this.audio?.playUpgrade?.();
     }
 
     this.refreshUpgradeOptions();
@@ -1218,12 +1247,14 @@ export class GameEngine {
       this.setMessage(feedback, 1800);
       this.refreshUpgradeOptions();
       this.ui.setUpgradeFeedback?.(feedback, 'success');
+      this.audio?.playEvolve?.();
       return;
     }
 
     this.setMessage(feedback, 1200);
     this.refreshUpgradeOptions();
     this.ui.setUpgradeFeedback?.(feedback, 'error');
+    this.audio?.playDenied?.();
   }
 
   refreshUpgradeOptions() {
@@ -1235,7 +1266,10 @@ export class GameEngine {
       weaponUpgrade,
       this.getUpgradeDraftState()
     );
-    this.ui.updateUpgradeReadiness?.(this.getUpgradeReadiness(weaponUpgrade));
+    const readiness = this.getUpgradeReadiness(weaponUpgrade);
+    if (readiness.forgeReady && !this.lastForgeReady) this.audio?.playForgeReady?.();
+    this.lastForgeReady = readiness.forgeReady;
+    this.ui.updateUpgradeReadiness?.(readiness);
   }
 
   syncActiveWeaponProgression() {

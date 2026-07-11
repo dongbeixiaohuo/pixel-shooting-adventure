@@ -1252,6 +1252,8 @@ test('game engine records perfect dodge counter windows as combat feedback', () 
   engine.ui = {
     showGameOver() {}
   };
+  const audioCalls = [];
+  engine.audio = { playPerfectDodge: () => audioCalls.push('dodge') };
   engine.setMessage = (message) => {
     engine.message = message;
   };
@@ -1261,6 +1263,7 @@ test('game engine records perfect dodge counter windows as combat feedback', () 
   assert.equal(engine.perfectDodges, 1);
   assert.equal(engine.player.counterWindowMs, 900);
   assert.match(engine.message, /完美闪避/);
+  assert.deepEqual(audioCalls, ['dodge']);
 });
 
 test('stationary held fire can keep shooting on the weapon rhythm clock', () => {
@@ -1350,11 +1353,14 @@ test('defeated enemies emit shatter feedback distinct from ordinary hit sparks',
   };
   engine.addGems = () => {};
   engine.dropGem = () => {};
+  const audioCalls = [];
+  engine.audio = { playEnemyKill: () => audioCalls.push('kill') };
 
   engine.defeatEnemy({ x: 300, y: 220, width: 24, height: 24, color: '#ff6f5c', rank: 'basic', type: 'charger' });
 
   assert.equal(calls.length, 1);
   assert.equal(calls[0][2], '#ff6f5c');
+  assert.deepEqual(audioCalls, ['kill']);
 });
 
 test('clearing an arena emits a full-field shockwave, screen impact, and clear cue', () => {

@@ -1,3 +1,5 @@
+import { WEAPON_AUDIO_PROFILES } from './weapon-audio-data.js';
+
 const IMPACT_FREQUENCIES = {
   slow: 180,
   chain: 720,
@@ -27,16 +29,26 @@ const REVEAL_FREQUENCIES = {
 export class AudioFeedback {
   constructor(options = {}) {
     this.contextFactory = options.contextFactory ?? createAudioContext;
+    this.assetPlayer = options.assetPlayer ?? new WebAudioAssetPlayer({
+      contextFactory: this.contextFactory,
+      fetchFn: options.fetchFn
+    });
+    this.clock = options.clock ?? (() => globalThis.performance?.now?.() ?? Date.now());
     this.context = null;
     this.enabled = false;
     this.history = [];
+    this.lastPlayedAt = new Map();
   }
 
   activate() {
-    if (!this.context) {
-      this.context = this.contextFactory?.() ?? null;
+    const assetActive = this.assetPlayer?.activate?.() ?? false;
+    if (assetActive) {
+      this.context = this.assetPlayer.context ?? null;
+      this.enabled = true;
+      return true;
     }
 
+    if (!this.context) this.context = this.contextFactory?.() ?? null;
     if (!this.context) {
       this.enabled = false;
       return false;
@@ -48,54 +60,104 @@ export class AudioFeedback {
   }
 
   playShot(weapon = {}) {
-    const rarityLift = {
-      epic: 90,
-      legendary: 130,
-      mythic: 170
-    }[weapon.rarity] ?? 0;
-    this.playCue('shot', 360 + rarityLift, 0.045, 0.055);
+    const profile = WEAPON_AUDIO_PROFILES[weapon.id];
+    const key = profile ? `weapon:${weapon.id}:shot` : null;
+    const status = key ? this.playAsset(key, profile.cooldownMs, { bus: 'weapon' }) : 'missing';
+    if (status !== 'missing') return status === 'played';
+
+    const rarityLift = { epic: 90, legendary: 130, mythic: 170 }[weapon.rarity] ?? 0;
+    return this.playCue('shot', 360 + rarityLift, 0.045, 0.055);
+  }
+
+  playWeaponImpact(weaponId) {
+    const profile = WEAPON_AUDIO_PROFILES[weaponId];
+    const status = profile
+      ? this.playAsset(`weapon:${weaponId}:impact`, Math.max(45, profile.cooldownMs), { bus: 'impact' })
+      : 'missing';
+    if (status !== 'missing') return status === 'played';
+    return this.playCue('impact:weapon', 260, 0.055, 0.065);
+  }
+
+  playWeaponSpecial(weaponId) {
+    const profile = WEAPON_AUDIO_PROFILES[weaponId];
+    const status = profile
+      ? this.playAsset(`weapon:${weaponId}:special`, Math.max(90, profile.cooldownMs), { bus: 'weapon' })
+      : 'missing';
+    if (status !== 'missing') return status === 'played';
+    return this.playCue('special:weapon', 520, 0.12, 0.075);
   }
 
   playImpact(kind = 'blast') {
-    this.playCue(`impact:${kind}`, IMPACT_FREQUENCIES[kind] ?? 280, 0.055, 0.07);
+    const status = this.playAsset('combat:enemy-hit', 38, { bus: 'impact' });
+    if (status !== 'missing') return status === 'played';
+    return this.playCue(`impact:${kind}`, IMPACT_FREQUENCIES[kind] ?? 280, 0.055, 0.07);
   }
 
   playHighlight() {
-    this.playCue('highlight', 880, 0.12, 0.09);
+    const status = this.playAsset('combat:critical', 90, { bus: 'impact' });
+    if (status !== 'missing') return status === 'played';
+    return this.playCue('highlight', 880, 0.12, 0.09);
   }
 
   playReveal(weapon = {}) {
-    const rarityLift = {
-      uncommon: 20,
-      rare: 50,
-      epic: 90,
-      legendary: 140,
-      mythic: 190
-    }[weapon.rarity] ?? 0;
+    const rarity = ['mythic', 'legendary'].includes(weapon.rarity)
+      ? 'mythic'
+      : ['rare', 'epic'].includes(weapon.rarity) ? 'rare' : 'common';
+    const status = this.playAsset(`event:reveal-${rarity}`, 400, { bus: 'event' });
+    if (status !== 'missing') return status === 'played';
+
+    const rarityLift = { uncommon: 20, rare: 50, epic: 90, legendary: 140, mythic: 190 }[weapon.rarity] ?? 0;
     const base = (REVEAL_FREQUENCIES[weapon.weaponClass] ?? 440) + rarityLift;
     this.playCue('reveal:rise', base, 0.16, 0.055);
     this.playCue('reveal:impact', Math.max(90, Math.round(base * 0.5)), 0.2, 0.09);
     this.playCue('reveal:shimmer', Math.round(base * 1.5), 0.28, 0.045);
+    return true;
   }
 
   playClear(bossClear = false) {
+    const status = this.playAsset(bossClear ? 'event:boss-kill' : 'event:clear', 500, { bus: 'event' });
+    if (status !== 'missing') return status === 'played';
     const base = bossClear ? 220 : 520;
     this.playCue('clear:impact', base, 0.18, bossClear ? 0.11 : 0.07);
     this.playCue('clear:lift', base * 2, 0.22, 0.05);
+    return true;
+  }
+
+  playUpgradeReady() { return this.playEvent('progression:draft-ready', 300, 620, 'upgrade:ready'); }
+  playUpgrade() { return this.playEvent('progression:upgrade-success', 160, 760, 'upgrade:success'); }
+  playForgeReady() { return this.playEvent('progression:forge-ready', 300, 420, 'forge:ready'); }
+  playForge() { return this.playEvent('progression:forge', 180, 180, 'forge'); }
+  playEvolve() { return this.playEvent('progression:evolve', 500, 920, 'evolve'); }
+  playDenied() { return this.playEvent('ui:deny', 180, 170, 'deny'); }
+  playShieldHit() { return this.playEvent('combat:shield-hit', 80, 820, 'shield:hit'); }
+  playPlayerHit() { return this.playEvent('combat:player-hit', 120, 110, 'player:hit'); }
+  playPerfectDodge() { return this.playEvent('combat:perfect-dodge', 220, 980, 'dodge:perfect'); }
+  playBossEnter() { return this.playEvent('event:boss-enter', 800, 72, 'boss:enter'); }
+  playEnemyKill() { return this.playEvent('combat:enemy-kill', 45, 180, 'enemy:kill'); }
+
+  playEvent(key, cooldownMs, fallbackFrequency, fallbackName) {
+    const status = this.playAsset(key, cooldownMs, { bus: key.startsWith('event:') ? 'event' : key.startsWith('combat:') ? 'impact' : 'ui' });
+    if (status !== 'missing') return status === 'played';
+    return this.playCue(fallbackName, fallbackFrequency, 0.12, 0.065);
+  }
+
+  playAsset(key, cooldownMs, options = {}) {
+    const now = this.clock();
+    const lastPlayedAt = this.lastPlayedAt.get(key);
+    if (lastPlayedAt !== undefined && now - lastPlayedAt < cooldownMs) return 'throttled';
+    this.lastPlayedAt.set(key, now);
+    if (!this.enabled || !this.assetPlayer?.play?.(key, options)) return 'missing';
+    return 'played';
   }
 
   playCue(name, frequency, durationSeconds, gainValue) {
     this.history.push({ name, frequency, durationSeconds });
-    if (!this.enabled || !this.context) {
-      return false;
-    }
+    if (!this.enabled || !this.context) return false;
 
     const now = this.context.currentTime ?? 0;
     const oscillator = this.context.createOscillator?.();
     const gain = this.context.createGain?.();
-    if (!oscillator || !gain) {
-      return false;
-    }
+    if (!oscillator || !gain) return false;
 
     oscillator.type = name === 'highlight' || name.startsWith('reveal:') || name.startsWith('clear:') ? 'triangle' : 'square';
     oscillator.frequency?.setValueAtTime?.(frequency, now);
@@ -106,6 +168,88 @@ export class AudioFeedback {
     oscillator.start?.(now);
     oscillator.stop?.(now + durationSeconds);
     return true;
+  }
+}
+
+class WebAudioAssetPlayer {
+  constructor(options = {}) {
+    this.contextFactory = options.contextFactory ?? createAudioContext;
+    this.fetchFn = options.fetchFn ?? globalThis.fetch?.bind(globalThis);
+    this.context = null;
+    this.manifest = null;
+    this.buffers = new Map();
+    this.buses = new Map();
+    this.activeVoices = [];
+    this.loadPromise = null;
+  }
+
+  activate() {
+    if (!this.context) this.context = this.contextFactory?.() ?? null;
+    if (!this.context) return false;
+    this.context.resume?.();
+    this.createMixGraph();
+    if (!this.loadPromise) this.loadPromise = this.load().catch(() => false);
+    return true;
+  }
+
+  async load() {
+    if (!this.fetchFn || !this.context?.decodeAudioData) return false;
+    const manifestResponse = await this.fetchFn('assets/audio/manifest.json');
+    if (!manifestResponse.ok) return false;
+    this.manifest = await manifestResponse.json();
+    await Promise.all(Object.entries(this.manifest.cues).map(async ([key, entry]) => {
+      const response = await this.fetchFn(`assets/audio/${entry.path}`);
+      if (!response.ok) return;
+      const buffer = await this.context.decodeAudioData(await response.arrayBuffer());
+      this.buffers.set(key, buffer);
+    }));
+    return true;
+  }
+
+  play(key, options = {}) {
+    const buffer = this.buffers.get(key);
+    const entry = this.manifest?.cues?.[key];
+    if (!buffer || !entry || !this.context?.createBufferSource) return false;
+
+    while (this.activeVoices.length >= 8) this.activeVoices.shift()?.stop?.();
+    const source = this.context.createBufferSource();
+    const gain = this.context.createGain();
+    source.buffer = buffer;
+    source.playbackRate.value = options.playbackRate ?? (1 + (Math.random() - 0.5) * 0.05);
+    gain.gain.value = options.gain ?? 1;
+    source.connect(gain);
+    gain.connect(this.buses.get(options.bus ?? entry.bus) ?? this.master);
+    source.onended = () => {
+      this.activeVoices = this.activeVoices.filter((voice) => voice !== source);
+    };
+    this.activeVoices.push(source);
+    source.start();
+    return true;
+  }
+
+  createMixGraph() {
+    if (this.master || !this.context?.createGain) return;
+    this.master = this.context.createGain();
+    this.master.gain.value = 0.82;
+    const compressor = this.context.createDynamicsCompressor?.();
+    if (compressor) {
+      compressor.threshold.value = -18;
+      compressor.knee.value = 12;
+      compressor.ratio.value = 5;
+      compressor.attack.value = 0.004;
+      compressor.release.value = 0.18;
+      this.master.connect(compressor);
+      compressor.connect(this.context.destination);
+    } else {
+      this.master.connect(this.context.destination);
+    }
+
+    for (const [name, level] of Object.entries({ weapon: 0.78, impact: 0.72, ui: 0.64, event: 0.82 })) {
+      const bus = this.context.createGain();
+      bus.gain.value = level;
+      bus.connect(this.master);
+      this.buses.set(name, bus);
+    }
   }
 }
 

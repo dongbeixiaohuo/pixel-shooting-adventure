@@ -1,0 +1,355 @@
+{
+  "version": 1,
+  "format": {
+    "sampleRate": 44100,
+    "channels": 1,
+    "bitsPerSample": 16
+  },
+  "cues": {
+    "weapon:basic_knife:shot": {
+      "path": "weapons/basic_knife/shot.wav",
+      "bus": "weapon",
+      "cooldownMs": 45
+    },
+    "weapon:basic_knife:impact": {
+      "path": "weapons/basic_knife/impact.wav",
+      "bus": "impact",
+      "cooldownMs": 45
+    },
+    "weapon:basic_knife:special": {
+      "path": "weapons/basic_knife/special.wav",
+      "bus": "weapon",
+      "cooldownMs": 45
+    },
+    "weapon:combat_knife:shot": {
+      "path": "weapons/combat_knife/shot.wav",
+      "bus": "weapon",
+      "cooldownMs": 90
+    },
+    "weapon:combat_knife:impact": {
+      "path": "weapons/combat_knife/impact.wav",
+      "bus": "impact",
+      "cooldownMs": 90
+    },
+    "weapon:combat_knife:special": {
+      "path": "weapons/combat_knife/special.wav",
+      "bus": "weapon",
+      "cooldownMs": 90
+    },
+    "weapon:pierce_lance:shot": {
+      "path": "weapons/pierce_lance/shot.wav",
+      "bus": "weapon",
+      "cooldownMs": 70
+    },
+    "weapon:pierce_lance:impact": {
+      "path": "weapons/pierce_lance/impact.wav",
+      "bus": "impact",
+      "cooldownMs": 70
+    },
+    "weapon:pierce_lance:special": {
+      "path": "weapons/pierce_lance/special.wav",
+      "bus": "weapon",
+      "cooldownMs": 70
+    },
+    "weapon:orbit_blade:shot": {
+      "path": "weapons/orbit_blade/shot.wav",
+      "bus": "weapon",
+      "cooldownMs": 90
+    },
+    "weapon:orbit_blade:impact": {
+      "path": "weapons/orbit_blade/impact.wav",
+      "bus": "impact",
+      "cooldownMs": 90
+    },
+    "weapon:orbit_blade:special": {
+      "path": "weapons/orbit_blade/special.wav",
+      "bus": "weapon",
+      "cooldownMs": 90
+    },
+    "weapon:scatter_fang:shot": {
+      "path": "weapons/scatter_fang/shot.wav",
+      "bus": "weapon",
+      "cooldownMs": 70
+    },
+    "weapon:scatter_fang:impact": {
+      "path": "weapons/scatter_fang/impact.wav",
+      "bus": "impact",
+      "cooldownMs": 70
+    },
+    "weapon:scatter_fang:special": {
+      "path": "weapons/scatter_fang/special.wav",
+      "bus": "weapon",
+      "cooldownMs": 70
+    },
+    "weapon:pulse_rifle:shot": {
+      "path": "weapons/pulse_rifle/shot.wav",
+      "bus": "weapon",
+      "cooldownMs": 38
+    },
+    "weapon:pulse_rifle:impact": {
+      "path": "weapons/pulse_rifle/impact.wav",
+      "bus": "impact",
+      "cooldownMs": 38
+    },
+    "weapon:pulse_rifle:special": {
+      "path": "weapons/pulse_rifle/special.wav",
+      "bus": "weapon",
+      "cooldownMs": 38
+    },
+    "weapon:void_repeater:shot": {
+      "path": "weapons/void_repeater/shot.wav",
+      "bus": "weapon",
+      "cooldownMs": 42
+    },
+    "weapon:void_repeater:impact": {
+      "path": "weapons/void_repeater/impact.wav",
+      "bus": "impact",
+      "cooldownMs": 42
+    },
+    "weapon:void_repeater:special": {
+      "path": "weapons/void_repeater/special.wav",
+      "bus": "weapon",
+      "cooldownMs": 42
+    },
+    "weapon:thunder_bow:shot": {
+      "path": "weapons/thunder_bow/shot.wav",
+      "bus": "weapon",
+      "cooldownMs": 100
+    },
+    "weapon:thunder_bow:impact": {
+      "path": "weapons/thunder_bow/impact.wav",
+      "bus": "impact",
+      "cooldownMs": 100
+    },
+    "weapon:thunder_bow:special": {
+      "path": "weapons/thunder_bow/special.wav",
+      "bus": "weapon",
+      "cooldownMs": 100
+    },
+    "weapon:chrono_cannon:shot": {
+      "path": "weapons/chrono_cannon/shot.wav",
+      "bus": "weapon",
+      "cooldownMs": 160
+    },
+    "weapon:chrono_cannon:impact": {
+      "path": "weapons/chrono_cannon/impact.wav",
+      "bus": "impact",
+      "cooldownMs": 160
+    },
+    "weapon:chrono_cannon:special": {
+      "path": "weapons/chrono_cannon/special.wav",
+      "bus": "weapon",
+      "cooldownMs": 160
+    },
+    "weapon:singularity_lotus:shot": {
+      "path": "weapons/singularity_lotus/shot.wav",
+      "bus": "weapon",
+      "cooldownMs": 130
+    },
+    "weapon:singularity_lotus:impact": {
+      "path": "weapons/singularity_lotus/impact.wav",
+      "bus": "impact",
+      "cooldownMs": 130
+    },
+    "weapon:singularity_lotus:special": {
+      "path": "weapons/singularity_lotus/special.wav",
+      "bus": "weapon",
+      "cooldownMs": 130
+    },
+    "weapon:starfall_staff:shot": {
+      "path": "weapons/starfall_staff/shot.wav",
+      "bus": "weapon",
+      "cooldownMs": 90
+    },
+    "weapon:starfall_staff:impact": {
+      "path": "weapons/starfall_staff/impact.wav",
+      "bus": "impact",
+      "cooldownMs": 90
+    },
+    "weapon:starfall_staff:special": {
+      "path": "weapons/starfall_staff/special.wav",
+      "bus": "weapon",
+      "cooldownMs": 90
+    },
+    "weapon:prism_beam:shot": {
+      "path": "weapons/prism_beam/shot.wav",
+      "bus": "weapon",
+      "cooldownMs": 180
+    },
+    "weapon:prism_beam:impact": {
+      "path": "weapons/prism_beam/impact.wav",
+      "bus": "impact",
+      "cooldownMs": 180
+    },
+    "weapon:prism_beam:special": {
+      "path": "weapons/prism_beam/special.wav",
+      "bus": "weapon",
+      "cooldownMs": 180
+    },
+    "weapon:rune_codex:shot": {
+      "path": "weapons/rune_codex/shot.wav",
+      "bus": "weapon",
+      "cooldownMs": 120
+    },
+    "weapon:rune_codex:impact": {
+      "path": "weapons/rune_codex/impact.wav",
+      "bus": "impact",
+      "cooldownMs": 120
+    },
+    "weapon:rune_codex:special": {
+      "path": "weapons/rune_codex/special.wav",
+      "bus": "weapon",
+      "cooldownMs": 120
+    },
+    "weapon:spirit_bell:shot": {
+      "path": "weapons/spirit_bell/shot.wav",
+      "bus": "weapon",
+      "cooldownMs": 170
+    },
+    "weapon:spirit_bell:impact": {
+      "path": "weapons/spirit_bell/impact.wav",
+      "bus": "impact",
+      "cooldownMs": 170
+    },
+    "weapon:spirit_bell:special": {
+      "path": "weapons/spirit_bell/special.wav",
+      "bus": "weapon",
+      "cooldownMs": 170
+    },
+    "weapon:corrosive_hex:shot": {
+      "path": "weapons/corrosive_hex/shot.wav",
+      "bus": "weapon",
+      "cooldownMs": 135
+    },
+    "weapon:corrosive_hex:impact": {
+      "path": "weapons/corrosive_hex/impact.wav",
+      "bus": "impact",
+      "cooldownMs": 135
+    },
+    "weapon:corrosive_hex:special": {
+      "path": "weapons/corrosive_hex/special.wav",
+      "bus": "weapon",
+      "cooldownMs": 135
+    },
+    "combat:enemy-hit": {
+      "path": "combat/enemy-hit.wav",
+      "bus": "impact",
+      "cooldownMs": 45
+    },
+    "combat:enemy-kill": {
+      "path": "combat/enemy-kill.wav",
+      "bus": "impact",
+      "cooldownMs": 45
+    },
+    "combat:player-hit": {
+      "path": "combat/player-hit.wav",
+      "bus": "impact",
+      "cooldownMs": 45
+    },
+    "combat:shield-hit": {
+      "path": "combat/shield-hit.wav",
+      "bus": "impact",
+      "cooldownMs": 45
+    },
+    "combat:critical": {
+      "path": "combat/critical.wav",
+      "bus": "impact",
+      "cooldownMs": 45
+    },
+    "combat:perfect-dodge": {
+      "path": "combat/perfect-dodge.wav",
+      "bus": "impact",
+      "cooldownMs": 45
+    },
+    "progression:draft-ready": {
+      "path": "progression/draft-ready.wav",
+      "bus": "ui",
+      "cooldownMs": 45
+    },
+    "progression:upgrade-success": {
+      "path": "progression/upgrade-success.wav",
+      "bus": "ui",
+      "cooldownMs": 45
+    },
+    "progression:forge-ready": {
+      "path": "progression/forge-ready.wav",
+      "bus": "ui",
+      "cooldownMs": 45
+    },
+    "progression:forge": {
+      "path": "progression/forge.wav",
+      "bus": "ui",
+      "cooldownMs": 45
+    },
+    "progression:missing": {
+      "path": "progression/missing.wav",
+      "bus": "ui",
+      "cooldownMs": 45
+    },
+    "progression:evolve": {
+      "path": "progression/evolve.wav",
+      "bus": "ui",
+      "cooldownMs": 45
+    },
+    "event:clear": {
+      "path": "events/clear.wav",
+      "bus": "event",
+      "cooldownMs": 45
+    },
+    "event:boss-enter": {
+      "path": "events/boss-enter.wav",
+      "bus": "event",
+      "cooldownMs": 45
+    },
+    "event:boss-kill": {
+      "path": "events/boss-kill.wav",
+      "bus": "event",
+      "cooldownMs": 45
+    },
+    "event:low-health": {
+      "path": "events/low-health.wav",
+      "bus": "event",
+      "cooldownMs": 45
+    },
+    "event:reveal-common": {
+      "path": "events/reveal-common.wav",
+      "bus": "event",
+      "cooldownMs": 45
+    },
+    "event:reveal-rare": {
+      "path": "events/reveal-rare.wav",
+      "bus": "event",
+      "cooldownMs": 45
+    },
+    "event:reveal-mythic": {
+      "path": "events/reveal-mythic.wav",
+      "bus": "event",
+      "cooldownMs": 45
+    },
+    "ui:open": {
+      "path": "ui/open.wav",
+      "bus": "ui",
+      "cooldownMs": 45
+    },
+    "ui:close": {
+      "path": "ui/close.wav",
+      "bus": "ui",
+      "cooldownMs": 45
+    },
+    "ui:focus": {
+      "path": "ui/focus.wav",
+      "bus": "ui",
+      "cooldownMs": 45
+    },
+    "ui:confirm": {
+      "path": "ui/confirm.wav",
+      "bus": "ui",
+      "cooldownMs": 45
+    },
+    "ui:deny": {
+      "path": "ui/deny.wav",
+      "bus": "ui",
+      "cooldownMs": 45
+    }
+  }
+}
