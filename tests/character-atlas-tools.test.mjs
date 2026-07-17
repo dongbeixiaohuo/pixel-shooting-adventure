@@ -99,8 +99,9 @@ test('normalizer leaves undeclared atlas cells empty', () => {
 
 test('packed normalizer detects irregular rows and repacks authored frames', () => {
   const source = new PNG({ width: 24, height: 16 });
-  fill(source, 1, 1, 4, 5, [255, 0, 0, 255]);
-  fill(source, 15, 2, 6, 4, [0, 255, 0, 255]);
+  fill(source, 1, 1, 2, 5, [255, 0, 0, 255]);
+  fill(source, 10, 1, 2, 5, [255, 0, 0, 255]);
+  fill(source, 14, 2, 6, 4, [0, 255, 0, 255]);
   fill(source, 9, 11, 5, 4, [0, 0, 255, 255]);
   const alternateRow = new PNG({ width: 10, height: 8 });
   fill(alternateRow, 3, 2, 4, 5, [255, 255, 0, 255]);
@@ -111,6 +112,13 @@ test('packed normalizer detects irregular rows and repacks authored frames', () 
     frameWidth: 6,
     frameHeight: 6,
     frameColumnsByRow: [[0, 1], [0]],
+    frameRegions: [
+      [
+        { left: 0, right: 11, top: 0, bottom: 7 },
+        { left: 13, right: 21, top: 0, bottom: 7 }
+      ],
+      [{ left: 2, right: 7, top: 1, bottom: 7 }]
+    ],
     palette: ['#ff0000', '#00ff00', '#0000ff', '#ffff00'],
     alphaThreshold: 96,
     framePadding: 1,
@@ -125,6 +133,7 @@ test('packed normalizer detects irregular rows and repacks authored frames', () 
     rgbaSignature(output, 0, 0, 6, 6),
     rgbaSignature(output, 6, 0, 6, 6)
   );
+  assert.deepEqual(opaqueColors(output, 6, 0, 6, 6), [[0, 255, 0]]);
   assert.deepEqual(opaqueColors(output, 0, 6, 6, 6), [[255, 255, 0]]);
 });
 

@@ -52,58 +52,28 @@ export function normalizePackedAtlas(source, options) {
     height: options.rows * options.frameHeight
   });
   const palette = options.palette.map(hexToRgb);
-  const rowBounds = detectAxisGroups(
-    source.height,
-    options.rows,
-    (y) => hasOpaquePixel(source, 0, source.width - 1, y, y, options.alphaThreshold)
-  );
   const frames = [];
 
   for (let row = 0; row < options.rows; row += 1) {
     const targetColumns = options.frameColumnsByRow[row] ?? [];
     if (targetColumns.length === 0) continue;
     const frameSource = options.rowSources?.[row] ?? source;
-    const bounds = frameSource === source
-      ? rowBounds[row]
-      : detectAxisGroups(
-          frameSource.height,
-          1,
-          (y) => hasOpaquePixel(
-            frameSource,
-            0,
-            frameSource.width - 1,
-            y,
-            y,
-            options.alphaThreshold
-          )
-        )[0];
-    const columnBounds = detectAxisGroups(
-      frameSource.width,
-      targetColumns.length,
-      (x) => hasOpaquePixel(
-        frameSource,
-        x,
-        x,
-        bounds.start,
-        bounds.end,
-        options.alphaThreshold
-      )
-    );
-    columnBounds.forEach((columnBound, index) => {
+    const regions = options.frameRegions?.[row];
+    if (!regions || regions.length !== targetColumns.length) {
+      throw new Error(`packed atlas row ${row} requires ${targetColumns.length} authored regions`);
+    }
+    regions.forEach((region, index) => {
+      validateRegion(frameSource, region, row, index);
       frames.push({
         row,
         column: targetColumns[index],
         source: frameSource,
-        bounds: findOpaqueBounds(frameSource, {
-          left: columnBound.start,
-          right: columnBound.end,
-          top: bounds.start,
-          bottom: bounds.end
-        }, options.alphaThreshold)
+        bounds: findOpaqueBounds(frameSource, region, options.alphaThreshold)
       });
     });
   }
 
+  if (frames.length === 0) throw new Error('packed atlas has no authored frames');
   const padding = options.framePadding ?? 0;
   const availableWidth = options.frameWidth - padding * 2;
   const availableHeight = options.frameHeight - padding * 2;
@@ -199,49 +169,16 @@ function nearestColor(source, palette) {
   }, { color: palette[0], score: Number.POSITIVE_INFINITY }).color;
 }
 
-function detectAxisGroups(length, expectedGroups, occupiedAt) {
-  const runs = [];
-  let start = -1;
-  for (let position = 0; position <= length; position += 1) {
-    const occupied = position < length && occupiedAt(position);
-    if (occupied && start < 0) start = position;
-    if (!occupied && start >= 0) {
-      runs.push({ start, end: position - 1 });
-      start = -1;
-    }
-  }
-  if (runs.length < expectedGroups) {
-    throw new Error(`packed atlas expected ${expectedGroups} groups but found ${runs.length}`);
-  }
-  if (expectedGroups === 1) {
-    return [{ start: runs[0].start, end: runs.at(-1).end }];
-  }
-
-  const splitAfter = new Set(runs.slice(0, -1)
-    .map((run, index) => ({
-      index,
-      gap: runs[index + 1].start - run.end - 1
-    }))
-    .sort((left, right) => right.gap - left.gap || left.index - right.index)
-    .slice(0, expectedGroups - 1)
-    .map(({ index }) => index));
-  const groups = [];
-  let groupStart = 0;
-  for (let index = 0; index < runs.length; index += 1) {
-    if (!splitAfter.has(index) && index < runs.length - 1) continue;
-    groups.push({ start: runs[groupStart].start, end: runs[index].end });
-    groupStart = index + 1;
-  }
-  return groups;
-}
-
-function hasOpaquePixel(source, left, right, top, bottom, alphaThreshold) {
-  for (let y = top; y <= bottom; y += 1) {
-    for (let x = left; x <= right; x += 1) {
-      if (source.data[(y * source.width + x) * 4 + 3] >= alphaThreshold) return true;
-    }
-  }
-  return false;
+function validateRegion(source, region, row, index) {
+  const coordinates = [region.left, region.right, region.top, region.bottom];
+  const valid = coordinates.every(Number.isInteger)
+    && region.left >= 0
+    && region.top >= 0
+    && region.right >= region.left
+    && region.bottom >= region.top
+    && region.right < source.width
+    && region.bottom < source.height;
+  if (!valid) throw new Error(`packed atlas row ${row} region ${index} is out of bounds`);
 }
 
 function findOpaqueBounds(source, region, alphaThreshold) {
@@ -258,6 +195,7 @@ function findOpaqueBounds(source, region, alphaThreshold) {
       bottom = Math.max(bottom, y);
     }
   }
+  if (right < left || bottom < top) throw new Error('packed atlas authored region is blank');
   return {
     left,
     right,

@@ -26,6 +26,7 @@ for (const job of CHARACTER_ATLAS_JOBS) {
     frameWidth: job.spec.frameWidth,
     frameHeight: job.spec.frameHeight,
     frameColumnsByRow: frameColumnsByRow(job.spec),
+    frameRegions: job.frameRegions,
     palette: job.palette,
     alphaThreshold: job.alphaThreshold,
     framePadding: job.framePadding,
