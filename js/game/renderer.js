@@ -1,4 +1,5 @@
 import { clamp } from '../core/math.js';
+import { CharacterSpriteRenderer } from './character-sprite-renderer.js';
 import { getBossSprite, getEnemySprite, getPlayerSprite } from './sprite-assets.js';
 import { drawWeaponEffects, drawWeaponProjectile, drawWeaponProjectileLinks } from './weapon-effect-renderer.js';
 import { resolvePlayerWeaponFrame } from './weapon-presentation-data.js';
@@ -10,6 +11,7 @@ export class Renderer {
     this.ctx.imageSmoothingEnabled = false;
     this.width = canvas.width;
     this.height = canvas.height;
+    this.characterSprites = new CharacterSpriteRenderer();
     this.playerWeaponAtlas = createImage('assets/sprites/player-weapons.png');
   }
 
@@ -32,6 +34,7 @@ export class Renderer {
     this.drawProjectiles(state.enemyProjectiles);
     this.drawEnemies(state.enemies);
     if (state.boss) this.drawBoss(state.boss);
+    this.drawDeathVisuals(state.deathVisuals ?? []);
     drawWeaponProjectileLinks(ctx, state.playerProjectiles);
     this.drawProjectiles(state.playerProjectiles);
     drawWeaponEffects(ctx, state.weaponEffects ?? [], 'combat');
@@ -139,7 +142,14 @@ export class Renderer {
   }
 
   drawPlayer(player) {
+    if (player.hidden) return;
+
     const { ctx } = this;
+    const authored = this.characterSprites.draw(ctx, player, {
+      kind: 'player',
+      id: 'hunter',
+      weaponId: player.weaponId
+    });
     const sprite = getPlayerSprite(player.pose ?? 'idle');
     const visualSize = (Math.max(player.width, player.height) + 8) * (player.visualScale ?? 1);
     const frame = resolvePlayerWeaponFrame(player.weaponId, player.pose, player.moveFrame);
@@ -157,23 +167,25 @@ export class Renderer {
     ctx.globalAlpha = 1;
     ctx.shadowBlur = 24;
     ctx.shadowColor = player.color;
-    if (atlasReady) {
-      ctx.drawImage(
-        this.playerWeaponAtlas,
-        frame.x,
-        frame.y,
-        frame.w,
-        frame.h,
-        -visualSize / 2,
-        -visualSize / 2,
-        visualSize,
-        visualSize
-      );
-    } else {
-      drawPixelSprite(ctx, sprite, visualSize);
+    if (!authored) {
+      if (atlasReady) {
+        ctx.drawImage(
+          this.playerWeaponAtlas,
+          frame.x,
+          frame.y,
+          frame.w,
+          frame.h,
+          -visualSize / 2,
+          -visualSize / 2,
+          visualSize,
+          visualSize
+        );
+      } else {
+        drawPixelSprite(ctx, sprite, visualSize);
+      }
     }
 
-    if (!atlasReady && player.pose === 'shoot') {
+    if (!authored && !atlasReady && player.pose === 'shoot') {
       ctx.shadowBlur = 12;
       ctx.strokeStyle = '#ffcd54';
       ctx.lineWidth = 4;
@@ -285,12 +297,15 @@ export class Renderer {
     const { ctx } = this;
     for (const enemy of enemies) {
       const sprite = getEnemySprite(enemy.type);
+      const authored = this.characterSprites.draw(ctx, enemy, { kind: 'enemy', id: enemy.type });
 
       ctx.save();
       ctx.translate(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2);
-      ctx.shadowBlur = enemy.rank === 'elite' ? 18 : 8;
-      ctx.shadowColor = sprite.glow ?? enemy.color;
-      drawPixelSprite(ctx, sprite, Math.max(enemy.width, enemy.height) + 8);
+      if (!authored) {
+        ctx.shadowBlur = enemy.rank === 'elite' ? 18 : 8;
+        ctx.shadowColor = sprite.glow ?? enemy.color;
+        drawPixelSprite(ctx, sprite, Math.max(enemy.width, enemy.height) + 8);
+      }
 
       ctx.shadowBlur = 0;
       if (enemy.shieldActive) {
@@ -313,17 +328,30 @@ export class Renderer {
   drawBoss(boss) {
     const { ctx } = this;
     const sprite = getBossSprite(boss.archetype);
+    const authored = this.characterSprites.draw(ctx, boss, { kind: 'boss', id: boss.archetype });
 
-    ctx.save();
-    ctx.translate(boss.x + boss.width / 2, boss.y + boss.height / 2);
-    ctx.rotate(boss.rotation);
-    ctx.shadowBlur = 26;
-    ctx.shadowColor = sprite.glow ?? boss.color;
-    drawPixelSprite(ctx, sprite, Math.max(boss.width, boss.height) + 10);
-    ctx.shadowBlur = 0;
-    ctx.restore();
+    if (!authored) {
+      ctx.save();
+      ctx.translate(boss.x + boss.width / 2, boss.y + boss.height / 2);
+      ctx.rotate(boss.rotation);
+      ctx.shadowBlur = 26;
+      ctx.shadowColor = sprite.glow ?? boss.color;
+      drawPixelSprite(ctx, sprite, Math.max(boss.width, boss.height) + 10);
+      ctx.shadowBlur = 0;
+      ctx.restore();
+    }
 
     drawHealthBar(ctx, 170, 22, 460, boss.health / boss.maxHealth, '#ff3d5a');
+  }
+
+  drawDeathVisuals(visuals) {
+    for (const visual of visuals) {
+      this.characterSprites.draw(this.ctx, visual, {
+        kind: visual.kind,
+        id: visual.id,
+        weaponId: visual.weaponId
+      });
+    }
   }
 
   drawGems(gems) {

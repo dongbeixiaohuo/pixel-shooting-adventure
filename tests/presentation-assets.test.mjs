@@ -102,6 +102,97 @@ test('renderer draws the selected weapon atlas frame and mirrors left-facing pla
   assert.ok(calls.some((call) => call.name === 'drawImage'));
 });
 
+test('renderer prefers authored basic knife animation but keeps old atlas for other weapons', () => {
+  const calls = [];
+  const renderer = new Renderer({
+    width: 800,
+    height: 600,
+    getContext: () => makeContext(calls)
+  });
+  renderer.characterSprites.draw = (_ctx, _entity, subject) => subject.weaponId === 'basic_knife';
+  renderer.playerWeaponAtlas = { complete: true, naturalWidth: 160 };
+
+  renderer.drawPlayer(makePlayer('basic_knife'));
+
+  assert.equal(calls.some((call) => call.name === 'drawImage'), false);
+
+  calls.length = 0;
+  renderer.drawPlayer(makePlayer('pulse_rifle'));
+
+  assert.equal(calls.some((call) => call.name === 'drawImage'), true);
+});
+
+test('renderer sends slice enemies and boss to authored atlas renderer', () => {
+  const subjects = [];
+  const renderer = new Renderer({
+    width: 800,
+    height: 600,
+    getContext: () => makeContext([])
+  });
+  renderer.characterSprites.draw = (_ctx, _entity, subject) => {
+    subjects.push(`${subject.kind}:${subject.id}`);
+    return true;
+  };
+
+  renderer.drawEnemies([makeEnemy('charger'), makeEnemy('dodger')]);
+  renderer.drawBoss(makeBoss('rhythm_gatekeeper'));
+
+  assert.deepEqual(subjects, [
+    'enemy:charger',
+    'enemy:dodger',
+    'boss:rhythm_gatekeeper'
+  ]);
+});
+
+test('renderer skips hidden players before routing or drawing overlays', () => {
+  const calls = [];
+  const subjects = [];
+  const renderer = new Renderer({
+    width: 800,
+    height: 600,
+    getContext: () => makeContext(calls)
+  });
+  renderer.characterSprites.draw = (_ctx, _entity, subject) => {
+    subjects.push(subject);
+    return true;
+  };
+
+  renderer.drawPlayer({
+    ...makePlayer('basic_knife'),
+    hidden: true,
+    shieldCharges: 1,
+    dualWield: true
+  });
+
+  assert.deepEqual(subjects, []);
+  assert.deepEqual(calls, []);
+});
+
+test('renderer routes death visuals without drawing a legacy fallback', () => {
+  const calls = [];
+  const subjects = [];
+  const renderer = new Renderer({
+    width: 800,
+    height: 600,
+    getContext: () => makeContext(calls)
+  });
+  renderer.characterSprites.draw = (_ctx, _entity, subject) => {
+    subjects.push(subject);
+    return false;
+  };
+
+  renderer.drawDeathVisuals([
+    { ...makePlayer('basic_knife'), kind: 'player', id: 'hunter' },
+    { ...makeEnemy('charger'), kind: 'enemy', id: 'charger' }
+  ]);
+
+  assert.deepEqual(subjects, [
+    { kind: 'player', id: 'hunter', weaponId: 'basic_knife' },
+    { kind: 'enemy', id: 'charger', weaponId: undefined }
+  ]);
+  assert.deepEqual(calls, []);
+});
+
 test('armory cards use the generated weapon icon atlas', () => {
   const ui = Object.create(UIController.prototype);
   ui.refs = {
@@ -165,6 +256,55 @@ function assertFramesBounded(frames, dimensions) {
     assert.ok(frame.x + frame.w <= dimensions.width, `${key} exceeds atlas width`);
     assert.ok(frame.y + frame.h <= dimensions.height, `${key} exceeds atlas height`);
   }
+}
+
+function makePlayer(weaponId) {
+  return {
+    x: 100,
+    y: 100,
+    width: 20,
+    height: 20,
+    visualScale: 1,
+    color: '#00ff88',
+    pose: 'idle',
+    weaponId,
+    facingX: 1,
+    moveFrame: 0,
+    shieldCharges: 0,
+    dualWield: false,
+    visual: { state: 'idle', elapsedMs: 0, facingX: 1 }
+  };
+}
+
+function makeEnemy(type) {
+  return {
+    type,
+    x: 300,
+    y: 180,
+    width: 24,
+    height: 24,
+    rank: 'basic',
+    color: '#31d17f',
+    health: 20,
+    maxHealth: 20,
+    shieldActive: false,
+    visual: { state: 'move', elapsedMs: 80, facingX: -1 }
+  };
+}
+
+function makeBoss(archetype) {
+  return {
+    archetype,
+    x: 600,
+    y: 220,
+    width: 72,
+    height: 72,
+    color: '#31d17f',
+    health: 300,
+    maxHealth: 300,
+    rotation: 0,
+    visual: { state: 'idle', elapsedMs: 0, facingX: -1 }
+  };
 }
 
 function makeContext(calls) {
