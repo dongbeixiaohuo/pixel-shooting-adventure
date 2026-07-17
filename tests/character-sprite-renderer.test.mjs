@@ -32,13 +32,57 @@ test('draws an integer-pixel attack frame and mirrors a left-facing player', () 
   assert.equal(calls.filter((call) => call.name === 'restore').length, 1);
 });
 
-test('returns false when images are unavailable or the subject is unknown', () => {
+test('restores canvas state and preserves errors thrown by drawImage', () => {
+  const image = { complete: true, naturalWidth: 128 };
+  const renderer = new CharacterSpriteRenderer(() => image);
+  const { ctx, calls } = makeContextRecorder();
+  const entity = { x: 0, y: 0, width: 16, height: 16 };
+  const drawError = new Error('draw failed');
+  ctx.drawImage = (...args) => {
+    calls.push({ name: 'drawImage', args });
+    throw drawError;
+  };
+
+  assert.throws(
+    () => renderer.draw(ctx, entity, { kind: 'enemy', id: 'charger' }),
+    (error) => error === drawError
+  );
+  assert.deepEqual(calls.map((call) => call.name), [
+    'save',
+    'translate',
+    'drawImage',
+    'restore'
+  ]);
+});
+
+test('returns false for an unknown subject even when images are ready', () => {
+  const renderer = new CharacterSpriteRenderer(
+    () => ({ complete: true, naturalWidth: 128 })
+  );
+  const { ctx, calls } = makeContextRecorder();
+  const entity = { x: 0, y: 0, width: 16, height: 16 };
+
+  assert.equal(renderer.draw(ctx, entity, { kind: 'enemy', id: 'dodger' }), false);
+  assert.deepEqual(calls, []);
+});
+
+test('returns false without drawing while a known image is incomplete', () => {
+  const renderer = new CharacterSpriteRenderer(
+    () => ({ complete: false, naturalWidth: 128 })
+  );
+  const { ctx, calls } = makeContextRecorder();
+  const entity = { x: 0, y: 0, width: 16, height: 16 };
+
+  assert.equal(renderer.draw(ctx, entity, { kind: 'enemy', id: 'charger' }), false);
+  assert.deepEqual(calls, []);
+});
+
+test('returns false without drawing when a known image is missing', () => {
   const renderer = new CharacterSpriteRenderer(() => null);
   const { ctx, calls } = makeContextRecorder();
   const entity = { x: 0, y: 0, width: 16, height: 16 };
 
   assert.equal(renderer.draw(ctx, entity, { kind: 'enemy', id: 'charger' }), false);
-  assert.equal(renderer.draw(ctx, entity, { kind: 'enemy', id: 'dodger' }), false);
   assert.deepEqual(calls, []);
 });
 

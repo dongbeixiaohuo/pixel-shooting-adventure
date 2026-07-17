@@ -42,20 +42,23 @@ export class CharacterSpriteRenderer {
     const facingX = entity.visual?.facingX ?? entity.facingX ?? 1;
 
     ctx.save();
-    ctx.translate(anchorX, anchorY);
-    if (facingX < 0) ctx.scale(-1, 1);
-    ctx.drawImage(
-      image,
-      frame.sourceX,
-      frame.sourceY,
-      frame.sourceWidth,
-      frame.sourceHeight,
-      -frame.anchor.x,
-      -frame.anchor.y,
-      frame.drawWidth,
-      frame.drawHeight
-    );
-    ctx.restore();
+    try {
+      ctx.translate(anchorX, anchorY);
+      if (facingX < 0) ctx.scale(-1, 1);
+      ctx.drawImage(
+        image,
+        frame.sourceX,
+        frame.sourceY,
+        frame.sourceWidth,
+        frame.sourceHeight,
+        -frame.anchor.x,
+        -frame.anchor.y,
+        frame.drawWidth,
+        frame.drawHeight
+      );
+    } finally {
+      ctx.restore();
+    }
     return true;
   }
 }
