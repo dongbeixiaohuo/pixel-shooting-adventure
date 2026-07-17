@@ -7,6 +7,7 @@ import { applyWeaponGemPickup, createFinisherProjectile, createProjectiles, getN
 import { getWeaponEffectProfile } from '../core/weapon-effect-profiles.js';
 import { clamp, distance, normalize } from '../core/math.js';
 import { resolveIncomingDamage, resolvePlayerProjectileHits } from './combat-system.js';
+import { advanceCharacterVisual, advanceDeathVisuals, createCharacterVisual, createDeathVisual, setCharacterVisualState } from './character-visual-system.js';
 import { updateBoss as updateBossBehavior, updateEnemies as updateEnemyBehaviors } from './enemy-ai-system.js';
 import { buildEncounter, getThemeForLevel } from './encounter-system.js';
 import { InputManager } from './input-manager.js';
@@ -88,6 +89,8 @@ export class GameEngine {
 
     if (this.state === 'playing' && !this.paused && !this.upgradeOpen && !this.armoryOpen && !this.lootRevealOpen) {
       this.update(deltaMs);
+    } else if (this.state === 'gameover') {
+      advanceDeathVisuals(this.deathVisuals, deltaMs);
     }
 
     const snapshot = this.getSnapshot();
@@ -217,6 +220,7 @@ export class GameEngine {
     this.weaponTriggers = new WeaponTriggerSystem();
     this.enemyProjectiles = [];
     this.enemies = [];
+    this.deathVisuals = [];
     this.gemsOnMap = [];
     this.boss = null;
     this.screenImpact = createScreenImpactState();
@@ -230,12 +234,16 @@ export class GameEngine {
   }
 
   createPlayer() {
+    const x = 96;
+    const y = 290;
     return {
-      x: 96,
-      y: 290,
+      x,
+      y,
       width: 20,
       height: 20,
       visualScale: 1.65,
+      hidden: false,
+      visual: createCharacterVisual('idle', x, y),
       color: '#00ff88',
       health: 100,
       maxHealth: 100,
@@ -348,6 +356,8 @@ export class GameEngine {
       return;
     }
 
+    advanceCharacterVisual(this.player, worldDeltaMs);
+    advanceDeathVisuals(this.deathVisuals, worldDeltaMs);
     this.updateTimers(worldDeltaMs);
     this.updateSummons(worldDeltaMs);
     updateProjectiles(this.playerProjectiles, worldDeltaMs, this.player, {
@@ -486,6 +496,7 @@ export class GameEngine {
       return;
     }
     if (command.type === 'windup-start') {
+      setCharacterVisualState(this.player, 'windup', command.durationMs, { restart: true });
       const target = this.getNearestTarget(this.player);
       this.weaponEffects?.emit({
         kind: 'windup_marker',
@@ -549,6 +560,7 @@ export class GameEngine {
 
     this.player.pose = 'shoot';
     this.player.poseMs = 150;
+    setCharacterVisualState(this.player, 'attack', 280, { restart: true });
     const origin = {
       x: this.player.x + this.player.width + 4,
       y: this.player.y + this.player.height / 2
@@ -1078,9 +1090,14 @@ export class GameEngine {
       enemyProjectiles: this.enemyProjectiles,
       boss: this.boss,
       movementDistance: this.lastMovementDistance,
-      onDamage: () => {
+      onDamage: (_player, damageOutcome) => {
         this.particles.burst(this.player.x, this.player.y, '#ff3d5a', 16);
         this.audio?.playPlayerHit?.();
+        if (damageOutcome.result === 'dead') {
+          this.queuePlayerDeathVisual();
+        } else {
+          setCharacterVisualState(this.player, 'hurt', 160, { restart: true });
+        }
       },
       onShielded: () => {
         this.particles.burst(this.player.x, this.player.y, '#5ee7ff', 18);
@@ -1104,6 +1121,21 @@ export class GameEngine {
       this.recordRunResult();
       this.ui.showGameOver(true, `${this.currentPlayerName} / 等级 ${this.level} / 分数 ${this.score} / 最大连击 ${this.combo.maxCombo}`);
     }
+  }
+
+  queuePlayerDeathVisual() {
+    if (this.player.hidden) return false;
+
+    const deathVisual = createDeathVisual(this.player, {
+      kind: 'player',
+      id: 'hunter',
+      weaponId: this.activeWeaponId
+    });
+    if (!deathVisual) return false;
+
+    this.deathVisuals.push(deathVisual);
+    this.player.hidden = true;
+    return true;
   }
 
   handleGemCollection() {
@@ -2001,6 +2033,7 @@ export class GameEngine {
       enemies: this.enemies,
       gemsOnMap: this.gemsOnMap,
       boss: this.boss,
+      deathVisuals: this.deathVisuals,
       particles: this.particles.particles,
       floaters: this.particles.floaters,
       rings: this.particles.rings,

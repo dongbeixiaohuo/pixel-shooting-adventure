@@ -10,6 +10,7 @@ import { applyWeaponGemPickup, createProjectiles, getWeaponStats, tryEvolveWeapo
 import { applyUpgrade, createPlayerProgression } from '../js/core/progression.js';
 import { ComboTracker } from '../js/core/combo-tracker.js';
 import { resolvePlayerProjectileHits } from '../js/game/combat-system.js';
+import { createCharacterVisual } from '../js/game/character-visual-system.js';
 import { GameEngine, getGemPickupAction } from '../js/game/game-engine.js';
 import { AudioFeedback } from '../js/game/audio-system.js';
 import { InputManager } from '../js/game/input-manager.js';
@@ -92,6 +93,61 @@ test('shooting while stationary does not create an action time pulse', () => {
   assert.ok(engine.playerProjectiles.length > 0);
   assert.equal(state.worldDeltaMs, 0);
   assert.equal(engine.time.worldTimeMs, 0);
+});
+
+test('basic knife release enters authored attack state without changing the player collision box', () => {
+  const engine = makeShootingEngine();
+  engine.fireClockMs = 1000;
+  const collisionSize = { width: engine.player.width, height: engine.player.height };
+
+  engine.tryShoot();
+
+  assert.equal(engine.player.visual.state, 'attack');
+  assert.equal(engine.player.visual.elapsedMs, 0);
+  assert.equal(engine.player.visual.lockMs, 280);
+  assert.deepEqual(
+    { width: engine.player.width, height: engine.player.height },
+    collisionSize
+  );
+});
+
+test('stationary shooting does not advance authored attack elapsed time', () => {
+  const engine = makeShootingEngine();
+  engine.fireClockMs = 1000;
+  engine.tryShoot();
+  engine.level = 1;
+  engine.messagePriorityMs = 0;
+  engine.attackState = createPlayerAttackState();
+  engine.processAttackInput = () => {};
+  engine.input = {
+    getMovementVector: () => ({ x: 0, y: 0 }),
+    isAnyDown: () => false
+  };
+  engine.time = new TimeController();
+  engine.weaponEffects = { update() {} };
+
+  engine.update(100);
+
+  assert.equal(engine.timeState.worldDeltaMs, 0);
+  assert.equal(engine.worldTimeMs, 0);
+  assert.equal(engine.player.visual.state, 'attack');
+  assert.equal(engine.player.visual.elapsedMs, 0);
+  assert.equal(engine.player.visual.lockMs, 280);
+});
+
+test('windup commands lock the authored player visual for their command duration', () => {
+  const engine = makeShootingEngine();
+  engine.weaponEffects = { emit() {} };
+
+  engine.handleAttackCommand({
+    type: 'windup-start',
+    attackToken: 'basic_knife:windup',
+    durationMs: 180
+  }, getWeaponStats('basic_knife', 1));
+
+  assert.equal(engine.player.visual.state, 'windup');
+  assert.equal(engine.player.visual.elapsedMs, 0);
+  assert.equal(engine.player.visual.lockMs, 180);
 });
 
 test('stationary charging advances attack ratio without advancing world time', () => {
@@ -1434,6 +1490,54 @@ test('game engine records perfect dodge counter windows as combat feedback', () 
   assert.deepEqual(audioCalls, ['dodge']);
 });
 
+test('incoming damage drives authored hurt and death player visuals', () => {
+  const engine = Object.create(GameEngine.prototype);
+  engine.activeWeaponId = 'basic_knife';
+  engine.player = {
+    x: 100,
+    y: 100,
+    width: 20,
+    height: 20,
+    color: '#00ff88',
+    health: 100,
+    shieldCharges: 0,
+    invulnerableMs: 0,
+    hidden: false,
+    visual: createCharacterVisual('idle', 100, 100)
+  };
+  engine.progression = { shieldCharges: 0 };
+  engine.enemies = [];
+  engine.enemyProjectiles = [{ x: 100, y: 100, width: 8, height: 8, damage: 20 }];
+  engine.boss = null;
+  engine.lastMovementDistance = 0;
+  engine.deathVisuals = [];
+  engine.particles = { burst() {} };
+  engine.audio = { playPlayerHit() {} };
+  engine.cancelAttack = () => {};
+  engine.recordRunResult = () => {};
+  engine.ui = { showGameOver() {} };
+  engine.currentPlayerName = 'Hunter';
+  engine.level = 1;
+  engine.score = 0;
+  engine.combo = { maxCombo: 0 };
+
+  engine.handleEnemyDamage();
+
+  assert.equal(engine.player.visual.state, 'hurt');
+  assert.equal(engine.player.visual.lockMs, 160);
+  assert.equal(engine.player.hidden, false);
+
+  engine.player.health = 10;
+  engine.player.invulnerableMs = 0;
+  engine.enemyProjectiles = [{ x: 100, y: 100, width: 8, height: 8, damage: 10 }];
+  engine.handleEnemyDamage();
+
+  assert.equal(engine.state, 'gameover');
+  assert.equal(engine.player.hidden, true);
+  assert.equal(engine.deathVisuals.length, 1);
+  assert.equal(engine.deathVisuals[0].kind, 'player');
+});
+
 test('stationary held fire can keep shooting on the weapon rhythm clock', () => {
   const engine = makeShootingEngine();
 
@@ -1590,11 +1694,80 @@ test('special impact renderer emits bounded debris and a typed combat effect wit
 });
 
 test('player has a larger visual silhouette without changing the collision box', () => {
-  const player = GameEngine.prototype.createPlayer();
+  const player = GameEngine.prototype.createPlayer.call({ activeWeaponId: 'basic_knife' });
 
   assert.equal(player.width, 20);
   assert.equal(player.height, 20);
   assert.ok(player.visualScale >= 1.6);
+  assert.equal(player.hidden, false);
+  assert.deepEqual(player.visual, createCharacterVisual('idle', player.x, player.y));
+});
+
+test('player death visuals queue once and hide only the live player', () => {
+  const engine = Object.create(GameEngine.prototype);
+  engine.activeWeaponId = 'basic_knife';
+  engine.deathVisuals = [];
+  engine.player = {
+    x: 96,
+    y: 290,
+    width: 20,
+    height: 20,
+    color: '#00ff88',
+    hidden: false,
+    visual: createCharacterVisual('hurt', 96, 290)
+  };
+
+  assert.equal(typeof engine.queuePlayerDeathVisual, 'function');
+  assert.equal(engine.queuePlayerDeathVisual(), true);
+  assert.equal(engine.player.hidden, true);
+  assert.equal(engine.deathVisuals.length, 1);
+  assert.equal(engine.deathVisuals[0].kind, 'player');
+  assert.equal(engine.deathVisuals[0].id, 'hunter');
+  assert.equal(engine.queuePlayerDeathVisual(), false);
+  assert.equal(engine.deathVisuals.length, 1);
+});
+
+test('frames advance death visuals after game over but not while paused', () => {
+  const engine = Object.create(GameEngine.prototype);
+  engine.lastFrameAt = 100;
+  engine.fps = 0;
+  engine.state = 'playing';
+  engine.paused = true;
+  engine.upgradeOpen = false;
+  engine.armoryOpen = false;
+  engine.lootRevealOpen = false;
+  engine.deathVisuals = [{
+    durationMs: 600,
+    visual: createCharacterVisual('death', 100, 100)
+  }];
+  engine.handleGlobalInput = () => {};
+  engine.update = () => {
+    throw new Error('paused frames must not update the world');
+  };
+  engine.getSnapshot = () => ({ armory: null });
+  engine.renderer = { render() {} };
+  engine.ui = {
+    updateHud() {},
+    updateDiagnostics() {}
+  };
+  engine.input = { endFrame() {} };
+
+  const previousRequestAnimationFrame = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = () => 0;
+  try {
+    engine.frame(140);
+    assert.equal(engine.deathVisuals[0].visual.elapsedMs, 0);
+
+    engine.state = 'gameover';
+    engine.frame(180);
+    assert.equal(engine.deathVisuals[0].visual.elapsedMs, 40);
+  } finally {
+    if (previousRequestAnimationFrame) {
+      globalThis.requestAnimationFrame = previousRequestAnimationFrame;
+    } else {
+      delete globalThis.requestAnimationFrame;
+    }
+  }
 });
 
 test('opening the start menu marks the shell so combat HUD noise can be hidden', () => {
@@ -1898,6 +2071,7 @@ test('resetting a run clears shot cooldown so restarted games can fire immediate
   assert.equal(engine.lastShotAt, -Infinity);
   assert.equal(engine.skillReadyAt, 0);
   assert.equal(engine.lastForgeReady, false);
+  assert.deepEqual(engine.deathVisuals, []);
 
   engine.tryShoot();
 
@@ -1958,7 +2132,9 @@ function makeShootingEngine() {
     dualWield: false,
     pose: 'idle',
     poseMs: 0,
-    counterWindowMs: 0
+    counterWindowMs: 0,
+    hidden: false,
+    visual: createCharacterVisual('idle', 100, 100)
   };
   engine.activeWeaponId = 'basic_knife';
   engine.weaponLevels = { basic_knife: 1 };
@@ -1966,12 +2142,14 @@ function makeShootingEngine() {
   engine.playerProjectiles = [];
   engine.enemyProjectiles = [];
   engine.enemies = [];
+  engine.deathVisuals = [];
   engine.boss = null;
   engine.worldTimeMs = 0;
   engine.lastShotAt = -Infinity;
   engine.threat = {
     modifiers: {
-      playerCooldownMultiplier: 1
+      playerCooldownMultiplier: 1,
+      playerSpeedMultiplier: 1
     }
   };
   engine.particles = {
