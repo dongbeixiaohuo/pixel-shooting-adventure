@@ -154,9 +154,15 @@ npm test
 ```powershell
 npm run assets:visual
 npm run assets:audio
+npm run assets:characters
+npm run assets:character-sheet
 npm run assets:verify
 npm run assets:signatures
 ```
+
+角色视觉垂直切片包含符文投射刃猎手、冲锋兵、狙击手、坦克和藤冠猎手五张原创 PNG 动画图集。未覆盖武器与敌人继续使用旧图集或字符精灵；角色图集只替换主体绘制，不改变碰撞箱、AI 或战斗数值。
+
+`npm run assets:character-sheet` 生成 `output/character-visual-slice.png` 与 `output/character-visual-slice-silhouettes.png`，用于检查逐帧动作和纯黑轮廓。这两张本地验收图位于已忽略的 `output/`，不进入版本库。
 
 `npm run assets:signatures` 会生成 `docs/assets/weapon-attack-signatures.png`，以 15 个三阶段格子展示蓄势、弹道和命中签名。
 
@@ -170,6 +176,8 @@ npm run balance
 
 ```powershell
 npm test
+npm run assets:characters
+npm run assets:character-sheet
 npm run assets:verify
 npm run assets:signatures
 npm run balance
