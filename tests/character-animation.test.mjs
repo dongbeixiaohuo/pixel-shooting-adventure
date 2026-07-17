@@ -74,6 +74,16 @@ test('animation resolver loops idle and falls back to idle for unknown states', 
   assert.equal(fallback.frameIndex, 1);
 });
 
+test('animation resolver rejects inherited state names', () => {
+  const subject = { kind: 'player', weaponId: 'basic_knife', elapsedMs: 160 };
+
+  for (const state of ['constructor', 'toString']) {
+    const frame = resolveCharacterAnimationFrame({ ...subject, state });
+    assert.equal(frame.state, 'idle', state);
+    assert.equal(frame.frameIndex, 1, state);
+  }
+});
+
 test('animation resolver clamps death on its final source position', () => {
   const playerDeath = resolveCharacterAnimationFrame({
     kind: 'player', weaponId: 'basic_knife', state: 'death', elapsedMs: 9999

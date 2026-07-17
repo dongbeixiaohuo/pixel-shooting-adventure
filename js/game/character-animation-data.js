@@ -126,7 +126,7 @@ export function resolveCharacterAnimationFrame(subject = {}) {
   const spec = getCharacterAnimationSpec(subject);
   if (!spec) return null;
 
-  const stateName = spec.states[subject.state] ? subject.state : 'idle';
+  const stateName = Object.hasOwn(spec.states, subject.state) ? subject.state : 'idle';
   const state = spec.states[stateName];
   const elapsedMs = Math.max(0, subject.elapsedMs ?? 0);
   const rawIndex = Math.floor(elapsedMs / state.frameMs);
