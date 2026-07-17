@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { CharacterSpriteRenderer } from '../js/game/character-sprite-renderer.js';
+
+test('draws an integer-pixel attack frame and mirrors a left-facing player', () => {
+  const image = { complete: true, naturalWidth: 288 };
+  const renderer = new CharacterSpriteRenderer(() => image);
+  const { ctx, calls } = makeContextRecorder();
+
+  const drawn = renderer.draw(ctx, {
+    x: 10.4,
+    y: 20.4,
+    width: 23.2,
+    height: 24.2,
+    facingX: 1,
+    visual: { state: 'attack', elapsedMs: 140, facingX: -1 }
+  }, {
+    kind: 'player',
+    weaponId: 'basic_knife'
+  });
+
+  assert.equal(drawn, true);
+  assert.deepEqual(findCall(calls, 'translate').args, [22, 45]);
+  assert.deepEqual(findCall(calls, 'scale').args, [-1, 1]);
+
+  const drawImage = findCall(calls, 'drawImage');
+  assert.deepEqual(drawImage.args.slice(1, 5), [96, 144, 48, 48]);
+  assert.equal(drawImage.args.slice(5).every(Number.isInteger), true);
+  assert.deepEqual(drawImage.args.slice(5), [-24, -43, 48, 48]);
+  assert.equal(calls.filter((call) => call.name === 'save').length, 1);
+  assert.equal(calls.filter((call) => call.name === 'restore').length, 1);
+});
+
+test('returns false when images are unavailable or the subject is unknown', () => {
+  const renderer = new CharacterSpriteRenderer(() => null);
+  const { ctx, calls } = makeContextRecorder();
+  const entity = { x: 0, y: 0, width: 16, height: 16 };
+
+  assert.equal(renderer.draw(ctx, entity, { kind: 'enemy', id: 'charger' }), false);
+  assert.equal(renderer.draw(ctx, entity, { kind: 'enemy', id: 'dodger' }), false);
+  assert.deepEqual(calls, []);
+});
+
+test('warns once when a completed character image failed to load', () => {
+  const warnings = [];
+  const renderer = new CharacterSpriteRenderer(
+    () => ({ complete: true, naturalWidth: 0 }),
+    (message) => warnings.push(message)
+  );
+  const { ctx, calls } = makeContextRecorder();
+  const entity = { x: 0, y: 0, width: 16, height: 16 };
+  const subject = { kind: 'enemy', id: 'charger' };
+
+  assert.equal(renderer.draw(ctx, entity, subject), false);
+  assert.equal(renderer.draw(ctx, entity, subject), false);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /enemy:charger/);
+  assert.match(warnings[0], /assets\/sprites\/enemies\/charger\.png/);
+  assert.deepEqual(calls, []);
+});
+
+function makeContextRecorder() {
+  const calls = [];
+  const ctx = new Proxy({}, {
+    get(target, name) {
+      if (!(name in target)) {
+        target[name] = (...args) => calls.push({ name, args });
+      }
+      return target[name];
+    }
+  });
+  return { ctx, calls };
+}
+
+function findCall(calls, name) {
+  const call = calls.find((candidate) => candidate.name === name);
+  assert.ok(call, `expected ${name} to be called`);
+  return call;
+}
