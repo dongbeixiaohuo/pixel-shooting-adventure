@@ -5,11 +5,16 @@
   "type": "module",
   "scripts": {
     "assets:visual": "node scripts/generate-visual-assets.mjs",
+    "assets:characters": "node scripts/build-character-atlases.mjs",
+    "assets:character-sheet": "node scripts/render-character-contact-sheet.mjs",
     "assets:signatures": "node scripts/render-weapon-signatures.mjs",
     "assets:audio": "node scripts/generate-audio-assets.mjs",
     "assets:verify": "node scripts/verify-asset-pack.mjs",
     "balance": "node scripts/balance-audit.mjs",
     "test": "node --test tests/*.test.mjs",
     "serve": "node server.mjs"
+  },
+  "devDependencies": {
+    "pngjs": "^7.0.0"
   }
 }
