@@ -1,0 +1,157 @@
+const defineState = (row, frames, frameMs, loop = true) => Object.freeze({
+  row,
+  frames: Object.freeze(frames),
+  frameMs,
+  loop
+});
+
+const defineSpec = (value) => Object.freeze({
+  ...value,
+  anchor: Object.freeze(value.anchor),
+  states: Object.freeze(value.states)
+});
+
+const normalEnemyStates = () => ({
+  idle: defineState(0, [0, 1], 180),
+  move: defineState(1, [0, 1, 2, 3], 90),
+  windup: defineState(2, [0, 1], 110, false),
+  attack: defineState(3, [0, 1], 80, false),
+  hurt: defineState(4, [0, 1], 70, false),
+  death: defineState(5, [0, 1, 2, 3], 90, false)
+});
+
+export const CHARACTER_ANIMATION_SPECS = Object.freeze({
+  'player:basic_knife': defineSpec({
+    key: 'player:basic_knife',
+    kind: 'player',
+    id: 'hunter',
+    weaponId: 'basic_knife',
+    image: 'assets/sprites/characters/hunter-basic-knife.png',
+    metadata: 'assets/sprites/characters/hunter-basic-knife.json',
+    frameWidth: 48,
+    frameHeight: 48,
+    columns: 6,
+    rows: 6,
+    drawWidth: 48,
+    drawHeight: 48,
+    anchor: { x: 24, y: 43 },
+    states: {
+      idle: defineState(0, [0, 1, 2, 3], 160),
+      move: defineState(1, [0, 1, 2, 3, 4, 5], 80),
+      windup: defineState(2, [0, 1], 90, false),
+      attack: defineState(3, [0, 1, 2, 3], 70, false),
+      hurt: defineState(4, [0, 1], 80, false),
+      death: defineState(5, [0, 1, 2, 3, 4, 5], 100, false)
+    }
+  }),
+  'enemy:charger': defineSpec({
+    key: 'enemy:charger',
+    kind: 'enemy',
+    id: 'charger',
+    image: 'assets/sprites/enemies/charger.png',
+    metadata: 'assets/sprites/enemies/charger.json',
+    frameWidth: 32,
+    frameHeight: 32,
+    columns: 4,
+    rows: 6,
+    drawWidth: 32,
+    drawHeight: 32,
+    anchor: { x: 16, y: 29 },
+    states: normalEnemyStates()
+  }),
+  'enemy:sniper': defineSpec({
+    key: 'enemy:sniper',
+    kind: 'enemy',
+    id: 'sniper',
+    image: 'assets/sprites/enemies/sniper.png',
+    metadata: 'assets/sprites/enemies/sniper.json',
+    frameWidth: 32,
+    frameHeight: 32,
+    columns: 4,
+    rows: 6,
+    drawWidth: 32,
+    drawHeight: 32,
+    anchor: { x: 16, y: 29 },
+    states: normalEnemyStates()
+  }),
+  'enemy:tank': defineSpec({
+    key: 'enemy:tank',
+    kind: 'enemy',
+    id: 'tank',
+    image: 'assets/sprites/enemies/tank.png',
+    metadata: 'assets/sprites/enemies/tank.json',
+    frameWidth: 48,
+    frameHeight: 48,
+    columns: 4,
+    rows: 6,
+    drawWidth: 48,
+    drawHeight: 48,
+    anchor: { x: 24, y: 43 },
+    states: normalEnemyStates()
+  }),
+  'boss:rhythm_gatekeeper': defineSpec({
+    key: 'boss:rhythm_gatekeeper',
+    kind: 'boss',
+    id: 'rhythm_gatekeeper',
+    image: 'assets/sprites/bosses/rhythm-gatekeeper.png',
+    metadata: 'assets/sprites/bosses/rhythm-gatekeeper.json',
+    frameWidth: 96,
+    frameHeight: 96,
+    columns: 8,
+    rows: 7,
+    drawWidth: 96,
+    drawHeight: 96,
+    anchor: { x: 48, y: 86 },
+    states: {
+      idle: defineState(0, [0, 1, 2, 3], 170),
+      move: defineState(1, [0, 1, 2, 3], 120),
+      windup: defineState(2, [0, 1, 2], 120, false),
+      attack: defineState(3, [0, 1, 2, 3, 4, 5], 85, false),
+      hurt: defineState(4, [0, 1], 90, false),
+      phase: defineState(5, [0, 1, 2, 3, 4, 5], 100, false),
+      death: defineState(6, [0, 1, 2, 3, 4, 5, 6, 7], 120, false)
+    }
+  })
+});
+
+export function getCharacterAnimationSpec(subject = {}) {
+  const kind = subject?.kind;
+  const key = kind === 'player'
+    ? `player:${subject.weaponId ?? ''}`
+    : `${kind ?? ''}:${subject?.id ?? ''}`;
+  return CHARACTER_ANIMATION_SPECS[key] ?? null;
+}
+
+export function resolveCharacterAnimationFrame(subject = {}) {
+  const spec = getCharacterAnimationSpec(subject);
+  if (!spec) return null;
+
+  const stateName = spec.states[subject.state] ? subject.state : 'idle';
+  const state = spec.states[stateName];
+  const elapsedMs = Math.max(0, subject.elapsedMs ?? 0);
+  const rawIndex = Math.floor(elapsedMs / state.frameMs);
+  const frameIndex = state.loop
+    ? rawIndex % state.frames.length
+    : Math.min(rawIndex, state.frames.length - 1);
+  const column = state.frames[frameIndex];
+
+  return {
+    key: spec.key,
+    image: spec.image,
+    state: stateName,
+    frameIndex,
+    sourceX: column * spec.frameWidth,
+    sourceY: state.row * spec.frameHeight,
+    sourceWidth: spec.frameWidth,
+    sourceHeight: spec.frameHeight,
+    drawWidth: spec.drawWidth,
+    drawHeight: spec.drawHeight,
+    anchor: spec.anchor
+  };
+}
+
+export function getCharacterAnimationDuration(subject, stateName) {
+  const spec = getCharacterAnimationSpec(subject);
+  const state = spec?.states[stateName];
+  return state ? state.frames.length * state.frameMs : 0;
+}

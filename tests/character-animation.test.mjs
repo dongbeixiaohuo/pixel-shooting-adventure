@@ -1,0 +1,108 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  CHARACTER_ANIMATION_SPECS,
+  getCharacterAnimationDuration,
+  getCharacterAnimationSpec,
+  resolveCharacterAnimationFrame
+} from '../js/game/character-animation-data.js';
+
+const expectedSpecs = {
+  'player:basic_knife': {
+    size: [48, 48],
+    grid: [6, 6],
+    draw: [48, 48],
+    anchor: { x: 24, y: 43 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
+  },
+  'enemy:charger': {
+    size: [32, 32],
+    grid: [4, 6],
+    draw: [32, 32],
+    anchor: { x: 16, y: 29 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
+  },
+  'enemy:sniper': {
+    size: [32, 32],
+    grid: [4, 6],
+    draw: [32, 32],
+    anchor: { x: 16, y: 29 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
+  },
+  'enemy:tank': {
+    size: [48, 48],
+    grid: [4, 6],
+    draw: [48, 48],
+    anchor: { x: 24, y: 43 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
+  },
+  'boss:rhythm_gatekeeper': {
+    size: [96, 96],
+    grid: [8, 7],
+    draw: [96, 96],
+    anchor: { x: 48, y: 86 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'phase', 'death']
+  }
+};
+
+test('visual slice declares exact logical sizes and required states', () => {
+  assert.equal(Object.isFrozen(CHARACTER_ANIMATION_SPECS), true);
+  assert.deepEqual(Object.keys(CHARACTER_ANIMATION_SPECS), Object.keys(expectedSpecs));
+
+  for (const [key, expected] of Object.entries(expectedSpecs)) {
+    const spec = CHARACTER_ANIMATION_SPECS[key];
+
+    assert.deepEqual([spec.frameWidth, spec.frameHeight], expected.size, `${key} frame size`);
+    assert.deepEqual([spec.columns, spec.rows], expected.grid, `${key} grid`);
+    assert.deepEqual([spec.drawWidth, spec.drawHeight], expected.draw, `${key} draw size`);
+    assert.deepEqual(spec.anchor, expected.anchor, `${key} anchor`);
+    assert.deepEqual(Object.keys(spec.states), expected.states, `${key} states`);
+  }
+});
+
+test('animation resolver loops idle and falls back to idle for unknown states', () => {
+  const subject = { kind: 'player', weaponId: 'basic_knife' };
+  const first = resolveCharacterAnimationFrame({ ...subject, state: 'idle', elapsedMs: 0 });
+  const wrapped = resolveCharacterAnimationFrame({ ...subject, state: 'idle', elapsedMs: 640 });
+  const fallback = resolveCharacterAnimationFrame({ ...subject, state: 'missing', elapsedMs: 160 });
+
+  assert.equal(first.frameIndex, 0);
+  assert.equal(wrapped.frameIndex, 0);
+  assert.equal(wrapped.sourceX, 0);
+  assert.equal(fallback.state, 'idle');
+  assert.equal(fallback.frameIndex, 1);
+});
+
+test('animation resolver clamps death on its final source position', () => {
+  const playerDeath = resolveCharacterAnimationFrame({
+    kind: 'player', weaponId: 'basic_knife', state: 'death', elapsedMs: 9999
+  });
+  const bossDeath = resolveCharacterAnimationFrame({
+    kind: 'boss', id: 'rhythm_gatekeeper', state: 'death', elapsedMs: 9999
+  });
+
+  assert.deepEqual(
+    {
+      frameIndex: playerDeath.frameIndex,
+      sourceX: playerDeath.sourceX,
+      sourceY: playerDeath.sourceY
+    },
+    { frameIndex: 5, sourceX: 5 * 48, sourceY: 5 * 48 }
+  );
+  assert.deepEqual(
+    {
+      frameIndex: bossDeath.frameIndex,
+      sourceX: bossDeath.sourceX,
+      sourceY: bossDeath.sourceY
+    },
+    { frameIndex: 7, sourceX: 7 * 96, sourceY: 6 * 96 }
+  );
+});
+
+test('unknown subjects return null and animation duration is deterministic', () => {
+  assert.equal(getCharacterAnimationSpec({ kind: 'enemy', id: 'dodger' }), null);
+  assert.equal(resolveCharacterAnimationFrame({ kind: 'player', weaponId: 'pulse_rifle' }), null);
+  assert.equal(getCharacterAnimationDuration({ kind: 'enemy', id: 'charger' }, 'death'), 360);
+  assert.equal(getCharacterAnimationDuration({ kind: 'enemy', id: 'charger' }, 'missing'), 0);
+});
