@@ -152,6 +152,8 @@ export function resolveCharacterAnimationFrame(subject = {}) {
 
 export function getCharacterAnimationDuration(subject, stateName) {
   const spec = getCharacterAnimationSpec(subject);
-  const state = spec?.states[stateName];
-  return state ? state.frames.length * state.frameMs : 0;
+  if (!spec || !Object.hasOwn(spec.states, stateName)) return 0;
+
+  const state = spec.states[stateName];
+  return state.frames.length * state.frameMs;
 }

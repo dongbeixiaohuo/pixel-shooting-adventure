@@ -84,6 +84,14 @@ test('animation resolver rejects inherited state names', () => {
   }
 });
 
+test('animation duration rejects inherited state names', () => {
+  const subject = { kind: 'player', weaponId: 'basic_knife' };
+
+  for (const state of ['constructor', 'toString']) {
+    assert.equal(getCharacterAnimationDuration(subject, state), 0, state);
+  }
+});
+
 test('animation resolver clamps death on its final source position', () => {
   const playerDeath = resolveCharacterAnimationFrame({
     kind: 'player', weaponId: 'basic_knife', state: 'death', elapsedMs: 9999
