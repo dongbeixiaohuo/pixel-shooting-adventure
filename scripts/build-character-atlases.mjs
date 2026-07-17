@@ -4,28 +4,32 @@ import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 
 import { CHARACTER_ATLAS_JOBS } from './character-atlas-config.mjs';
-import { buildAtlasMetadata, normalizeAtlas } from './lib/character-atlas-tools.mjs';
+import {
+  buildAtlasMetadata,
+  normalizeAtlas,
+  normalizePackedAtlas
+} from './lib/character-atlas-tools.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 let built = 0;
 
 for (const job of CHARACTER_ATLAS_JOBS) {
-  let bytes;
-  try {
-    bytes = await readFile(resolve(ROOT, job.source));
-  } catch (error) {
-    if (error.code === 'ENOENT') throw new Error(`missing character source: ${job.source}`);
-    throw error;
+  const source = await readPng(job.source);
+  const rowSources = {};
+  for (const [row, sourcePath] of Object.entries(job.rowSources)) {
+    rowSources[row] = await readPng(sourcePath);
   }
-
-  const source = PNG.sync.read(bytes);
-  const atlas = normalizeAtlas(source, {
+  const normalize = job.packedRows ? normalizePackedAtlas : normalizeAtlas;
+  const atlas = normalize(source, {
     columns: job.spec.columns,
     rows: job.spec.rows,
     frameWidth: job.spec.frameWidth,
     frameHeight: job.spec.frameHeight,
+    frameColumnsByRow: frameColumnsByRow(job.spec),
     palette: job.palette,
-    alphaThreshold: job.alphaThreshold
+    alphaThreshold: job.alphaThreshold,
+    framePadding: job.framePadding,
+    rowSources
   });
   const outputPath = resolve(ROOT, job.output);
   const metadataPath = resolve(ROOT, job.metadata);
@@ -41,3 +45,22 @@ for (const job of CHARACTER_ATLAS_JOBS) {
 }
 
 console.log(JSON.stringify({ built }, null, 2));
+
+function frameColumnsByRow(spec) {
+  const rows = Array.from({ length: spec.rows }, () => []);
+  for (const state of Object.values(spec.states)) {
+    for (const column of state.frames) {
+      if (!rows[state.row].includes(column)) rows[state.row].push(column);
+    }
+  }
+  return rows;
+}
+
+async function readPng(path) {
+  try {
+    return PNG.sync.read(await readFile(resolve(ROOT, path)));
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Error(`missing character source: ${path}`);
+    throw error;
+  }
+}

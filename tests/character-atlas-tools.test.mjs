@@ -1,14 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 
+import { CHARACTER_ATLAS_JOBS } from '../scripts/character-atlas-config.mjs';
 import {
   alphaSignature,
   buildAtlasMetadata,
   countOpaquePixels,
   normalizeAtlas,
+  normalizePackedAtlas,
   rgbaSignature
 } from '../scripts/lib/character-atlas-tools.mjs';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 test('normalizer splits cells quantizes colors and preserves distinct frames', () => {
   const source = new PNG({ width: 8, height: 4 });
@@ -70,6 +77,57 @@ test('normalizer leaves pixels below the alpha threshold transparent', () => {
   assert.equal(countOpaquePixels(output, 0, 0, 2, 1), 1);
 });
 
+test('normalizer leaves undeclared atlas cells empty', () => {
+  const source = new PNG({ width: 4, height: 1 });
+  for (let x = 0; x < source.width; x += 1) {
+    source.data.set([255, 0, 0, 255], x * 4);
+  }
+
+  const output = normalizeAtlas(source, {
+    columns: 4,
+    rows: 1,
+    frameWidth: 2,
+    frameHeight: 2,
+    frameColumnsByRow: [[0, 1]],
+    palette: ['#ff0000'],
+    alphaThreshold: 96
+  });
+
+  assert.equal(countOpaquePixels(output, 0, 0, 4, 2), 8);
+  assert.equal(countOpaquePixels(output, 4, 0, 4, 2), 0);
+});
+
+test('packed normalizer detects irregular rows and repacks authored frames', () => {
+  const source = new PNG({ width: 24, height: 16 });
+  fill(source, 1, 1, 4, 5, [255, 0, 0, 255]);
+  fill(source, 15, 2, 6, 4, [0, 255, 0, 255]);
+  fill(source, 9, 11, 5, 4, [0, 0, 255, 255]);
+  const alternateRow = new PNG({ width: 10, height: 8 });
+  fill(alternateRow, 3, 2, 4, 5, [255, 255, 0, 255]);
+
+  const output = normalizePackedAtlas(source, {
+    columns: 3,
+    rows: 2,
+    frameWidth: 6,
+    frameHeight: 6,
+    frameColumnsByRow: [[0, 1], [0]],
+    palette: ['#ff0000', '#00ff00', '#0000ff', '#ffff00'],
+    alphaThreshold: 96,
+    framePadding: 1,
+    rowSources: { 1: alternateRow }
+  });
+
+  assert.ok(countOpaquePixels(output, 0, 0, 6, 6) > 0);
+  assert.ok(countOpaquePixels(output, 6, 0, 6, 6) > 0);
+  assert.ok(countOpaquePixels(output, 0, 6, 6, 6) > 0);
+  assert.equal(countOpaquePixels(output, 12, 0, 6, 12), 0);
+  assert.notEqual(
+    rgbaSignature(output, 0, 0, 6, 6),
+    rgbaSignature(output, 6, 0, 6, 6)
+  );
+  assert.deepEqual(opaqueColors(output, 0, 6, 6, 6), [[255, 255, 0]]);
+});
+
 test('metadata maps authored columns and preserves atlas drawing data', () => {
   const anchor = { x: 4, y: 7 };
   const states = {
@@ -107,3 +165,108 @@ test('metadata maps authored columns and preserves atlas drawing data', () => {
     'death:1': { x: 8, y: 8, w: 8, h: 8 }
   });
 });
+
+test('authored atlases are nonblank bounded state-distinct and clean outside declared cells', () => {
+  for (const job of CHARACTER_ATLAS_JOBS) {
+    const png = PNG.sync.read(readFileSync(resolve(ROOT, job.output)));
+    const metadata = JSON.parse(readFileSync(resolve(ROOT, job.metadata), 'utf8'));
+    const declared = new Set();
+
+    assert.equal(png.width, job.spec.columns * job.spec.frameWidth);
+    assert.equal(png.height, job.spec.rows * job.spec.frameHeight);
+    for (const [stateName, state] of Object.entries(job.spec.states)) {
+      const signatures = state.frames.map((column) => {
+        declared.add(`${state.row}:${column}`);
+        const x = column * job.spec.frameWidth;
+        const y = state.row * job.spec.frameHeight;
+        assert.ok(
+          countOpaquePixels(png, x, y, job.spec.frameWidth, job.spec.frameHeight) > 0,
+          `${job.key}:${stateName} is blank`
+        );
+        return rgbaSignature(png, x, y, job.spec.frameWidth, job.spec.frameHeight);
+      });
+      assert.equal(
+        new Set(signatures).size,
+        signatures.length,
+        `${job.key}:${stateName} repeats a frame`
+      );
+    }
+    for (let row = 0; row < job.spec.rows; row += 1) {
+      for (let column = 0; column < job.spec.columns; column += 1) {
+        if (declared.has(`${row}:${column}`)) continue;
+        assert.equal(
+          countOpaquePixels(
+            png,
+            column * job.spec.frameWidth,
+            row * job.spec.frameHeight,
+            job.spec.frameWidth,
+            job.spec.frameHeight
+          ),
+          0,
+          `${job.key}:${row}:${column} contains undeclared pixels`
+        );
+      }
+    }
+    assert.deepEqual(metadata.anchor, job.spec.anchor);
+  }
+});
+
+test('combat roles have distinct silhouettes and boss mass exceeds tank mass', () => {
+  const roleJobs = CHARACTER_ATLAS_JOBS.filter((job) => [
+    'enemy:charger',
+    'enemy:sniper',
+    'enemy:tank'
+  ].includes(job.key));
+  const silhouettes = roleJobs.map((job) => {
+    const png = PNG.sync.read(readFileSync(resolve(ROOT, job.output)));
+    const idle = job.spec.states.idle;
+    return alphaSignature(
+      png,
+      idle.frames[0] * job.spec.frameWidth,
+      idle.row * job.spec.frameHeight,
+      job.spec.frameWidth,
+      job.spec.frameHeight
+    );
+  });
+  assert.equal(new Set(silhouettes).size, 3);
+
+  const tankJob = CHARACTER_ATLAS_JOBS.find((job) => job.key === 'enemy:tank');
+  const bossJob = CHARACTER_ATLAS_JOBS.find((job) => job.key === 'boss:rhythm_gatekeeper');
+  const tank = PNG.sync.read(readFileSync(resolve(ROOT, tankJob.output)));
+  const boss = PNG.sync.read(readFileSync(resolve(ROOT, bossJob.output)));
+  const tankInk = countOpaquePixels(
+    tank,
+    0,
+    0,
+    tankJob.spec.frameWidth,
+    tankJob.spec.frameHeight
+  );
+  const bossInk = countOpaquePixels(
+    boss,
+    0,
+    0,
+    bossJob.spec.frameWidth,
+    bossJob.spec.frameHeight
+  );
+  assert.ok(bossInk > tankInk * 1.6);
+});
+
+function fill(png, x, y, width, height, color) {
+  for (let py = y; py < y + height; py += 1) {
+    for (let px = x; px < x + width; px += 1) {
+      png.data.set(color, (py * png.width + px) * 4);
+    }
+  }
+}
+
+function opaqueColors(png, x, y, width, height) {
+  const colors = new Set();
+  for (let py = y; py < y + height; py += 1) {
+    for (let px = x; px < x + width; px += 1) {
+      const index = (py * png.width + px) * 4;
+      if (png.data[index + 3] === 0) continue;
+      colors.add(`${png.data[index]},${png.data[index + 1]},${png.data[index + 2]}`);
+    }
+  }
+  return [...colors].map((color) => color.split(',').map(Number));
+}

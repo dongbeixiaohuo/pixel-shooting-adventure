@@ -18,10 +18,14 @@ export const CHARACTER_ATLAS_JOBS = Object.freeze([
   job('boss:rhythm_gatekeeper', 'assets/source/characters/rhythm-gatekeeper-source.png', [
     ...COMMON, '#10291b', '#225f39', '#31d17f', '#7dff9b', '#ffcd54', '#ff6f5c',
     '#5ee7ff', '#8d7cff'
-  ])
+  ], {
+    packedRows: true,
+    framePadding: 4,
+    rowSources: { 6: 'assets/source/characters/rhythm-gatekeeper-death-source.png' }
+  })
 ]);
 
-function job(key, source, palette) {
+function job(key, source, palette, options = {}) {
   return Object.freeze({
     key,
     source,
@@ -29,6 +33,9 @@ function job(key, source, palette) {
     metadata: CHARACTER_ANIMATION_SPECS[key].metadata,
     palette: Object.freeze(palette),
     alphaThreshold: 96,
+    packedRows: options.packedRows ?? false,
+    framePadding: options.framePadding ?? 0,
+    rowSources: Object.freeze({ ...(options.rowSources ?? {}) }),
     spec: CHARACTER_ANIMATION_SPECS[key]
   });
 }
