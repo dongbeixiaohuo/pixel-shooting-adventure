@@ -1,6 +1,7 @@
 import { randomBetween } from '../core/math.js';
 import { ENEMY_TYPES, THEMES, WORLD } from './world-data.js';
 import { buildEnemyTypePlan, getBossSpec, getEncounterRecipe, getEnemyRole } from './encounter-grammar.js';
+import { createHostileVisual } from './hostile-visual-system.js';
 import { getChapterTheme } from './narrative-data.js';
 
 export function getThemeForLevel(level) {
@@ -68,6 +69,8 @@ export function createEnemy(typeId, { level, index, theme, encounterRule = null 
   const laneY = encounterRule === 'gravity_lanes'
     ? 78 + (index % 5) * 102
     : randomBetween(70, WORLD.height - 70);
+  const x = randomBetween(WORLD.width + 30, WORLD.width + 300) + index * 12;
+  const y = laneY;
 
   return {
     id: createId(),
@@ -75,8 +78,8 @@ export function createEnemy(typeId, { level, index, theme, encounterRule = null 
     name: base.name,
     rank: base.rank,
     role: getEnemyRole(typeId),
-    x: randomBetween(WORLD.width + 30, WORLD.width + 300) + index * 12,
-    y: laneY,
+    x,
+    y,
     width: size,
     height: size,
     health: maxHealth,
@@ -95,6 +98,8 @@ export function createEnemy(typeId, { level, index, theme, encounterRule = null 
     fireCooldownMs: randomBetween(900, 2200) * rule.fireCooldownMultiplier,
     specialCooldownMs: randomBetween(1400, 3600),
     phase: Math.random() * Math.PI * 2,
+    facingX: -1,
+    visual: createHostileVisual(x, y),
     encounterRule
   };
 }
@@ -115,13 +120,16 @@ function getEncounterRuleModifiers(ruleId) {
 export function createBoss({ level, theme, spec = getBossSpec(level, theme) }) {
   const themeIndex = Math.max(0, THEMES.findIndex((candidate) => candidate.name === theme.name));
   const maxHealth = 180 + level * 34 + themeIndex * 80;
+  const x = WORLD.width + 80;
+  const y = WORLD.height / 2 - 40;
   return {
     name: spec.name,
     rank: 'boss',
     archetype: spec.archetype,
+    visualId: spec.visualId ?? spec.archetype,
     timeRule: spec.timeRule,
-    x: WORLD.width + 80,
-    y: WORLD.height / 2 - 40,
+    x,
+    y,
     width: 72,
     height: 72,
     health: maxHealth,
@@ -132,7 +140,9 @@ export function createBoss({ level, theme, spec = getBossSpec(level, theme) }) {
     telegraphs: [],
     fireCooldownMs: 900,
     summonCooldownMs: 4200,
-    rotation: 0
+    rotation: 0,
+    facingX: -1,
+    visual: createHostileVisual(x, y)
   };
 }
 

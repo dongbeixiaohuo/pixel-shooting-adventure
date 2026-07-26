@@ -50,6 +50,29 @@ export function createSpreadTelegraphs(source, target, options = {}) {
   });
 }
 
+export function createRadialTelegraphs(source, options = {}) {
+  const sourceCenter = getEntityCenter(source);
+  const count = Math.max(1, options.count ?? 8);
+  const range = options.range ?? 900;
+  const startAngle = options.startAngle ?? -Math.PI / 2;
+
+  return Array.from({ length: count }, (_, index) => {
+    const angle = startAngle + index / count * Math.PI * 2;
+    return {
+      type: 'line',
+      kind: options.kind ?? 'warning',
+      x1: sourceCenter.x,
+      y1: sourceCenter.y,
+      x2: sourceCenter.x + Math.cos(angle) * range,
+      y2: sourceCenter.y + Math.sin(angle) * range,
+      color: options.color ?? '#ffcd54',
+      width: options.width ?? 3,
+      ageMs: 0,
+      chargeMs: options.chargeMs ?? 520
+    };
+  });
+}
+
 export function advanceTelegraph(entity, deltaMs) {
   if (!entity.telegraph) {
     return false;

@@ -38,7 +38,7 @@ export function setCharacterVisualState(entity, state, durationMs = 0, options =
 
   if (visual.state !== state || options.restart) visual.elapsedMs = 0;
   visual.state = state;
-  visual.lockMs = Math.max(visual.lockMs, durationMs);
+  visual.lockMs = options.replaceLock ? durationMs : Math.max(visual.lockMs, durationMs);
   return true;
 }
 

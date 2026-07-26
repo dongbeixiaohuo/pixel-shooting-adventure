@@ -1,4 +1,5 @@
 import { clamp, normalize, rectsIntersect } from '../core/math.js';
+import { createHostileVisual } from './hostile-visual-system.js';
 import { WORLD } from './world-data.js';
 
 export function applyPlayerDamage({ player, progression, amount }) {
@@ -489,13 +490,16 @@ export function createSplitChildren(enemy) {
 
   return Array.from({ length: count }, (_, index) => {
     const side = index % 2 === 0 ? -1 : 1;
+    const x = clamp(enemy.x + side * spread, -40, WORLD.width + 280);
+    const y = clamp(enemy.y + (index - (count - 1) / 2) * 18, 36, WORLD.height - childSize - 36);
+    const facingX = enemy.facingX ?? enemy.visual?.facingX ?? -1;
     return {
       ...enemy,
       id: `${enemy.id ?? enemy.type}-split-${index}`,
       name: `${enemy.name ?? '分裂者'}·分裂体`,
       rank: 'basic',
-      x: clamp(enemy.x + side * spread, -40, WORLD.width + 280),
-      y: clamp(enemy.y + (index - (count - 1) / 2) * 18, 36, WORLD.height - childSize - 36),
+      x,
+      y,
       width: childSize,
       height: childSize,
       health: childHealth,
@@ -510,7 +514,9 @@ export function createSplitChildren(enemy) {
       shieldDamageReduction: 0,
       fireCooldownMs: 1400 + index * 160,
       specialCooldownMs: 2200,
-      phase: enemy.phase + index * 0.7
+      phase: enemy.phase + index * 0.7,
+      facingX,
+      visual: createHostileVisual(x, y, facingX)
     };
   });
 }
@@ -525,7 +531,8 @@ export function resolveIncomingDamage(options) {
     movementDistance = 0,
     onDamage,
     onShielded,
-    onPerfectDodge
+    onPerfectDodge,
+    onContactAttack
   } = options;
 
   let dead = false;
@@ -550,6 +557,7 @@ export function resolveIncomingDamage(options) {
     if (rectsIntersect(player, enemy)) {
       const outcome = applyPlayerDamage({ player, progression, amount: enemy.damage });
       notifyDamageOutcome(outcome, { player, onDamage, onShielded });
+      if (outcome.result !== 'ignored') onContactAttack?.({ source: enemy, target: player, outcome });
       dead ||= outcome.result === 'dead';
       pushPlayerAway(player, enemy);
     }
@@ -558,6 +566,7 @@ export function resolveIncomingDamage(options) {
   if (boss && rectsIntersect(player, boss)) {
     const outcome = applyPlayerDamage({ player, progression, amount: boss.damage });
     notifyDamageOutcome(outcome, { player, onDamage, onShielded });
+    if (outcome.result !== 'ignored') onContactAttack?.({ source: boss, target: player, outcome });
     dead ||= outcome.result === 'dead';
   }
 

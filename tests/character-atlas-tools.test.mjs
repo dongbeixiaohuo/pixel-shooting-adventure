@@ -7,8 +7,10 @@ import { PNG } from 'pngjs';
 
 import { CHARACTER_ATLAS_JOBS } from '../scripts/character-atlas-config.mjs';
 import { WEAPON_ORDER } from '../js/core/weapon-system.js';
+import { getBossSpecForLevel, getChapterTheme } from '../js/game/narrative-data.js';
 import {
   alphaSignature,
+  animateBossConcept,
   buildAtlasMetadata,
   countOpaquePixels,
   normalizeAtlas,
@@ -30,6 +32,47 @@ test('every collectible weapon has one complete character atlas build job', () =
       'idle', 'move', 'windup', 'attack', 'hurt', 'death'
     ]);
   }
+});
+
+test('all eleven boss encounters own one distinct complete atlas build job', () => {
+  const levels = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+  const visualIds = levels.map((level) => getBossSpecForLevel(level, getChapterTheme(level)).visualId);
+  const bossJobs = CHARACTER_ATLAS_JOBS.filter((job) => job.key.startsWith('boss:'));
+  const requiredStates = ['idle', 'move', 'windup', 'attack', 'hurt', 'phase', 'death'];
+  const silhouettes = [];
+
+  assert.equal(bossJobs.length, levels.length);
+  assert.equal(new Set(bossJobs.map((job) => job.output)).size, levels.length);
+  assert.equal(new Set(bossJobs.map((job) => job.metadata)).size, levels.length);
+
+  for (const visualId of visualIds) {
+    const job = bossJobs.find((candidate) => candidate.key === `boss:${visualId}`);
+    assert.ok(job, `missing atlas job for boss:${visualId}`);
+    assert.ok(readFileSync(resolve(ROOT, job.source)).length > 0, `${job.key} source is empty`);
+    assert.deepEqual(Object.keys(job.spec.states), requiredStates, `${job.key} state contract`);
+    if (visualId !== 'rhythm_gatekeeper') {
+      assert.ok(job.conceptAnimation, `${job.key} must use the concept animation pipeline`);
+    }
+
+    const png = PNG.sync.read(readFileSync(resolve(ROOT, job.output)));
+    const metadata = JSON.parse(readFileSync(resolve(ROOT, job.metadata), 'utf8'));
+    const frameKeys = Object.entries(job.spec.states).flatMap(([stateName, state]) => (
+      state.frames.map((_, frameIndex) => `${stateName}:${frameIndex}`)
+    ));
+    assert.deepEqual(Object.keys(metadata.states), requiredStates, `${job.key} metadata states`);
+    assert.deepEqual(new Set(Object.keys(metadata.frames)), new Set(frameKeys), `${job.key} frame references`);
+
+    const idle = job.spec.states.idle;
+    silhouettes.push(alphaSignature(
+      png,
+      idle.frames[0] * job.spec.frameWidth,
+      idle.row * job.spec.frameHeight,
+      job.spec.frameWidth,
+      job.spec.frameHeight
+    ));
+  }
+
+  assert.equal(new Set(silhouettes).size, levels.length);
 });
 
 test('normalizer splits cells quantizes colors and preserves distinct frames', () => {
@@ -270,6 +313,59 @@ test('the full enemy roster has distinct silhouettes and boss mass exceeds tank 
     bossJob.spec.frameHeight
   );
   assert.ok(bossInk > tankInk * 1.6);
+});
+
+test('boss concept animator creates seven distinct mechanism-ready state rows', () => {
+  const source = new PNG({ width: 12, height: 16 });
+  for (let y = 1; y < 15; y += 1) {
+    for (let x = 2; x < 10; x += 1) {
+      if ((x + y) % 5 === 0) continue;
+      const index = (y * source.width + x) * 4;
+      source.data[index] = x < 6 ? 38 : 120;
+      source.data[index + 1] = 90 + y * 6;
+      source.data[index + 2] = 48;
+      source.data[index + 3] = 255;
+    }
+  }
+  const states = {
+    idle: { row: 0, frames: [0, 1, 2, 3] },
+    move: { row: 1, frames: [0, 1, 2, 3] },
+    windup: { row: 2, frames: [0, 1, 2] },
+    attack: { row: 3, frames: [0, 1, 2, 3, 4, 5] },
+    hurt: { row: 4, frames: [0, 1] },
+    phase: { row: 5, frames: [0, 1, 2, 3, 4, 5] },
+    death: { row: 6, frames: [0, 1, 2, 3, 4, 5, 6, 7] }
+  };
+  const spec = {
+    frameWidth: 32,
+    frameHeight: 32,
+    columns: 8,
+    rows: 7,
+    anchor: { x: 16, y: 29 },
+    nativeFacingX: -1,
+    states
+  };
+
+  const atlas = animateBossConcept(source, {
+    spec,
+    alphaThreshold: 96,
+    framePadding: 3,
+    palette: ['#061019', '#173b26', '#31d17f', '#7dff9b', '#f1fff8', '#ff6f5c'],
+    accent: '#31d17f',
+    secondary: '#7dff9b'
+  });
+
+  assert.deepEqual([atlas.width, atlas.height], [256, 224]);
+  for (const [stateName, state] of Object.entries(states)) {
+    const signatures = state.frames.map((column) => {
+      const x = column * spec.frameWidth;
+      const y = state.row * spec.frameHeight;
+      assert.ok(countOpaquePixels(atlas, x, y, spec.frameWidth, spec.frameHeight) > 0);
+      return rgbaSignature(atlas, x, y, spec.frameWidth, spec.frameHeight);
+    });
+    assert.equal(new Set(signatures).size, signatures.length, stateName);
+  }
+  assert.equal(countOpaquePixels(atlas, 7 * spec.frameWidth, 2 * spec.frameHeight, 32, 32), 0);
 });
 
 test('every player weapon keeps distinct idle and attack silhouettes', () => {

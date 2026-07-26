@@ -31,9 +31,19 @@ test('the fifth level generates the greenwood mid boss', () => {
   assert.equal(encounter.boss.rank, 'boss');
   assert.equal(encounter.boss.name, '藤冠猎手');
   assert.equal(encounter.boss.archetype, 'rhythm_gatekeeper');
+  assert.equal(encounter.boss.visualId, 'rhythm_gatekeeper');
   assert.equal(encounter.recipeId, 'rhythm_gatekeeper');
   assert.ok(encounter.enemies.length >= 4);
   assert.ok(encounter.message.includes('出现'));
+  assert.equal(encounter.boss.facingX, -1);
+  assert.deepEqual(encounter.boss.visual, {
+    state: 'idle',
+    elapsedMs: 0,
+    lockMs: 0,
+    facingX: -1,
+    lastX: encounter.boss.x,
+    lastY: encounter.boss.y
+  });
 });
 
 test('the tenth level generates the greenwood chapter boss', () => {
@@ -42,6 +52,7 @@ test('the tenth level generates the greenwood chapter boss', () => {
   assert.ok(encounter.boss);
   assert.equal(encounter.boss.name, '翠核母树 伊芙拉');
   assert.equal(encounter.boss.archetype, 'forest_guardian_trial');
+  assert.equal(encounter.boss.visualId, 'forest_guardian');
 });
 
 test('priority lanes combine support and shield enemies before time warpers', () => {
@@ -77,6 +88,15 @@ test('enemy factory scales health by level while preserving role metadata', () =
   assert.equal(low.rank, 'basic');
   assert.ok(high.maxHealth > low.maxHealth);
   assert.equal(high.health, high.maxHealth);
+  assert.equal(low.facingX, -1);
+  assert.deepEqual(low.visual, {
+    state: 'idle',
+    elapsedMs: 0,
+    lockMs: 0,
+    facingX: -1,
+    lastX: low.x,
+    lastY: low.y
+  });
 });
 
 test('role-specific visual sizes do not change enemy collision boxes', () => {

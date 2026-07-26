@@ -85,6 +85,106 @@ export const CHARACTER_ATLAS_JOBS = Object.freeze([
     framePadding: 4,
     frameRegions: BOSS_FRAME_REGIONS,
     rowSources: { 6: 'assets/source/characters/rhythm-gatekeeper-death-source.png' }
+  }),
+  job('boss:forest_guardian', 'assets/source/bosses/forest-guardian-concept.png', [
+    ...COMMON, '#0d1d13', '#173b26', '#225f39', '#31d17f', '#62d66f', '#7dff9b',
+    '#d9e7b0', '#fff4ca', '#d89a35', '#ff6f5c'
+  ], {
+    framePadding: 5,
+    conceptAnimation: {
+      accent: '#31d17f',
+      secondary: '#7dff9b'
+    }
+  }),
+  job('boss:helion', 'assets/source/bosses/helion-concept.png', [
+    ...COMMON, '#241708', '#4d2d0a', '#8a5c1e', '#d89a35', '#ffb84a', '#ffcd54',
+    '#fff2a8', '#fff8de', '#ff6f5c', '#ff3d3d'
+  ], {
+    framePadding: 5,
+    conceptAnimation: {
+      accent: '#ffcd54',
+      secondary: '#fff2a8'
+    }
+  }),
+  job('boss:mnemosyne', 'assets/source/bosses/mnemosyne-concept.png', [
+    ...COMMON, '#071024', '#0c1f48', '#14366f', '#205fa6', '#35aee8', '#58d6ff',
+    '#a5efff', '#ecfbff', '#806dff', '#ff6f5c'
+  ], {
+    framePadding: 4,
+    conceptAnimation: {
+      accent: '#58d6ff',
+      secondary: '#a5efff'
+    }
+  }),
+  job('boss:atlas_gatekeeper', 'assets/source/bosses/atlas-gatekeeper-concept.png', [
+    ...COMMON, '#11141c', '#242a36', '#3c4353', '#626b80', '#8993ad', '#a7b0ff',
+    '#dbe0ff', '#f5f7ff', '#9a6f55', '#ff6f5c'
+  ], {
+    framePadding: 4,
+    conceptAnimation: {
+      accent: '#a7b0ff',
+      secondary: '#dbe0ff'
+    }
+  }),
+  job('boss:vulcan_executor', 'assets/source/bosses/vulcan-executor-concept.png', [
+    ...COMMON, '#140d0d', '#291517', '#4a2020', '#76251f', '#b43524', '#ff4b2b',
+    '#ff7b22', '#ffbf3f', '#fff0a8', '#ff6f5c'
+  ], {
+    framePadding: 4,
+    conceptAnimation: {
+      accent: '#ff654d',
+      secondary: '#ffbf3f'
+    }
+  }),
+  job('boss:null_regent', 'assets/source/bosses/null-regent-concept.png', [
+    ...COMMON, '#0b1018', '#1c2430', '#3b4656', '#707b8e', '#aeb9c9', '#d8f7ff',
+    '#f1fff8', '#ffffff', '#58d6ff', '#d6aa4d', '#ff6f5c'
+  ], {
+    framePadding: 4,
+    conceptAnimation: {
+      accent: '#f1fff8',
+      secondary: '#58d6ff'
+    }
+  }),
+  job('boss:solar_sniper_array', 'assets/source/bosses/solar-sniper-array-concept.png', [
+    ...COMMON, '#17150f', '#302b20', '#5b4927', '#8e6b25', '#c9962f', '#ffcd54',
+    '#ffe27a', '#fff1b8', '#fff9e4', '#ff6f5c'
+  ], {
+    framePadding: 4,
+    conceptAnimation: {
+      accent: '#ffcd54',
+      secondary: '#fff1b8'
+    }
+  }),
+  job('boss:seventh_anchor', 'assets/source/bosses/seventh-anchor-concept.png', [
+    ...COMMON, '#07131f', '#10283b', '#16445d', '#1f6f8a', '#2da8c7', '#58d6ff',
+    '#a5efff', '#e8fbff', '#a88745', '#ff6f5c'
+  ], {
+    framePadding: 4,
+    conceptAnimation: {
+      accent: '#58d6ff',
+      secondary: '#a5efff'
+    }
+  }),
+  job('boss:fallen_star_twins', 'assets/source/bosses/fallen-star-twins-concept.png', [
+    ...COMMON, '#10131a', '#272c36', '#414957', '#697386', '#949eb4', '#aeb8ff',
+    '#c9ecff', '#f1f5ff', '#7d82bf', '#ff6f5c'
+  ], {
+    framePadding: 4,
+    conceptAnimation: {
+      accent: '#aeb8ff',
+      secondary: '#c9ecff'
+    }
+  }),
+  job('boss:null_vanguard', 'assets/source/bosses/null-vanguard-concept.png', [
+    ...COMMON, '#100b0d', '#251014', '#43151b', '#70202a', '#a52b35', '#ff4b3e',
+    '#ff8177', '#f1fff8', '#58d6ff', '#ff6f5c'
+  ], {
+    framePadding: 4,
+    conceptAnimation: {
+      accent: '#ff4b3e',
+      secondary: '#f1fff8'
+    }
   })
 ]);
 
@@ -100,6 +200,9 @@ function job(key, source, palette, options = {}) {
     framePadding: options.framePadding ?? 0,
     frameRegions: options.frameRegions ?? Object.freeze([]),
     rowSources: Object.freeze({ ...(options.rowSources ?? {}) }),
+    conceptAnimation: options.conceptAnimation
+      ? Object.freeze({ ...options.conceptAnimation })
+      : null,
     spec: CHARACTER_ANIMATION_SPECS[key]
   });
 }

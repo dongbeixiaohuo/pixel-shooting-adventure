@@ -195,17 +195,17 @@ export const FINAL_CHAPTER = Object.freeze({
 });
 
 const BOSS_SPECS = Object.freeze({
-  5: { name: '藤冠猎手', archetype: 'rhythm_gatekeeper', color: '#31d17f', timeRule: 'pressure_vines' },
-  10: { name: '翠核母树 伊芙拉', archetype: 'forest_guardian_trial', color: '#31d17f', timeRule: 'life_afterimage' },
-  15: { name: '日冕狙击阵列', archetype: 'rhythm_gatekeeper', color: '#ffcd54', timeRule: 'solar_sniper_lines' },
-  20: { name: '太阳债主 赫里昂', archetype: 'theme_boss', color: '#f0b14a', timeRule: 'heat_debt' },
-  25: { name: '第七锚点', archetype: 'time_combo_gate', color: '#58d6ff', timeRule: 'anchor_echo' },
-  30: { name: '记忆吞鲸 墨涅摩斯', archetype: 'theme_boss', color: '#4fc3ff', timeRule: 'memory_barrage' },
-  35: { name: '坠星双子', archetype: 'time_combo_gate', color: '#aeb8ff', timeRule: 'gravity_split' },
-  40: { name: '断层守门人 阿特拉斯', archetype: 'theme_boss', color: '#a7b0ff', timeRule: 'gravity_gate' },
-  45: { name: '熵炉执行官 沃尔坎', archetype: 'rhythm_gatekeeper', color: '#ff654d', timeRule: 'entropy_overload' },
-  50: { name: '零点王座前哨', archetype: 'theme_boss', color: '#ff4b3e', timeRule: 'protocol_collapse' },
-  55: { name: '零点王座', archetype: 'time_combo_gate', color: '#f1fff8', timeRule: 'null_regent' }
+  5: { name: '藤冠猎手', archetype: 'rhythm_gatekeeper', visualId: 'rhythm_gatekeeper', color: '#31d17f', timeRule: 'pressure_vines' },
+  10: { name: '翠核母树 伊芙拉', archetype: 'forest_guardian_trial', visualId: 'forest_guardian', color: '#31d17f', timeRule: 'life_afterimage' },
+  15: { name: '日冕狙击阵列', archetype: 'rhythm_gatekeeper', visualId: 'solar_sniper_array', color: '#ffcd54', timeRule: 'solar_sniper_lines' },
+  20: { name: '太阳债主 赫里昂', archetype: 'theme_boss', visualId: 'helion', color: '#f0b14a', timeRule: 'heat_debt' },
+  25: { name: '第七锚点', archetype: 'time_combo_gate', visualId: 'seventh_anchor', color: '#58d6ff', timeRule: 'anchor_echo' },
+  30: { name: '记忆吞鲸 墨涅摩斯', archetype: 'theme_boss', visualId: 'mnemosyne', color: '#4fc3ff', timeRule: 'memory_barrage' },
+  35: { name: '坠星双子', archetype: 'time_combo_gate', visualId: 'fallen_star_twins', color: '#aeb8ff', timeRule: 'gravity_split' },
+  40: { name: '断层守门人 阿特拉斯', archetype: 'theme_boss', visualId: 'atlas_gatekeeper', color: '#a7b0ff', timeRule: 'gravity_gate' },
+  45: { name: '熵炉执行官 沃尔坎', archetype: 'rhythm_gatekeeper', visualId: 'vulcan_executor', color: '#ff654d', timeRule: 'entropy_overload' },
+  50: { name: '零点王座前哨', archetype: 'theme_boss', visualId: 'null_vanguard', color: '#ff4b3e', timeRule: 'protocol_collapse' },
+  55: { name: '零点王座', archetype: 'time_combo_gate', visualId: 'null_regent', color: '#f1fff8', timeRule: 'null_regent' }
 });
 
 export function getChapterForLevel(level) {

@@ -53,12 +53,13 @@ export class CharacterSpriteRenderer {
     const anchorX = Math.round(entity.x + entity.width / 2);
     const anchorY = Math.round(entity.y + entity.height);
     const facingX = entity.visual?.facingX ?? entity.facingX ?? 1;
+    const nativeFacingX = spec.nativeFacingX ?? 1;
     const metrics = resolveDrawMetrics(frame, subject.scale);
 
     ctx.save();
     try {
       ctx.translate(anchorX, anchorY);
-      if (facingX < 0) ctx.scale(-1, 1);
+      if (Math.sign(facingX) !== nativeFacingX) ctx.scale(-1, 1);
       ctx.drawImage(
         image,
         frame.sourceX,

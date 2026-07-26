@@ -94,6 +94,8 @@ test('sniper enemy telegraphs before firing', () => {
   assert.equal(enemyProjectiles.length, 0);
   assert.equal(enemies[0].telegraph.kind, 'sniper');
   assert.ok(enemies[0].telegraph.chargeMs > 0);
+  assert.equal(enemies[0].visual.state, 'windup');
+  assert.equal(enemies[0].visual.lockMs, enemies[0].telegraph.chargeMs);
 
   updateEnemies({
     enemies,
@@ -106,6 +108,8 @@ test('sniper enemy telegraphs before firing', () => {
   assert.equal(enemyProjectiles.length, 1);
   assert.equal(enemies[0].telegraph, null);
   assert.ok(enemies[0].fireCooldownMs > 1);
+  assert.equal(enemies[0].visual.state, 'attack');
+  assert.equal(enemies[0].visual.lockMs, 160);
 });
 
 test('shield guard toggles shield state based on player distance', () => {
@@ -266,6 +270,8 @@ test('rhythm gatekeeper telegraphs before firing its volley', () => {
 
   assert.equal(enemyProjectiles.length, 0);
   assert.ok(boss.telegraphs.length >= 3);
+  assert.equal(boss.visual.state, 'windup');
+  assert.equal(boss.visual.lockMs, boss.telegraphs[0].chargeMs);
 
   updateBoss({
     boss,
@@ -282,6 +288,139 @@ test('rhythm gatekeeper telegraphs before firing its volley', () => {
 
   assert.ok(enemyProjectiles.length >= 3);
   assert.deepEqual(boss.telegraphs, []);
+  assert.equal(boss.visual.state, 'attack');
+  assert.equal(boss.visual.lockMs, 510);
+});
+
+test('vulcan executor uses its entropy overload windup before the authored attack', () => {
+  const boss = createTestBoss({
+    name: '熵炉执行官 沃尔坎',
+    visualId: 'vulcan_executor',
+    timeRule: 'entropy_overload',
+    color: '#ff654d',
+    fireCooldownMs: 1
+  });
+  const enemyProjectiles = [];
+  const player = { x: 100, y: 100, width: 20, height: 20 };
+
+  updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles,
+    player,
+    threat,
+    deltaMs: 16,
+    worldTimeMs: 16,
+    level: 45,
+    theme: { enemyColor: '#ff4b3e' },
+    timeState: { movementDistance: 0, actionPulseMs: 0 }
+  });
+
+  assert.equal(enemyProjectiles.length, 0);
+  assert.ok(boss.telegraphs.length >= 8);
+  assert.ok(boss.telegraphs.every((telegraph) => telegraph.kind === 'entropy_overload'));
+  assert.equal(boss.visual.state, 'windup');
+  assert.equal(boss.visual.lockMs, boss.telegraphs[0].chargeMs);
+
+  updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles,
+    player,
+    threat,
+    deltaMs: boss.telegraphs[0].chargeMs,
+    worldTimeMs: 700,
+    level: 45,
+    theme: { enemyColor: '#ff4b3e' },
+    timeState: { movementDistance: 0, actionPulseMs: 0 }
+  });
+
+  assert.ok(enemyProjectiles.length >= 8);
+  assert.ok(enemyProjectiles.every((projectile) => projectile.timeRule === 'entropy_overload'));
+  assert.deepEqual(boss.telegraphs, []);
+  assert.equal(boss.visual.state, 'attack');
+  assert.equal(boss.visual.lockMs, 510);
+});
+
+test('solar sniper array paints narrow solar lines before its high-speed volley', () => {
+  const boss = createTestBoss({
+    name: '日冕狙击阵列',
+    visualId: 'solar_sniper_array',
+    timeRule: 'solar_sniper_lines',
+    color: '#ffcd54',
+    fireCooldownMs: 1
+  });
+  const enemyProjectiles = [];
+  const player = { x: 100, y: 100, width: 20, height: 20 };
+
+  updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles,
+    player,
+    threat,
+    deltaMs: 16,
+    worldTimeMs: 16,
+    level: 15,
+    theme: { enemyColor: '#ffcd54' },
+    timeState: { movementDistance: 0, actionPulseMs: 0 }
+  });
+
+  assert.equal(enemyProjectiles.length, 0);
+  assert.ok(boss.telegraphs.length >= 3);
+  assert.ok(boss.telegraphs.every((telegraph) => telegraph.kind === 'solar_sniper_lines'));
+  assert.equal(boss.visual.state, 'windup');
+  assert.equal(boss.visual.lockMs, boss.telegraphs[0].chargeMs);
+
+  updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles,
+    player,
+    threat,
+    deltaMs: boss.telegraphs[0].chargeMs,
+    worldTimeMs: 800,
+    level: 15,
+    theme: { enemyColor: '#ffcd54' },
+    timeState: { movementDistance: 0, actionPulseMs: 0 }
+  });
+
+  assert.ok(enemyProjectiles.length >= 3);
+  assert.ok(enemyProjectiles.every((projectile) => projectile.timeRule === 'solar_sniper_lines'));
+  assert.ok(enemyProjectiles.every((projectile) => Math.round(Math.hypot(projectile.vx, projectile.vy)) === 390));
+  assert.deepEqual(boss.telegraphs, []);
+  assert.equal(boss.visual.state, 'attack');
+  assert.equal(boss.visual.lockMs, 510);
+});
+
+test('boss phase changes interrupt lower-priority actions with authored phase animation', () => {
+  const boss = createTestBoss({
+    archetype: 'theme_boss',
+    visualId: 'helion',
+    timeRule: 'heat_debt',
+    health: 100,
+    fireCooldownMs: 9999,
+    ruleCharge: 0
+  });
+
+  updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles: [],
+    player: { x: 100, y: 100, width: 20, height: 20 },
+    threat,
+    deltaMs: 16,
+    worldTimeMs: 16,
+    level: 20,
+    theme: { enemyColor: '#ffcd54' },
+    timeState: { actionPulseMs: 0 }
+  });
+
+  assert.equal(boss.phase, 3);
+  assert.equal(boss.visual.state, 'phase');
+  assert.equal(boss.visual.lockMs, 600);
+  assert.equal(boss.facingX, -1);
+  assert.equal(boss.visual.facingX, -1);
 });
 
 test('rhythm gatekeeper gains extra charge from action pulses', () => {
@@ -303,9 +442,57 @@ test('rhythm gatekeeper gains extra charge from action pulses', () => {
   assert.ok(boss.fireCooldownMs < 400);
 });
 
-test('heat debt boss converts player movement into a radial debt burst', () => {
+test('forest guardian telegraphs its life afterimage before the attack animation', () => {
+  const boss = createTestBoss({
+    name: '翠核母树 伊芙拉',
+    archetype: 'forest_guardian_trial',
+    visualId: 'forest_guardian',
+    timeRule: 'life_afterimage',
+    fireCooldownMs: 1
+  });
+  const enemyProjectiles = [];
+  const player = { x: 100, y: 100, width: 20, height: 20 };
+
+  updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles,
+    player,
+    threat,
+    deltaMs: 16,
+    worldTimeMs: 16,
+    level: 10,
+    theme: { enemyColor: '#31d17f' }
+  });
+
+  assert.equal(enemyProjectiles.length, 0);
+  assert.equal(boss.telegraphs.length, 2);
+  assert.equal(boss.visual.state, 'windup');
+  assert.equal(boss.visual.lockMs, boss.telegraphs[0].chargeMs);
+
+  updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles,
+    player,
+    threat,
+    deltaMs: boss.telegraphs[0].chargeMs,
+    worldTimeMs: 600,
+    level: 10,
+    theme: { enemyColor: '#31d17f' }
+  });
+
+  assert.equal(enemyProjectiles.length, 2);
+  assert.deepEqual(boss.telegraphs, []);
+  assert.equal(boss.visual.state, 'attack');
+  assert.equal(boss.visual.lockMs, 510);
+  assert.ok(enemyProjectiles.every((projectile) => projectile.timeRule === 'life_afterimage'));
+});
+
+test('heat debt boss telegraphs before converting movement into a radial burst', () => {
   const boss = createTestBoss({
     archetype: 'theme_boss',
+    visualId: 'helion',
     timeRule: 'heat_debt',
     fireCooldownMs: 9999,
     ruleCharge: 88
@@ -326,19 +513,95 @@ test('heat debt boss converts player movement into a radial debt burst', () => {
   });
 
   assert.equal(boss.activeTimeRule, 'heat_debt');
+  assert.equal(enemyProjectiles.length, 0);
+  assert.ok(boss.telegraphs.length >= 8);
+  assert.equal(boss.visual.state, 'windup');
+  assert.equal(boss.visual.lockMs, boss.telegraphs[0].chargeMs);
+
+  updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles,
+    player: { x: 100, y: 100, width: 20, height: 20 },
+    threat,
+    deltaMs: boss.telegraphs[0].chargeMs,
+    worldTimeMs: 600,
+    level: 20,
+    theme: { enemyColor: '#f0b14a' },
+    timeState: { movementDistance: 0, actionPulseMs: 0 }
+  });
+
   assert.ok(enemyProjectiles.length >= 8);
   assert.ok(enemyProjectiles.every((projectile) => projectile.timeRule === 'heat_debt'));
+  assert.deepEqual(boss.telegraphs, []);
+  assert.equal(boss.visual.state, 'attack');
+  assert.equal(boss.visual.lockMs, 510);
 });
 
-test('memory barrage records player positions and fires toward those echoes', () => {
+test('seventh anchor paints one primary trajectory and two slower echoes before firing', () => {
   const boss = createTestBoss({
-    archetype: 'theme_boss',
-    timeRule: 'memory_barrage',
+    name: '第七锚点',
+    archetype: 'time_combo_gate',
+    visualId: 'seventh_anchor',
+    timeRule: 'anchor_echo',
+    color: '#58d6ff',
     fireCooldownMs: 1
   });
   const enemyProjectiles = [];
+  const player = { x: 100, y: 100, width: 20, height: 20 };
 
-  for (const position of [{ x: 100, y: 100 }, { x: 180, y: 180 }, { x: 260, y: 120 }]) {
+  updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles,
+    player,
+    threat,
+    deltaMs: 16,
+    worldTimeMs: 16,
+    level: 25,
+    theme: { enemyColor: '#4fc3ff' },
+    timeState: { movementDistance: 0, actionPulseMs: 0 }
+  });
+
+  assert.equal(enemyProjectiles.length, 0);
+  assert.equal(boss.telegraphs.length, 3);
+  assert.ok(boss.telegraphs.every((telegraph) => telegraph.kind === 'anchor_echo'));
+  assert.equal(boss.visual.state, 'windup');
+  assert.equal(boss.visual.lockMs, boss.telegraphs[0].chargeMs);
+
+  updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles,
+    player,
+    threat,
+    deltaMs: boss.telegraphs[0].chargeMs,
+    worldTimeMs: 800,
+    level: 25,
+    theme: { enemyColor: '#4fc3ff' },
+    timeState: { movementDistance: 0, actionPulseMs: 0 }
+  });
+
+  assert.equal(enemyProjectiles.length, 3);
+  assert.equal(enemyProjectiles.filter((projectile) => projectile.echo).length, 2);
+  assert.equal(Math.round(Math.hypot(enemyProjectiles.find((projectile) => !projectile.echo).vx, enemyProjectiles.find((projectile) => !projectile.echo).vy)), 320);
+  assert.ok(enemyProjectiles.filter((projectile) => projectile.echo).every((projectile) => Math.round(Math.hypot(projectile.vx, projectile.vy)) === 230));
+  assert.deepEqual(boss.telegraphs, []);
+  assert.equal(boss.visual.state, 'attack');
+  assert.equal(boss.visual.lockMs, 510);
+});
+
+test('memory barrage warns at recorded positions before firing toward those echoes', () => {
+  const boss = createTestBoss({
+    archetype: 'theme_boss',
+    visualId: 'mnemosyne',
+    timeRule: 'memory_barrage',
+    fireCooldownMs: 1000
+  });
+  const enemyProjectiles = [];
+  const positions = [{ x: 100, y: 100 }, { x: 180, y: 180 }, { x: 260, y: 120 }];
+
+  for (const position of positions) {
     updateBoss({
       boss,
       enemies: [],
@@ -353,14 +616,104 @@ test('memory barrage records player positions and fires toward those echoes', ()
     });
   }
 
+  boss.fireCooldownMs = 1;
+  updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles,
+    player: { ...positions.at(-1), width: 20, height: 20 },
+    threat,
+    deltaMs: 16,
+    worldTimeMs: 480,
+    level: 30,
+    theme: { enemyColor: '#4fc3ff' },
+    timeState: { movementDistance: 0, actionPulseMs: 0 }
+  });
+
   assert.equal(boss.activeTimeRule, 'memory_barrage');
   assert.ok(boss.memoryTargets.length >= 3);
-  assert.ok(enemyProjectiles.some((projectile) => projectile.timeRule === 'memory_barrage'));
+  assert.equal(enemyProjectiles.length, 0);
+  assert.equal(boss.telegraphs.length, boss.memoryTargets.length);
+  assert.equal(boss.visual.state, 'windup');
+  assert.equal(boss.visual.lockMs, boss.telegraphs[0].chargeMs);
+
+  updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles,
+    player: { ...positions.at(-1), width: 20, height: 20 },
+    threat,
+    deltaMs: boss.telegraphs[0].chargeMs,
+    worldTimeMs: 1100,
+    level: 30,
+    theme: { enemyColor: '#4fc3ff' },
+    timeState: { movementDistance: 0, actionPulseMs: 0 }
+  });
+
+  assert.equal(enemyProjectiles.length, boss.memoryTargets.length);
+  assert.ok(enemyProjectiles.every((projectile) => projectile.timeRule === 'memory_barrage'));
+  assert.deepEqual(boss.telegraphs, []);
+  assert.equal(boss.visual.state, 'attack');
+  assert.equal(boss.visual.lockMs, 510);
 });
 
-test('gravity gate boss creates a projectile wall with a navigable gap', () => {
+test('fallen-star twins expose the central gravity gap before north and south volleys', () => {
+  const boss = createTestBoss({
+    name: '坠星双子',
+    archetype: 'time_combo_gate',
+    visualId: 'fallen_star_twins',
+    timeRule: 'gravity_split',
+    color: '#aeb8ff',
+    fireCooldownMs: 1
+  });
+  const enemyProjectiles = [];
+  const player = { x: 100, y: 240, width: 20, height: 20 };
+
+  updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles,
+    player,
+    threat,
+    deltaMs: 16,
+    worldTimeMs: 16,
+    level: 35,
+    theme: { enemyColor: '#a7b0ff' },
+    timeState: { movementDistance: 0, actionPulseMs: 0 }
+  });
+
+  assert.equal(enemyProjectiles.length, 0);
+  assert.equal(boss.telegraphs.length, 4);
+  assert.ok(boss.telegraphs.every((telegraph) => telegraph.kind === 'gravity_split'));
+  assert.equal(boss.visual.state, 'windup');
+  assert.equal(boss.visual.lockMs, boss.telegraphs[0].chargeMs);
+
+  updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles,
+    player,
+    threat,
+    deltaMs: boss.telegraphs[0].chargeMs,
+    worldTimeMs: 800,
+    level: 35,
+    theme: { enemyColor: '#a7b0ff' },
+    timeState: { movementDistance: 0, actionPulseMs: 0 }
+  });
+
+  assert.equal(enemyProjectiles.length, 4);
+  assert.equal(enemyProjectiles.filter((projectile) => projectile.gravityPole === 'north').length, 2);
+  assert.equal(enemyProjectiles.filter((projectile) => projectile.gravityPole === 'south').length, 2);
+  assert.ok(enemyProjectiles.every((projectile) => projectile.timeRule === 'gravity_split'));
+  assert.deepEqual(boss.telegraphs, []);
+  assert.equal(boss.visual.state, 'attack');
+  assert.equal(boss.visual.lockMs, 510);
+});
+
+test('gravity gate boss warns before creating a projectile wall with a navigable gap', () => {
   const boss = createTestBoss({
     archetype: 'theme_boss',
+    visualId: 'atlas_gatekeeper',
     timeRule: 'gravity_gate',
     fireCooldownMs: 1
   });
@@ -380,9 +733,146 @@ test('gravity gate boss creates a projectile wall with a navigable gap', () => {
   });
 
   assert.equal(boss.activeTimeRule, 'gravity_gate');
+  assert.equal(enemyProjectiles.length, 0);
+  assert.ok(boss.telegraphs.length >= 6);
+  assert.ok(boss.telegraphs.every((telegraph) => telegraph.y1 === telegraph.y2));
+  assert.ok(boss.telegraphs.every((telegraph) => Math.abs(telegraph.y1 - 250) > 35));
+  assert.equal(boss.visual.state, 'windup');
+  assert.equal(boss.visual.lockMs, boss.telegraphs[0].chargeMs);
+
+  updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles,
+    player: { x: 100, y: 240, width: 20, height: 20 },
+    threat,
+    deltaMs: boss.telegraphs[0].chargeMs,
+    worldTimeMs: 900,
+    level: 40,
+    theme: { enemyColor: '#a7b0ff' },
+    timeState: { movementDistance: 0, actionPulseMs: 0 }
+  });
+
   assert.ok(enemyProjectiles.length >= 6);
   assert.ok(enemyProjectiles.every((projectile) => projectile.timeRule === 'gravity_gate'));
   assert.ok(enemyProjectiles.every((projectile) => Math.abs(projectile.y - 250) > 35));
+  assert.deepEqual(boss.telegraphs, []);
+  assert.equal(boss.visual.state, 'attack');
+  assert.equal(boss.visual.lockMs, 510);
+});
+
+test('null vanguard previews each protocol-collapse cycle before matching fire', () => {
+  const boss = createTestBoss({
+    name: '零点前哨',
+    archetype: 'theme_boss',
+    visualId: 'null_vanguard',
+    timeRule: 'protocol_collapse',
+    color: '#ff4b3e',
+    fireCooldownMs: 1
+  });
+  const enemyProjectiles = [];
+  const player = { x: 100, y: 240, width: 20, height: 20 };
+  const cycles = [
+    { cycle: 0, kind: 'protocol_collapse_radial', count: 10, speed: 245 },
+    { cycle: 1, kind: 'protocol_collapse_narrow', count: 5, speed: 340 },
+    { cycle: 2, kind: 'protocol_collapse_wide', count: 5, speed: 220 }
+  ];
+
+  const advance = (deltaMs, worldTimeMs) => updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles,
+    player,
+    threat,
+    deltaMs,
+    worldTimeMs,
+    level: 50,
+    theme: { enemyColor: '#ff4b3e' },
+    timeState: { movementDistance: 0, actionPulseMs: 0 }
+  });
+
+  for (const expected of cycles) {
+    boss.fireCooldownMs = 1;
+    if (boss.visual) {
+      boss.visual.state = 'idle';
+      boss.visual.lockMs = 0;
+    }
+    const projectileCount = enemyProjectiles.length;
+
+    advance(16, expected.cycle * 1000 + 16);
+
+    assert.equal(enemyProjectiles.length, projectileCount);
+    assert.equal(boss.ruleCycle, expected.cycle);
+    assert.equal(boss.telegraphs.length, expected.count);
+    assert.ok(boss.telegraphs.every((telegraph) => telegraph.kind === expected.kind));
+    assert.equal(boss.visual.state, 'windup');
+    assert.equal(boss.visual.lockMs, boss.telegraphs[0].chargeMs);
+
+    advance(boss.telegraphs[0].chargeMs, expected.cycle * 1000 + 800);
+
+    const volley = enemyProjectiles.slice(projectileCount);
+    assert.equal(volley.length, expected.count);
+    assert.ok(volley.every((projectile) => projectile.timeRule === 'protocol_collapse'));
+    assert.ok(volley.every((projectile) => Math.round(Math.hypot(projectile.vx, projectile.vy)) === expected.speed));
+    if (expected.cycle > 0) {
+      assert.ok(volley.every((projectile) => projectile.protocolCycle === expected.cycle));
+    }
+    assert.deepEqual(boss.telegraphs, []);
+    assert.equal(boss.visual.state, 'attack');
+    assert.equal(boss.visual.lockMs, 510);
+  }
+});
+
+test('null regent announces its radial crown and three null lines before firing', () => {
+  const boss = createTestBoss({
+    name: '零点王座',
+    archetype: 'time_combo_gate',
+    visualId: 'null_regent',
+    timeRule: 'null_regent',
+    color: '#f1fff8',
+    fireCooldownMs: 1
+  });
+  const enemyProjectiles = [];
+  const player = { x: 100, y: 240, width: 20, height: 20 };
+
+  updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles,
+    player,
+    threat,
+    deltaMs: 16,
+    worldTimeMs: 16,
+    level: 55,
+    theme: { enemyColor: '#d8f7ff' },
+    timeState: { movementDistance: 0, actionPulseMs: 0 }
+  });
+
+  assert.equal(enemyProjectiles.length, 0);
+  assert.ok(boss.telegraphs.length >= 16);
+  assert.equal(boss.telegraphs.filter((telegraph) => telegraph.kind === 'null_regent_line').length, 3);
+  assert.equal(boss.visual.state, 'windup');
+  assert.equal(boss.visual.lockMs, boss.telegraphs[0].chargeMs);
+
+  updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles,
+    player,
+    threat,
+    deltaMs: boss.telegraphs[0].chargeMs,
+    worldTimeMs: 800,
+    level: 55,
+    theme: { enemyColor: '#d8f7ff' },
+    timeState: { movementDistance: 0, actionPulseMs: 0 }
+  });
+
+  assert.ok(enemyProjectiles.length >= 16);
+  assert.ok(enemyProjectiles.every((projectile) => projectile.timeRule === 'null_regent'));
+  assert.equal(enemyProjectiles.filter((projectile) => projectile.nullLine).length, 3);
+  assert.deepEqual(boss.telegraphs, []);
+  assert.equal(boss.visual.state, 'attack');
+  assert.equal(boss.visual.lockMs, 510);
 });
 
 function createTestBoss(overrides = {}) {

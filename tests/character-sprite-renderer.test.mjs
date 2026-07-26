@@ -32,6 +32,32 @@ test('draws an integer-pixel attack frame and mirrors a left-facing player', () 
   assert.equal(calls.filter((call) => call.name === 'restore').length, 1);
 });
 
+test('mirrors a left-authored boss only when it faces right', () => {
+  const image = { complete: true, naturalWidth: 768 };
+  const renderer = new CharacterSpriteRenderer(() => image);
+  const subject = { kind: 'boss', id: 'rhythm_gatekeeper' };
+
+  const left = makeContextRecorder();
+  assert.equal(renderer.draw(left.ctx, {
+    x: 100,
+    y: 100,
+    width: 64,
+    height: 64,
+    visual: { state: 'idle', elapsedMs: 0, facingX: -1 }
+  }, subject), true);
+  assert.equal(left.calls.some((call) => call.name === 'scale'), false);
+
+  const right = makeContextRecorder();
+  assert.equal(renderer.draw(right.ctx, {
+    x: 100,
+    y: 100,
+    width: 64,
+    height: 64,
+    visual: { state: 'idle', elapsedMs: 0, facingX: 1 }
+  }, subject), true);
+  assert.deepEqual(findCall(right.calls, 'scale').args, [-1, 1]);
+});
+
 test('restores canvas state and preserves errors thrown by drawImage', () => {
   const image = { complete: true, naturalWidth: 128 };
   const renderer = new CharacterSpriteRenderer(() => image);

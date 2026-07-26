@@ -4,6 +4,7 @@
   "frameHeight": 96,
   "drawWidth": 96,
   "drawHeight": 96,
+  "nativeFacingX": -1,
   "anchor": {
     "x": 48,
     "y": 86

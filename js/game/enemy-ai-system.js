@@ -1,6 +1,13 @@
 import { clamp, distance, normalize, randomBetween } from '../core/math.js';
 import { createEnemy, pickEnemyType } from './encounter-system.js';
-import { advanceTelegraph, advanceTelegraphGroup, createAimedTelegraph, createSpreadTelegraphs } from './telegraph-system.js';
+import { setHostileVisualState } from './hostile-visual-system.js';
+import {
+  advanceTelegraph,
+  advanceTelegraphGroup,
+  createAimedTelegraph,
+  createRadialTelegraphs,
+  createSpreadTelegraphs
+} from './telegraph-system.js';
 import { WORLD } from './world-data.js';
 
 export function updateEnemies(options) {
@@ -27,6 +34,7 @@ export function updateEnemies(options) {
       enemy.x -= speed * 0.35 * aggression * deltaMs / 1000;
       enemy.y += Math.sin(enemy.phase) * 35 * deltaMs / 1000;
       if (advanceTelegraph(enemy, deltaMs * aggression)) {
+        setHostileVisualState(enemy, 'attack');
         enemyProjectiles.push(createEnemyShot(enemy, player, 360, enemy.damage, '#ffcd54'));
         enemy.telegraph = null;
         enemy.fireCooldownMs = randomBetween(1300, 2200);
@@ -39,6 +47,7 @@ export function updateEnemies(options) {
             chargeMs: 520,
             width: 3
           });
+          setHostileVisualState(enemy, 'windup', { durationMs: enemy.telegraph.chargeMs });
         }
       }
     } else if (enemy.type === 'dodger') {
@@ -49,7 +58,8 @@ export function updateEnemies(options) {
       enemy.y += toPlayer.y * speed * 0.35 * aggression * deltaMs / 1000;
       enemy.specialCooldownMs -= deltaMs;
       if (enemy.specialCooldownMs <= 0) {
-        healNearbyEnemies(enemy, enemies, onHealText);
+        const healed = healNearbyEnemies(enemy, enemies, onHealText);
+        if (healed > 0) setHostileVisualState(enemy, 'attack');
         enemy.specialCooldownMs = 2600;
       }
     } else if (enemy.type === 'shield_guard') {
@@ -65,6 +75,7 @@ export function updateEnemies(options) {
       enemy.x += toPlayer.x * speed * 0.24 * aggression * deltaMs / 1000;
       enemy.y += Math.sin(enemy.phase) * 54 * deltaMs / 1000;
       if (advanceTelegraph(enemy, deltaMs * aggression)) {
+        setHostileVisualState(enemy, 'attack');
         const shot = createEnemyShot(enemy, player, 150, enemy.damage, '#ffd166', 18);
         shot.timeWarp = true;
         shot.lifeMs = 3800;
@@ -80,6 +91,7 @@ export function updateEnemies(options) {
             chargeMs: 680,
             width: 5
           });
+          setHostileVisualState(enemy, 'windup', { durationMs: enemy.telegraph.chargeMs });
         }
       }
     } else if (enemy.type === 'hazard') {
@@ -87,6 +99,7 @@ export function updateEnemies(options) {
       enemy.y += Math.cos(enemy.phase) * 50 * deltaMs / 1000;
       enemy.fireCooldownMs -= deltaMs * aggression;
       if (enemy.fireCooldownMs <= 0) {
+        setHostileVisualState(enemy, 'attack');
         enemyProjectiles.push(createEnemyShot(enemy, player, 180, enemy.damage, '#ff58d2', 36));
         enemy.fireCooldownMs = 1700;
       }
@@ -125,6 +138,13 @@ function applyStatusEffects(enemy, deltaMs, callbacks = {}) {
 export function updateBoss(options) {
   const { boss, enemies, enemyProjectiles, player, threat, deltaMs, worldTimeMs, level, theme } = options;
   if (!boss) return;
+
+  const playerCenter = getEntityCenter(player);
+  const bossCenter = getEntityCenter(boss);
+  if (Math.abs(playerCenter.x - bossCenter.x) > 0.01) {
+    boss.facingX = Math.sign(playerCenter.x - bossCenter.x);
+    if (boss.visual) boss.visual.facingX = boss.facingX;
+  }
 
   applyStatusEffects(boss, deltaMs, {
     onStatusTick: options.onStatusTick,
@@ -181,7 +201,11 @@ function updateBossPose(boss, deltaMs, worldTimeMs) {
   boss.y = clamp(boss.y, 72, WORLD.height - boss.height - 42);
 
   const healthRatio = boss.health / boss.maxHealth;
-  boss.phase = healthRatio < 0.34 ? 3 : healthRatio < 0.67 ? 2 : 1;
+  const nextPhase = healthRatio < 0.34 ? 3 : healthRatio < 0.67 ? 2 : 1;
+  if (nextPhase !== boss.phase) {
+    boss.phase = nextPhase;
+    setHostileVisualState(boss, 'phase');
+  }
 }
 
 function updateRhythmGatekeeper(options) {
@@ -194,6 +218,7 @@ function updateRhythmGatekeeper(options) {
   if (boss.telegraphs.length > 0) {
     const ready = advanceTelegraphGroup(boss, boss.telegraphs, deltaMs * aggression + actionChargeMs + movementChargeMs);
     if (ready) {
+      setHostileVisualState(boss, 'attack');
       fireTelegraphedVolley(boss, enemyProjectiles, rule.projectileSpeed);
       boss.telegraphs = [];
       boss.fireCooldownMs = 1250 - boss.phase * 110;
@@ -211,6 +236,7 @@ function updateRhythmGatekeeper(options) {
       chargeMs: Math.max(rule.minimumChargeMs, rule.chargeMs - (threat.score ?? 0) * 35),
       width: 4
     });
+    setHostileVisualState(boss, 'windup', { durationMs: boss.telegraphs[0]?.chargeMs });
   }
 }
 
@@ -251,43 +277,126 @@ function getRhythmRule(timeRule) {
 function updateAfterimageBoss(options) {
   const { boss, enemyProjectiles, player, threat, deltaMs } = options;
   boss.afterimageTarget ??= getEntityCenter(player);
+
+  if (boss.telegraphs.length > 0) {
+    if (advanceTelegraphGroup(boss, boss.telegraphs, deltaMs * threat.modifiers.enemyAggression)) {
+      const [afterimageTarget, currentTarget] = boss.afterimageTargets;
+      setHostileVisualState(boss, 'attack');
+      fireAimedBossShot(boss, enemyProjectiles, afterimageTarget, 260, {
+        timeRule: 'life_afterimage',
+        color: '#7dff9b'
+      });
+      fireAimedBossShot(boss, enemyProjectiles, currentTarget, 330, { timeRule: 'life_afterimage' });
+      boss.afterimageTarget = currentTarget;
+      boss.afterimageTargets = null;
+      boss.telegraphs = [];
+      boss.fireCooldownMs = 1150 - boss.phase * 120;
+    }
+    return;
+  }
+
   boss.fireCooldownMs -= deltaMs * threat.modifiers.enemyAggression;
   if (boss.fireCooldownMs > 0) return;
 
   const current = getEntityCenter(player);
-  fireAimedBossShot(boss, enemyProjectiles, boss.afterimageTarget, 260, { timeRule: 'life_afterimage', color: '#7dff9b' });
-  fireAimedBossShot(boss, enemyProjectiles, current, 330, { timeRule: 'life_afterimage' });
-  boss.afterimageTarget = current;
-  boss.fireCooldownMs = 1150 - boss.phase * 120;
+  const chargeMs = Math.max(340, 620 - boss.phase * 60);
+  boss.afterimageTargets = [boss.afterimageTarget, current];
+  boss.telegraphs = boss.afterimageTargets.map((target, index) => createAimedTelegraph(
+    boss,
+    { x: target.x, y: target.y, width: 0, height: 0 },
+    {
+      kind: 'life_afterimage',
+      color: index === 0 ? '#7dff9b' : boss.color,
+      chargeMs,
+      width: index === 0 ? 3 : 5
+    }
+  ));
+  setHostileVisualState(boss, 'windup', { durationMs: chargeMs });
 }
 
 function updateHeatDebtBoss(options) {
   const { boss, enemyProjectiles, threat, deltaMs, timeState = {} } = options;
   boss.ruleCharge ??= 0;
   boss.ruleCharge += (timeState.movementDistance ?? 0) * 0.62 + (timeState.actionPulseMs ?? 0) * 0.08;
+
+  if (boss.pendingHeatBurst) {
+    if (advanceTelegraphGroup(boss, boss.telegraphs, deltaMs * threat.modifiers.enemyAggression)) {
+      setHostileVisualState(boss, 'attack');
+      fireRadialBossBurst(
+        boss,
+        enemyProjectiles,
+        boss.pendingHeatBurst.count,
+        boss.pendingHeatBurst.speed,
+        'heat_debt'
+      );
+      boss.pendingHeatBurst = null;
+      boss.telegraphs = [];
+      boss.ruleCharge = 0;
+      boss.fireCooldownMs = 1650 - boss.phase * 120;
+    }
+    return;
+  }
+
   boss.fireCooldownMs -= deltaMs * threat.modifiers.enemyAggression;
   if (boss.ruleCharge < 100 && boss.fireCooldownMs > 0) return;
 
-  fireRadialBossBurst(boss, enemyProjectiles, 8 + boss.phase * 2, 220 + boss.phase * 18, 'heat_debt');
-  boss.ruleCharge = 0;
-  boss.fireCooldownMs = 1650 - boss.phase * 120;
+  const chargeMs = Math.max(300, 520 - boss.phase * 40);
+  boss.pendingHeatBurst = {
+    count: 8 + boss.phase * 2,
+    speed: 220 + boss.phase * 18
+  };
+  boss.telegraphs = createRadialTelegraphs(boss, {
+    kind: 'heat_debt',
+    color: '#ffcd54',
+    count: boss.pendingHeatBurst.count,
+    chargeMs,
+    width: 4
+  });
+  setHostileVisualState(boss, 'windup', { durationMs: chargeMs });
 }
 
 function updateAnchorEchoBoss(options) {
   const { boss, enemyProjectiles, player, threat, deltaMs } = options;
+
+  if (boss.pendingAnchorEcho) {
+    if (advanceTelegraphGroup(boss, boss.telegraphs, deltaMs * threat.modifiers.enemyAggression)) {
+      setHostileVisualState(boss, 'attack');
+      for (const offset of [-0.34, 0, 0.34]) {
+        fireBossProjectile(
+          boss,
+          enemyProjectiles,
+          boss.pendingAnchorEcho.baseAngle + offset,
+          offset === 0 ? 320 : 230,
+          {
+            timeRule: 'anchor_echo',
+            echo: offset !== 0
+          }
+        );
+      }
+      boss.pendingAnchorEcho = null;
+      boss.telegraphs = [];
+      boss.fireCooldownMs = 1320 - boss.phase * 140;
+    }
+    return;
+  }
+
   boss.fireCooldownMs -= deltaMs * threat.modifiers.enemyAggression;
   if (boss.fireCooldownMs > 0) return;
 
   const target = getEntityCenter(player);
   const center = getEntityCenter(boss);
   const baseAngle = Math.atan2(target.y - center.y, target.x - center.x);
-  for (const offset of [-0.34, 0, 0.34]) {
-    fireBossProjectile(boss, enemyProjectiles, baseAngle + offset, offset === 0 ? 320 : 230, {
-      timeRule: 'anchor_echo',
-      echo: offset !== 0
-    });
-  }
-  boss.fireCooldownMs = 1320 - boss.phase * 140;
+  const chargeMs = Math.max(340, 620 - boss.phase * 60);
+  boss.pendingAnchorEcho = { baseAngle };
+  boss.telegraphs = createSpreadTelegraphs(boss, player, {
+    kind: 'anchor_echo',
+    color: '#58d6ff',
+    count: 3,
+    spread: 0.68,
+    chargeMs,
+    width: 4
+  });
+  setHostileVisualState(boss, 'windup', { durationMs: chargeMs });
 }
 
 function updateMemoryBarrageBoss(options) {
@@ -297,95 +406,277 @@ function updateMemoryBarrageBoss(options) {
     boss.memoryTargets.push(getEntityCenter(player));
     boss.memoryTargets = boss.memoryTargets.slice(-5);
   }
+
+  if (boss.pendingMemoryBarrage) {
+    if (advanceTelegraphGroup(boss, boss.telegraphs, deltaMs * threat.modifiers.enemyAggression)) {
+      setHostileVisualState(boss, 'attack');
+      for (const target of boss.pendingMemoryBarrage.targets) {
+        fireAimedBossShot(boss, enemyProjectiles, target, 285, { timeRule: 'memory_barrage' });
+      }
+      boss.pendingMemoryBarrage = null;
+      boss.telegraphs = [];
+      boss.fireCooldownMs = 1500 - boss.phase * 150;
+    }
+    return;
+  }
+
   boss.fireCooldownMs -= deltaMs * threat.modifiers.enemyAggression;
   if (boss.fireCooldownMs > 0) return;
 
-  for (const target of boss.memoryTargets) {
-    fireAimedBossShot(boss, enemyProjectiles, target, 285, { timeRule: 'memory_barrage' });
-  }
-  boss.fireCooldownMs = 1500 - boss.phase * 150;
+  const chargeMs = Math.max(360, 680 - boss.phase * 70);
+  const targets = boss.memoryTargets.map((target) => ({ ...target }));
+  boss.pendingMemoryBarrage = { targets };
+  boss.telegraphs = targets.map((target, index) => createAimedTelegraph(
+    boss,
+    { x: target.x, y: target.y, width: 0, height: 0 },
+    {
+      kind: 'memory_barrage',
+      color: index === targets.length - 1 ? '#a5efff' : boss.color,
+      chargeMs,
+      width: index === targets.length - 1 ? 5 : 3
+    }
+  ));
+  setHostileVisualState(boss, 'windup', { durationMs: chargeMs });
 }
 
 function updateGravitySplitBoss(options) {
   const { boss, enemyProjectiles, player, threat, deltaMs } = options;
+
+  if (boss.pendingGravitySplit) {
+    if (advanceTelegraphGroup(boss, boss.telegraphs, deltaMs * threat.modifiers.enemyAggression)) {
+      setHostileVisualState(boss, 'attack');
+      for (const offset of [-0.9, -0.52, 0.52, 0.9]) {
+        fireBossProjectile(boss, enemyProjectiles, boss.pendingGravitySplit.baseAngle + offset, 270, {
+          timeRule: 'gravity_split',
+          gravityPole: offset < 0 ? 'north' : 'south'
+        });
+      }
+      boss.pendingGravitySplit = null;
+      boss.telegraphs = [];
+      boss.fireCooldownMs = 1250 - boss.phase * 110;
+    }
+    return;
+  }
+
   boss.fireCooldownMs -= deltaMs * threat.modifiers.enemyAggression;
   if (boss.fireCooldownMs > 0) return;
 
   const target = getEntityCenter(player);
   const center = getEntityCenter(boss);
   const baseAngle = Math.atan2(target.y - center.y, target.x - center.x);
-  for (const offset of [-0.9, -0.52, 0.52, 0.9]) {
-    fireBossProjectile(boss, enemyProjectiles, baseAngle + offset, 270, {
-      timeRule: 'gravity_split',
-      gravityPole: offset < 0 ? 'north' : 'south'
-    });
-  }
-  boss.fireCooldownMs = 1250 - boss.phase * 110;
+  const chargeMs = Math.max(340, 640 - boss.phase * 60);
+  boss.pendingGravitySplit = { baseAngle };
+  boss.telegraphs = [-0.9, -0.52, 0.52, 0.9].map((offset) => {
+    const angle = baseAngle + offset;
+    return createAimedTelegraph(
+      boss,
+      { x: center.x + Math.cos(angle) * 900, y: center.y + Math.sin(angle) * 900, width: 0, height: 0 },
+      {
+        kind: 'gravity_split',
+        color: offset < 0 ? '#c9ecff' : '#aeb8ff',
+        chargeMs,
+        width: 4
+      }
+    );
+  });
+  setHostileVisualState(boss, 'windup', { durationMs: chargeMs });
 }
 
 function updateGravityGateBoss(options) {
   const { boss, enemyProjectiles, player, threat, deltaMs } = options;
-  boss.fireCooldownMs -= deltaMs * threat.modifiers.enemyAggression;
+  const aggression = threat.modifiers.enemyAggression;
+
+  if (boss.pendingGravityGate) {
+    for (const telegraph of boss.telegraphs) {
+      telegraph.ageMs += deltaMs * aggression;
+    }
+    if (boss.telegraphs.every((telegraph) => telegraph.ageMs >= telegraph.chargeMs)) {
+      setHostileVisualState(boss, 'attack');
+      for (const y of boss.pendingGravityGate.wallYs) {
+        enemyProjectiles.push({
+          owner: 'enemy',
+          x: boss.x,
+          y,
+          width: 14,
+          height: 30,
+          vx: -235 - boss.phase * 18,
+          vy: 0,
+          damage: boss.damage,
+          color: boss.color,
+          lifeMs: 3600,
+          ageMs: 0,
+          timeRule: 'gravity_gate'
+        });
+      }
+      boss.pendingGravityGate = null;
+      boss.telegraphs = [];
+      boss.fireCooldownMs = 1700 - boss.phase * 160;
+    }
+    return;
+  }
+
+  boss.fireCooldownMs -= deltaMs * aggression;
   if (boss.fireCooldownMs > 0) return;
 
   const gapY = getEntityCenter(player).y;
+  const wallYs = [];
   for (let y = 60; y <= WORLD.height - 40; y += 60) {
     if (Math.abs(y - gapY) <= 35) continue;
-    enemyProjectiles.push({
-      owner: 'enemy',
-      x: boss.x,
-      y,
-      width: 14,
-      height: 30,
-      vx: -235 - boss.phase * 18,
-      vy: 0,
-      damage: boss.damage,
-      color: boss.color,
-      lifeMs: 3600,
-      ageMs: 0,
-      timeRule: 'gravity_gate'
-    });
+    wallYs.push(y);
   }
-  boss.fireCooldownMs = 1700 - boss.phase * 160;
+  const chargeMs = Math.max(380, 720 - boss.phase * 70);
+  boss.pendingGravityGate = { gapY, wallYs };
+  boss.telegraphs = wallYs.map((y) => ({
+    type: 'line',
+    kind: 'gravity_gate',
+    x1: 0,
+    y1: y,
+    x2: WORLD.width,
+    y2: y,
+    color: '#a7b0ff',
+    width: 4,
+    ageMs: 0,
+    chargeMs
+  }));
+  setHostileVisualState(boss, 'windup', { durationMs: chargeMs });
 }
 
 function updateProtocolCollapseBoss(options) {
   const { boss, enemyProjectiles, player, threat, deltaMs } = options;
+
+  if (boss.pendingProtocolCollapse) {
+    if (advanceTelegraphGroup(boss, boss.telegraphs, deltaMs * threat.modifiers.enemyAggression)) {
+      const pending = boss.pendingProtocolCollapse;
+      setHostileVisualState(boss, 'attack');
+      if (pending.cycle === 0) {
+        fireRadialBossBurst(
+          boss,
+          enemyProjectiles,
+          pending.radialCount,
+          pending.projectileSpeed,
+          'protocol_collapse'
+        );
+      } else {
+        for (const offset of pending.offsets) {
+          fireBossProjectile(boss, enemyProjectiles, pending.baseAngle + offset, pending.projectileSpeed, {
+            timeRule: 'protocol_collapse',
+            protocolCycle: pending.cycle
+          });
+        }
+      }
+      boss.pendingProtocolCollapse = null;
+      boss.telegraphs = [];
+      boss.fireCooldownMs = 1050 - boss.phase * 120;
+    }
+    return;
+  }
+
   boss.fireCooldownMs -= deltaMs * threat.modifiers.enemyAggression;
   if (boss.fireCooldownMs > 0) return;
 
-  boss.ruleCycle = ((boss.ruleCycle ?? -1) + 1) % 3;
-  if (boss.ruleCycle === 0) {
-    fireRadialBossBurst(boss, enemyProjectiles, 8 + boss.phase * 2, 245, 'protocol_collapse');
+  const cycle = ((boss.ruleCycle ?? -1) + 1) % 3;
+  const chargeMs = Math.max(320, 600 - boss.phase * 55);
+  boss.ruleCycle = cycle;
+
+  if (cycle === 0) {
+    boss.pendingProtocolCollapse = {
+      cycle,
+      radialCount: 8 + boss.phase * 2,
+      projectileSpeed: 245
+    };
+    boss.telegraphs = createRadialTelegraphs(boss, {
+      kind: 'protocol_collapse_radial',
+      color: '#ff4b3e',
+      count: boss.pendingProtocolCollapse.radialCount,
+      chargeMs,
+      width: 4
+    });
   } else {
     const target = getEntityCenter(player);
     const center = getEntityCenter(boss);
     const baseAngle = Math.atan2(target.y - center.y, target.x - center.x);
-    const offsets = boss.ruleCycle === 1 ? [-0.42, -0.2, 0, 0.2, 0.42] : [-0.72, -0.36, 0, 0.36, 0.72];
-    for (const offset of offsets) {
-      fireBossProjectile(boss, enemyProjectiles, baseAngle + offset, boss.ruleCycle === 1 ? 340 : 220, {
-        timeRule: 'protocol_collapse',
-        protocolCycle: boss.ruleCycle
-      });
-    }
+    const offsets = cycle === 1 ? [-0.42, -0.2, 0, 0.2, 0.42] : [-0.72, -0.36, 0, 0.36, 0.72];
+    boss.pendingProtocolCollapse = {
+      cycle,
+      baseAngle,
+      offsets,
+      projectileSpeed: cycle === 1 ? 340 : 220
+    };
+    boss.telegraphs = offsets.map((offset) => {
+      const angle = baseAngle + offset;
+      return createAimedTelegraph(
+        boss,
+        { x: center.x + Math.cos(angle) * 900, y: center.y + Math.sin(angle) * 900, width: 0, height: 0 },
+        {
+          kind: cycle === 1 ? 'protocol_collapse_narrow' : 'protocol_collapse_wide',
+          color: cycle === 1 ? '#ff8177' : '#ff4b3e',
+          chargeMs,
+          width: cycle === 1 ? 4 : 5
+        }
+      );
+    });
   }
-  boss.fireCooldownMs = 1050 - boss.phase * 120;
+  setHostileVisualState(boss, 'windup', { durationMs: chargeMs });
 }
 
 function updateNullRegentBoss(options) {
   const { boss, enemyProjectiles, player, threat, deltaMs } = options;
+
+  if (boss.pendingNullRegent) {
+    if (advanceTelegraphGroup(boss, boss.telegraphs, deltaMs * threat.modifiers.enemyAggression)) {
+      setHostileVisualState(boss, 'attack');
+      fireRadialBossBurst(
+        boss,
+        enemyProjectiles,
+        boss.pendingNullRegent.radialCount,
+        boss.pendingNullRegent.radialSpeed,
+        'null_regent'
+      );
+      for (const target of boss.pendingNullRegent.lineTargets) {
+        fireAimedBossShot(boss, enemyProjectiles, target, 360, {
+          timeRule: 'null_regent',
+          nullLine: true
+        });
+      }
+      boss.pendingNullRegent = null;
+      boss.telegraphs = [];
+      boss.fireCooldownMs = 980 - boss.phase * 100;
+    }
+    return;
+  }
+
   boss.fireCooldownMs -= deltaMs * threat.modifiers.enemyAggression;
   if (boss.fireCooldownMs > 0) return;
 
-  fireRadialBossBurst(boss, enemyProjectiles, 10 + boss.phase * 3, 250 + boss.phase * 20, 'null_regent');
   const target = getEntityCenter(player);
-  for (const offsetY of [-90, 0, 90]) {
-    fireAimedBossShot(boss, enemyProjectiles, { x: target.x, y: target.y + offsetY }, 360, {
-      timeRule: 'null_regent',
-      nullLine: true
-    });
-  }
-  boss.fireCooldownMs = 980 - boss.phase * 100;
+  const chargeMs = Math.max(360, 650 - boss.phase * 60);
+  const radialCount = 10 + boss.phase * 3;
+  const lineTargets = [-90, 0, 90].map((offsetY) => ({ x: target.x, y: target.y + offsetY }));
+  boss.pendingNullRegent = {
+    radialCount,
+    radialSpeed: 250 + boss.phase * 20,
+    lineTargets
+  };
+  boss.telegraphs = [
+    ...createRadialTelegraphs(boss, {
+      kind: 'null_regent_radial',
+      color: '#f1fff8',
+      count: radialCount,
+      chargeMs,
+      width: 3
+    }),
+    ...lineTargets.map((lineTarget, index) => createAimedTelegraph(
+      boss,
+      { x: lineTarget.x, y: lineTarget.y, width: 0, height: 0 },
+      {
+        kind: 'null_regent_line',
+        color: index === 1 ? '#58d6ff' : '#d8f7ff',
+        chargeMs,
+        width: index === 1 ? 6 : 4
+      }
+    ))
+  ];
+  setHostileVisualState(boss, 'windup', { durationMs: chargeMs });
 }
 
 function updateGenericBoss(options) {
@@ -394,6 +685,7 @@ function updateGenericBoss(options) {
   boss.summonCooldownMs -= deltaMs;
 
   if (boss.fireCooldownMs <= 0) {
+    setHostileVisualState(boss, 'attack');
     const shots = 5 + boss.phase * 2;
     for (let i = 0; i < shots; i += 1) {
       const angle = -Math.PI + (i / Math.max(1, shots - 1)) * Math.PI;
@@ -415,6 +707,7 @@ function updateGenericBoss(options) {
   }
 
   if (boss.summonCooldownMs <= 0 && enemies.length < 18) {
+    setHostileVisualState(boss, 'attack');
     enemies.push(createEnemy(pickEnemyType(level), {
       level,
       index: enemies.length,

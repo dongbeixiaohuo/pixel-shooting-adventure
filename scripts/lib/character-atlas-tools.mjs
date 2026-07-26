@@ -93,6 +93,55 @@ export function normalizePackedAtlas(source, options) {
   return output;
 }
 
+export function animateBossConcept(source, options) {
+  const { spec } = options;
+  const output = new PNG({
+    width: spec.columns * spec.frameWidth,
+    height: spec.rows * spec.frameHeight
+  });
+  const palette = options.palette.map(hexToRgb);
+  const accent = nearestColor(hexToRgb(options.accent ?? options.palette.at(-2)), palette);
+  const secondary = nearestColor(hexToRgb(options.secondary ?? options.palette.at(-1)), palette);
+  const padding = options.framePadding ?? 4;
+  const alphaThreshold = options.alphaThreshold ?? 96;
+  const bounds = findOpaqueBounds(source, {
+    left: 0,
+    right: source.width - 1,
+    top: 0,
+    bottom: source.height - 1
+  }, alphaThreshold);
+  const baseScale = Math.min(
+    (spec.frameWidth - padding * 2) / bounds.width,
+    (spec.anchor.y - padding) / bounds.height
+  );
+
+  for (const [stateName, state] of Object.entries(spec.states)) {
+    state.frames.forEach((column, frameIndex) => {
+      const pose = resolveBossPose(
+        stateName,
+        frameIndex,
+        state.frames.length,
+        spec.nativeFacingX ?? 1
+      );
+      const frame = {
+        left: column * spec.frameWidth,
+        top: state.row * spec.frameHeight,
+        width: spec.frameWidth,
+        height: spec.frameHeight
+      };
+      drawConceptPose(output, source, bounds, frame, spec, {
+        ...pose,
+        alphaThreshold,
+        baseScale,
+        palette
+      });
+      drawBossStateEffects(output, frame, spec, stateName, frameIndex, pose, accent, secondary);
+    });
+  }
+
+  return output;
+}
+
 export function buildAtlasMetadata(spec) {
   const frames = {};
   for (const [stateName, state] of Object.entries(spec.states)) {
@@ -112,6 +161,7 @@ export function buildAtlasMetadata(spec) {
     frameHeight: spec.frameHeight,
     drawWidth: spec.drawWidth,
     drawHeight: spec.drawHeight,
+    ...(spec.nativeFacingX !== 1 ? { nativeFacingX: spec.nativeFacingX } : {}),
     anchor: spec.anchor,
     states: spec.states,
     frames
@@ -234,4 +284,222 @@ function drawPackedFrame(output, source, frame, options, palette, padding, scale
       output.data[targetIndex + 3] = 255;
     }
   }
+}
+
+function resolveBossPose(stateName, index, frameCount, nativeFacingX) {
+  const idle = [
+    { dx: 0, dy: 0, scaleX: 1, scaleY: 1 },
+    { dx: 0, dy: -1, scaleX: 1.01, scaleY: 1.01 },
+    { dx: 1, dy: -2, scaleX: 1.02, scaleY: 1.02 },
+    { dx: -1, dy: -1, scaleX: 0.995, scaleY: 1.005 }
+  ];
+  const move = [
+    { dx: -2, dy: 0, scaleX: 1.02, scaleY: 0.98 },
+    { dx: 0, dy: -3, scaleX: 0.98, scaleY: 1.03 },
+    { dx: 2, dy: 0, scaleX: 1.02, scaleY: 0.98 },
+    { dx: 0, dy: 1, scaleX: 1, scaleY: 1 }
+  ];
+  const windup = [
+    { dx: 0, dy: 0, scaleX: 1, scaleY: 1, tint: 0.08 },
+    { dx: 0, dy: 2, scaleX: 0.96, scaleY: 0.96, tint: 0.2 },
+    { dx: 0, dy: 4, scaleX: 0.91, scaleY: 0.92, tint: 0.34 }
+  ];
+  const attackOffsets = [0, 3, 7, 10, 5, 1];
+  const attack = attackOffsets.map((offset, frameIndex) => ({
+    dx: offset * nativeFacingX,
+    dy: [2, 0, -2, -1, 0, 1][frameIndex],
+    scaleX: [0.94, 1, 1.08, 1.12, 1.04, 0.98][frameIndex],
+    scaleY: [1.04, 1.02, 0.98, 0.96, 1, 1.02][frameIndex],
+    tint: [0.05, 0.12, 0.25, 0.34, 0.18, 0.06][frameIndex]
+  }));
+  const hurt = [
+    { dx: -5 * nativeFacingX, dy: 1, scaleX: 0.95, scaleY: 1.03, tint: 0.72, hurt: true },
+    { dx: -2 * nativeFacingX, dy: 0, scaleX: 1.03, scaleY: 0.98, tint: 0.38, hurt: true }
+  ];
+  const phase = [0.95, 0.99, 1.04, 1.1, 1.06, 1].map((scale, frameIndex) => ({
+    dx: 0,
+    dy: [3, 1, -1, -3, -1, 0][frameIndex],
+    scaleX: scale,
+    scaleY: scale,
+    tint: [0.12, 0.2, 0.3, 0.42, 0.28, 0.16][frameIndex]
+  }));
+  const deathScale = [1, 0.95, 0.87, 0.76, 0.63, 0.48, 0.3, 0.15];
+  const deathDissolve = [0, 0.04, 0.12, 0.24, 0.4, 0.58, 0.76, 0.9];
+  const death = deathScale.map((scaleY, frameIndex) => ({
+    dx: 0,
+    dy: Math.min(8, frameIndex),
+    scaleX: 1 + frameIndex * 0.025,
+    scaleY,
+    dissolve: deathDissolve[frameIndex],
+    tint: Math.min(0.5, frameIndex * 0.07)
+  }));
+  const poses = { idle, move, windup, attack, hurt, phase, death }[stateName] ?? idle;
+  return poses[Math.min(index, poses.length - 1)] ?? poses[index % frameCount];
+}
+
+function drawConceptPose(output, source, bounds, frame, spec, options) {
+  const targetWidth = Math.max(1, Math.round(bounds.width * options.baseScale * options.scaleX));
+  const targetHeight = Math.max(1, Math.round(bounds.height * options.baseScale * options.scaleY));
+  const targetLeft = Math.round(frame.left + spec.anchor.x + options.dx - targetWidth / 2);
+  const targetTop = Math.round(frame.top + spec.anchor.y + options.dy - targetHeight);
+
+  for (let y = 0; y < targetHeight; y += 1) {
+    for (let x = 0; x < targetWidth; x += 1) {
+      const targetX = targetLeft + x;
+      const targetY = targetTop + y;
+      if (
+        targetX < frame.left
+        || targetX >= frame.left + frame.width
+        || targetY < frame.top
+        || targetY >= frame.top + frame.height
+      ) continue;
+
+      const sourceX = bounds.left
+        + Math.min(bounds.width - 1, Math.floor((x + 0.5) * bounds.width / targetWidth));
+      const sourceY = bounds.top
+        + Math.min(bounds.height - 1, Math.floor((y + 0.5) * bounds.height / targetHeight));
+      const sourceIndex = (sourceY * source.width + sourceX) * 4;
+      if (source.data[sourceIndex + 3] < options.alphaThreshold) continue;
+      if (options.dissolve && dissolveSample(x, y) < options.dissolve) continue;
+
+      const sourceColor = [
+        source.data[sourceIndex],
+        source.data[sourceIndex + 1],
+        source.data[sourceIndex + 2]
+      ];
+      const tintTarget = options.hurt ? [255, 111, 92] : [125, 255, 155];
+      const tinted = blendColor(sourceColor, tintTarget, options.tint ?? 0);
+      setPixel(output, targetX, targetY, nearestColor(tinted, options.palette));
+    }
+  }
+}
+
+function drawBossStateEffects(output, frame, spec, stateName, index, pose, accent, secondary) {
+  const centerX = Math.round(frame.left + spec.anchor.x + pose.dx);
+  const centerY = Math.round(frame.top + spec.anchor.y - frame.height * 0.48 + pose.dy);
+  const block = Math.max(1, Math.round(frame.width / 64));
+
+  if (stateName === 'windup') {
+    const count = 4 + index * 2;
+    const radius = Math.round(frame.width * (0.34 - index * 0.035));
+    for (let spark = 0; spark < count; spark += 1) {
+      const angle = (spark / count) * Math.PI * 2 + index * 0.55;
+      plotBlock(
+        output,
+        frame,
+        Math.round(centerX + Math.cos(angle) * radius),
+        Math.round(centerY + Math.sin(angle) * radius * 0.65),
+        block,
+        spark % 2 ? secondary : accent
+      );
+    }
+  }
+
+  if (stateName === 'attack') {
+    const reach = Math.max(3, Math.round(frame.width * ([0.08, 0.14, 0.24, 0.32, 0.2, 0.1][index] ?? 0.08)));
+    const direction = spec.nativeFacingX ?? 1;
+    drawPixelLine(
+      output,
+      frame,
+      centerX + direction * Math.round(frame.width * 0.08),
+      centerY,
+      centerX + direction * reach,
+      centerY - Math.round(index % 2 ? frame.height * 0.04 : 0),
+      block,
+      index >= 2 && index <= 4 ? secondary : accent
+    );
+  }
+
+  if (stateName === 'hurt') {
+    for (let spark = 0; spark < 4 + index; spark += 1) {
+      plotBlock(
+        output,
+        frame,
+        centerX + (spark - 2) * block * 3,
+        centerY - (spark % 2) * block * 4,
+        block,
+        spark % 2 ? secondary : [255, 111, 92]
+      );
+    }
+  }
+
+  if (stateName === 'phase') {
+    const count = 10 + index * 2;
+    const radius = Math.round(frame.width * 0.32 + index * block);
+    for (let point = 0; point < count; point += 1) {
+      const angle = (point / count) * Math.PI * 2 - index * 0.4;
+      plotBlock(
+        output,
+        frame,
+        Math.round(centerX + Math.cos(angle) * radius),
+        Math.round(centerY + Math.sin(angle) * radius * 0.78),
+        block,
+        point % 3 === 0 ? secondary : accent
+      );
+    }
+  }
+
+  if (stateName === 'death' && index > 0) {
+    const count = 2 + index;
+    for (let fragment = 0; fragment < count; fragment += 1) {
+      const offset = fragment - Math.floor(count / 2);
+      plotBlock(
+        output,
+        frame,
+        centerX + offset * block * 4,
+        Math.round(frame.top + spec.anchor.y - index * block * 2 - (fragment % 3) * block * 3),
+        block,
+        fragment % 2 ? secondary : accent
+      );
+    }
+  }
+}
+
+function drawPixelLine(output, frame, x1, y1, x2, y2, size, color) {
+  const steps = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1), 1);
+  for (let step = 0; step <= steps; step += 1) {
+    const ratio = step / steps;
+    plotBlock(
+      output,
+      frame,
+      Math.round(x1 + (x2 - x1) * ratio),
+      Math.round(y1 + (y2 - y1) * ratio),
+      size,
+      color
+    );
+  }
+}
+
+function plotBlock(output, frame, centerX, centerY, size, color) {
+  const offset = Math.floor(size / 2);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const targetX = centerX + x - offset;
+      const targetY = centerY + y - offset;
+      if (
+        targetX < frame.left
+        || targetX >= frame.left + frame.width
+        || targetY < frame.top
+        || targetY >= frame.top + frame.height
+      ) continue;
+      setPixel(output, targetX, targetY, color);
+    }
+  }
+}
+
+function setPixel(output, x, y, color) {
+  const index = (y * output.width + x) * 4;
+  output.data[index] = color[0];
+  output.data[index + 1] = color[1];
+  output.data[index + 2] = color[2];
+  output.data[index + 3] = 255;
+}
+
+function blendColor(source, target, amount) {
+  if (!amount) return source;
+  return source.map((channel, index) => Math.round(channel + (target[index] - channel) * amount));
+}
+
+function dissolveSample(x, y) {
+  return (((x * 73856093) ^ (y * 19349663)) >>> 0) / 0xffffffff;
 }

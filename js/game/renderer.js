@@ -350,7 +350,10 @@ export class Renderer {
   drawBoss(boss) {
     const { ctx } = this;
     const sprite = getBossSprite(boss.archetype);
-    const authored = this.characterSprites.draw(ctx, boss, { kind: 'boss', id: boss.archetype });
+    const authored = this.characterSprites.draw(ctx, boss, {
+      kind: 'boss',
+      id: boss.visualId ?? boss.archetype
+    });
 
     if (!authored) {
       ctx.save();

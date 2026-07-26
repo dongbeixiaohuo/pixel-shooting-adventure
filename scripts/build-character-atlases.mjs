@@ -5,6 +5,7 @@ import { PNG } from 'pngjs';
 
 import { CHARACTER_ATLAS_JOBS } from './character-atlas-config.mjs';
 import {
+  animateBossConcept,
   buildAtlasMetadata,
   normalizeAtlas,
   normalizePackedAtlas
@@ -19,8 +20,8 @@ for (const job of CHARACTER_ATLAS_JOBS) {
   for (const [row, sourcePath] of Object.entries(job.rowSources)) {
     rowSources[row] = await readPng(sourcePath);
   }
-  const normalize = job.packedRows ? normalizePackedAtlas : normalizeAtlas;
-  const atlas = normalize(source, {
+  const atlasOptions = {
+    spec: job.spec,
     columns: job.spec.columns,
     rows: job.spec.rows,
     frameWidth: job.spec.frameWidth,
@@ -30,8 +31,12 @@ for (const job of CHARACTER_ATLAS_JOBS) {
     palette: job.palette,
     alphaThreshold: job.alphaThreshold,
     framePadding: job.framePadding,
-    rowSources
-  });
+    rowSources,
+    ...(job.conceptAnimation ?? {})
+  };
+  const atlas = job.conceptAnimation
+    ? animateBossConcept(source, atlasOptions)
+    : (job.packedRows ? normalizePackedAtlas : normalizeAtlas)(source, atlasOptions);
   const outputPath = resolve(ROOT, job.output);
   const metadataPath = resolve(ROOT, job.metadata);
   await mkdir(dirname(outputPath), { recursive: true });

@@ -137,12 +137,12 @@ test('renderer sends slice enemies and boss to authored atlas renderer', () => {
   };
 
   renderer.drawEnemies([makeEnemy('charger'), makeEnemy('dodger')]);
-  renderer.drawBoss(makeBoss('rhythm_gatekeeper'));
+  renderer.drawBoss(makeBoss('forest_guardian_trial', 'forest_guardian'));
 
   assert.deepEqual(subjects, [
     'enemy:charger',
     'enemy:dodger',
-    'boss:rhythm_gatekeeper'
+    'boss:forest_guardian'
   ]);
 });
 
@@ -323,9 +323,10 @@ function makeEnemy(type) {
   };
 }
 
-function makeBoss(archetype) {
+function makeBoss(archetype, visualId = archetype) {
   return {
     archetype,
+    visualId,
     x: 600,
     y: 220,
     width: 72,

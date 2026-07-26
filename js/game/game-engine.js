@@ -10,6 +10,7 @@ import { resolveIncomingDamage, resolvePlayerProjectileHits } from './combat-sys
 import { advanceCharacterVisual, advanceDeathVisuals, createCharacterVisual, createDeathVisual, setCharacterVisualState } from './character-visual-system.js';
 import { updateBoss as updateBossBehavior, updateEnemies as updateEnemyBehaviors } from './enemy-ai-system.js';
 import { buildEncounter, getThemeForLevel } from './encounter-system.js';
+import { advanceHostileVisual, setHostileVisualState } from './hostile-visual-system.js';
 import { InputManager } from './input-manager.js';
 import { cancelPlayerAttack, createPlayerAttackState, updatePlayerAttack } from './player-attack-system.js';
 import { updateGems, updateProjectiles } from './motion-system.js';
@@ -364,6 +365,8 @@ export class GameEngine {
 
     advanceCharacterVisual(this.player, worldDeltaMs);
     advanceDeathVisuals(this.deathVisuals, worldDeltaMs);
+    for (const enemy of this.enemies) advanceHostileVisual(enemy, worldDeltaMs);
+    if (this.boss) advanceHostileVisual(this.boss, worldDeltaMs);
     this.updateTimers(worldDeltaMs);
     this.updateSummons(worldDeltaMs);
     updateProjectiles(this.enemyProjectiles, worldDeltaMs, this.player);
@@ -764,6 +767,7 @@ export class GameEngine {
     if (kind !== 'toxic_drip') {
       return;
     }
+    setHostileVisualState(target, 'hurt');
     this.weaponEffects?.emit({
       kind,
       x: target.x + target.width / 2,
@@ -943,6 +947,7 @@ export class GameEngine {
       onEnemyDefeated: (enemy, projectile) => this.defeatEnemy(enemy, projectile),
       onBossDefeated: () => this.defeatBoss(),
       onDamageText: (target, damage) => {
+        setHostileVisualState(target, 'hurt');
         this.particles.text(target.x + target.width / 2, target.y, `-${Math.max(1, Math.round(damage))}`, '#fff2a8');
       },
       onImpactEffect: (effect) => this.renderImpactEffect(effect),
@@ -1119,6 +1124,9 @@ export class GameEngine {
         this.particles.text(projectile.x, projectile.y, '完美闪避', '#f7fbff');
         this.setMessage('完美闪避：反杀窗口开启，下一轮刀光更狠。', 1100);
         this.audio?.playPerfectDodge?.();
+      },
+      onContactAttack: ({ source }) => {
+        setHostileVisualState(source, 'attack');
       }
     });
 
@@ -1306,6 +1314,12 @@ export class GameEngine {
 
   defeatBoss() {
     const boss = this.boss;
+    const deathVisual = createDeathVisual(boss, {
+      kind: 'boss',
+      id: boss.visualId ?? boss.archetype
+    });
+    if (deathVisual) (this.deathVisuals ??= []).push(deathVisual);
+
     this.emitCorrosiveMist(boss);
     this.score += 300 + this.level * 20;
     this.particles.burst(boss.x + boss.width / 2, boss.y + boss.height / 2, boss.color, 40, { lifeMs: 900 });

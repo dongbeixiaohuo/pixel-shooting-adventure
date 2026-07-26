@@ -95,6 +95,76 @@ const expectedSpecs = {
     draw: [96, 96],
     anchor: { x: 48, y: 86 },
     states: ['idle', 'move', 'windup', 'attack', 'hurt', 'phase', 'death']
+  },
+  'boss:forest_guardian': {
+    size: [128, 128],
+    grid: [8, 7],
+    draw: [128, 128],
+    anchor: { x: 64, y: 118 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'phase', 'death']
+  },
+  'boss:helion': {
+    size: [128, 128],
+    grid: [8, 7],
+    draw: [118, 124],
+    anchor: { x: 64, y: 118 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'phase', 'death']
+  },
+  'boss:mnemosyne': {
+    size: [128, 128],
+    grid: [8, 7],
+    draw: [148, 112],
+    anchor: { x: 64, y: 118 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'phase', 'death']
+  },
+  'boss:atlas_gatekeeper': {
+    size: [128, 128],
+    grid: [8, 7],
+    draw: [136, 136],
+    anchor: { x: 64, y: 118 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'phase', 'death']
+  },
+  'boss:vulcan_executor': {
+    size: [128, 128],
+    grid: [8, 7],
+    draw: [138, 138],
+    anchor: { x: 64, y: 118 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'phase', 'death']
+  },
+  'boss:null_regent': {
+    size: [128, 128],
+    grid: [8, 7],
+    draw: [136, 148],
+    anchor: { x: 64, y: 118 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'phase', 'death']
+  },
+  'boss:solar_sniper_array': {
+    size: [128, 128],
+    grid: [8, 7],
+    draw: [152, 112],
+    anchor: { x: 64, y: 118 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'phase', 'death']
+  },
+  'boss:seventh_anchor': {
+    size: [128, 128],
+    grid: [8, 7],
+    draw: [138, 138],
+    anchor: { x: 64, y: 118 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'phase', 'death']
+  },
+  'boss:fallen_star_twins': {
+    size: [128, 128],
+    grid: [8, 7],
+    draw: [130, 146],
+    anchor: { x: 64, y: 118 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'phase', 'death']
+  },
+  'boss:null_vanguard': {
+    size: [128, 128],
+    grid: [8, 7],
+    draw: [142, 132],
+    anchor: { x: 64, y: 118 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'phase', 'death']
   }
 };
 

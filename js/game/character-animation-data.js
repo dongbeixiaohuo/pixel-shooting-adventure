@@ -9,6 +9,7 @@ const defineState = (row, frames, frameMs, loop = true) => Object.freeze({
 
 const defineSpec = (value) => Object.freeze({
   ...value,
+  nativeFacingX: value.nativeFacingX < 0 ? -1 : 1,
   anchor: Object.freeze(value.anchor),
   states: Object.freeze(value.states)
 });
@@ -29,6 +30,16 @@ const playerStates = () => ({
   attack: defineState(3, [0, 1, 2, 3], 70, false),
   hurt: defineState(4, [0, 1], 80, false),
   death: defineState(5, [0, 1, 2, 3, 4, 5], 100, false)
+});
+
+const bossStates = () => ({
+  idle: defineState(0, [0, 1, 2, 3], 170),
+  move: defineState(1, [0, 1, 2, 3], 120),
+  windup: defineState(2, [0, 1, 2], 120, false),
+  attack: defineState(3, [0, 1, 2, 3, 4, 5], 85, false),
+  hurt: defineState(4, [0, 1], 90, false),
+  phase: defineState(5, [0, 1, 2, 3, 4, 5], 100, false),
+  death: defineState(6, [0, 1, 2, 3, 4, 5, 6, 7], 120, false)
 });
 
 const definePlayerSpec = (weaponId) => {
@@ -70,6 +81,26 @@ const defineNormalEnemySpec = (id, frameSize, drawSize, anchorY) => {
   });
 };
 
+const defineBossSpec = (id, options = {}) => {
+  const fileStem = id.replaceAll('_', '-');
+  return defineSpec({
+    key: `boss:${id}`,
+    kind: 'boss',
+    id,
+    image: `assets/sprites/bosses/${fileStem}.png`,
+    metadata: `assets/sprites/bosses/${fileStem}.json`,
+    frameWidth: 128,
+    frameHeight: 128,
+    columns: 8,
+    rows: 7,
+    drawWidth: options.drawWidth ?? 128,
+    drawHeight: options.drawHeight ?? 128,
+    nativeFacingX: options.nativeFacingX ?? -1,
+    anchor: { x: 64, y: 118 },
+    states: bossStates()
+  });
+};
+
 export const CHARACTER_ANIMATION_SPECS = Object.freeze({
   ...Object.fromEntries(WEAPON_ORDER.map((weaponId) => [
     `player:${weaponId}`,
@@ -97,6 +128,7 @@ export const CHARACTER_ANIMATION_SPECS = Object.freeze({
     rows: 7,
     drawWidth: 96,
     drawHeight: 96,
+    nativeFacingX: -1,
     anchor: { x: 48, y: 86 },
     states: {
       idle: defineState(0, [0, 1, 2, 3], 170),
@@ -107,7 +139,17 @@ export const CHARACTER_ANIMATION_SPECS = Object.freeze({
       phase: defineState(5, [0, 1, 2, 3, 4, 5], 100, false),
       death: defineState(6, [0, 1, 2, 3, 4, 5, 6, 7], 120, false)
     }
-  })
+  }),
+  'boss:forest_guardian': defineBossSpec('forest_guardian'),
+  'boss:helion': defineBossSpec('helion', { drawWidth: 118, drawHeight: 124 }),
+  'boss:mnemosyne': defineBossSpec('mnemosyne', { drawWidth: 148, drawHeight: 112 }),
+  'boss:atlas_gatekeeper': defineBossSpec('atlas_gatekeeper', { drawWidth: 136, drawHeight: 136 }),
+  'boss:vulcan_executor': defineBossSpec('vulcan_executor', { drawWidth: 138, drawHeight: 138 }),
+  'boss:null_regent': defineBossSpec('null_regent', { drawWidth: 136, drawHeight: 148 }),
+  'boss:solar_sniper_array': defineBossSpec('solar_sniper_array', { drawWidth: 152, drawHeight: 112 }),
+  'boss:seventh_anchor': defineBossSpec('seventh_anchor', { drawWidth: 138, drawHeight: 138 }),
+  'boss:fallen_star_twins': defineBossSpec('fallen_star_twins', { drawWidth: 130, drawHeight: 146 }),
+  'boss:null_vanguard': defineBossSpec('null_vanguard', { drawWidth: 142, drawHeight: 132 })
 });
 
 export function getCharacterAnimationSpec(subject = {}) {

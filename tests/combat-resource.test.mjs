@@ -30,6 +30,26 @@ test('player damage reports death when health reaches zero', () => {
   assert.equal(player.health, 0);
 });
 
+test('contact damage reports the hostile source that performed the attack', () => {
+  const player = { x: 10, y: 10, width: 20, height: 20, health: 100, shieldCharges: 0, invulnerableMs: 0 };
+  const enemy = { x: 12, y: 12, width: 20, height: 20, damage: 12 };
+  const contacts = [];
+
+  resolveIncomingDamage({
+    player,
+    progression: { shieldCharges: 0 },
+    enemies: [enemy],
+    enemyProjectiles: [],
+    boss: null,
+    onContactAttack: (event) => contacts.push(event)
+  });
+
+  assert.equal(contacts.length, 1);
+  assert.strictEqual(contacts[0].source, enemy);
+  assert.strictEqual(contacts[0].target, player);
+  assert.equal(contacts[0].outcome.result, 'damaged');
+});
+
 test('gem drops use metadata and collection mutates inventory and map', () => {
   const gems = { normal: 0, ultimate: 0, advanced: 0, shield: 0 };
   const gemsOnMap = [createGemDrop(10, 10, 'ultimate')];
@@ -348,4 +368,7 @@ test('splitter enemy creates small children when defeated', () => {
   assert.ok(enemies.every((enemy) => enemy.splitChildren === 0));
   assert.ok(enemies.every((enemy) => enemy.visualScale === 0.62));
   assert.ok(enemies.every((enemy) => enemy.health < defeated[0].maxHealth));
+  assert.ok(enemies.every((enemy) => enemy.visual.state === 'idle'));
+  assert.notStrictEqual(enemies[0].visual, enemies[1].visual);
+  assert.ok(enemies.every((enemy) => enemy.visual.lastX === enemy.x && enemy.visual.lastY === enemy.y));
 });

@@ -164,6 +164,77 @@ test('backpedaling during an attack keeps the authored player facing the target'
   assert.equal(engine.player.visual.facingX, 1);
 });
 
+test('world updates advance living enemy movement animation while preserving player-facing aim', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
+  const target = engine.enemies[0];
+  Object.assign(target, {
+    x: 320,
+    y: 288,
+    speed: 100,
+    fireCooldownMs: 999999,
+    specialCooldownMs: 999999
+  });
+  target.visual.lastX = target.x;
+  target.visual.lastY = target.y;
+  engine.enemies = [target];
+  engine.input = {
+    getMovementVector: () => ({ x: 1, y: 0 }),
+    getShootSignal: () => ({ down: false, pressed: false, released: false }),
+    isAnyDown: () => false
+  };
+
+  engine.update(16.67);
+  engine.update(16.67);
+  engine.update(16.67);
+
+  assert.equal(target.visual.state, 'move');
+  assert.ok(target.visual.elapsedMs > 0);
+  assert.equal(target.facingX, -1);
+  assert.equal(target.visual.facingX, -1);
+});
+
+test('weapon hits and contact damage drive hostile hurt and attack animations', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
+  const target = engine.enemies[0];
+  Object.assign(target, {
+    x: 320,
+    y: 288,
+    health: 100,
+    maxHealth: 100,
+    speed: 0,
+    damage: 10,
+    fireCooldownMs: 999999,
+    specialCooldownMs: 999999
+  });
+  engine.enemies = [target];
+  engine.playerProjectiles = [{
+    x: target.x,
+    y: target.y,
+    width: target.width,
+    height: target.height,
+    damage: 1,
+    pierceLeft: 1
+  }];
+
+  engine.handlePlayerProjectiles();
+
+  assert.equal(target.visual.state, 'hurt');
+  assert.equal(target.visual.lockMs, 140);
+
+  Object.assign(target.visual, { state: 'idle', elapsedMs: 0, lockMs: 0 });
+  target.x = engine.player.x;
+  target.y = engine.player.y;
+  engine.player.invulnerableMs = 0;
+  engine.enemyProjectiles = [];
+  engine.lastMovementDistance = 0;
+  engine.handleEnemyDamage();
+
+  assert.equal(target.visual.state, 'attack');
+  assert.equal(target.visual.lockMs, 160);
+});
+
 test('stationary shooting does not advance authored attack elapsed time', () => {
   const engine = makeShootingEngine();
   engine.fireClockMs = 1000;
@@ -1788,6 +1859,334 @@ test('defeated authored enemies emit shatter feedback and queue their death anim
   assert.deepEqual(audioCalls, ['kill']);
   assert.equal(engine.deathVisuals.length, 1);
   assert.equal(engine.deathVisuals[0].id, 'charger');
+  assert.equal(engine.deathVisuals[0].visual.state, 'death');
+});
+
+test('defeated authored bosses queue their death animation before removal', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
+  engine.level = 5;
+  engine.spawnLevel();
+  const boss = engine.boss;
+
+  engine.defeatBoss();
+
+  assert.equal(engine.boss, null);
+  assert.ok(boss);
+  assert.equal(engine.deathVisuals.length, 1);
+  assert.equal(engine.deathVisuals[0].kind, 'boss');
+  assert.equal(engine.deathVisuals[0].id, 'rhythm_gatekeeper');
+  assert.equal(engine.deathVisuals[0].visual.state, 'death');
+});
+
+test('boss death visuals preserve encounter-specific visual identity', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
+  engine.level = 10;
+  engine.spawnLevel();
+  const boss = engine.boss;
+
+  engine.defeatBoss();
+
+  assert.ok(boss);
+  assert.equal(boss.archetype, 'forest_guardian_trial');
+  assert.equal(boss.visualId, 'forest_guardian');
+  assert.equal(engine.deathVisuals.length, 1);
+  assert.equal(engine.deathVisuals[0].id, 'forest_guardian');
+  assert.equal(engine.deathVisuals[0].visual.state, 'death');
+});
+
+test('weapon damage triggers the forest guardian authored hurt state', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
+  engine.level = 10;
+  engine.spawnLevel();
+  const boss = engine.boss;
+  Object.assign(boss, { x: 320, y: 288, health: 500, maxHealth: 500 });
+  engine.enemies = [];
+  engine.playerProjectiles = [{
+    x: boss.x,
+    y: boss.y,
+    width: boss.width,
+    height: boss.height,
+    damage: 1,
+    pierceLeft: 1
+  }];
+
+  engine.handlePlayerProjectiles();
+
+  assert.equal(boss.visualId, 'forest_guardian');
+  assert.equal(boss.visual.state, 'hurt');
+  assert.equal(boss.visual.lockMs, 180);
+});
+
+test('helion uses its authored hurt and death identities on real combat events', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
+  engine.level = 20;
+  engine.spawnLevel();
+  const boss = engine.boss;
+  Object.assign(boss, { x: 320, y: 288, health: 500, maxHealth: 500 });
+  engine.enemies = [];
+  engine.playerProjectiles = [{
+    x: boss.x,
+    y: boss.y,
+    width: boss.width,
+    height: boss.height,
+    damage: 1,
+    pierceLeft: 1
+  }];
+
+  engine.handlePlayerProjectiles();
+
+  assert.equal(boss.visualId, 'helion');
+  assert.equal(boss.visual.state, 'hurt');
+  assert.equal(boss.visual.lockMs, 180);
+
+  engine.defeatBoss();
+
+  assert.equal(engine.deathVisuals.length, 1);
+  assert.equal(engine.deathVisuals[0].id, 'helion');
+  assert.equal(engine.deathVisuals[0].visual.state, 'death');
+});
+
+test('mnemosyne uses its authored hurt and death identities on real combat events', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
+  engine.level = 30;
+  engine.spawnLevel();
+  const boss = engine.boss;
+  Object.assign(boss, { x: 320, y: 288, health: 500, maxHealth: 500 });
+  engine.enemies = [];
+  engine.playerProjectiles = [{
+    x: boss.x,
+    y: boss.y,
+    width: boss.width,
+    height: boss.height,
+    damage: 1,
+    pierceLeft: 1
+  }];
+
+  engine.handlePlayerProjectiles();
+
+  assert.equal(boss.visualId, 'mnemosyne');
+  assert.equal(boss.visual.state, 'hurt');
+  assert.equal(boss.visual.lockMs, 180);
+
+  engine.defeatBoss();
+
+  assert.equal(engine.deathVisuals.length, 1);
+  assert.equal(engine.deathVisuals[0].id, 'mnemosyne');
+  assert.equal(engine.deathVisuals[0].visual.state, 'death');
+});
+
+test('atlas gatekeeper uses its authored hurt and death identities on real combat events', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
+  engine.level = 40;
+  engine.spawnLevel();
+  const boss = engine.boss;
+  Object.assign(boss, { x: 320, y: 288, health: 500, maxHealth: 500 });
+  engine.enemies = [];
+  engine.playerProjectiles = [{
+    x: boss.x,
+    y: boss.y,
+    width: boss.width,
+    height: boss.height,
+    damage: 1,
+    pierceLeft: 1
+  }];
+
+  engine.handlePlayerProjectiles();
+
+  assert.equal(boss.visualId, 'atlas_gatekeeper');
+  assert.equal(boss.visual.state, 'hurt');
+  assert.equal(boss.visual.lockMs, 180);
+
+  engine.defeatBoss();
+
+  assert.equal(engine.deathVisuals.length, 1);
+  assert.equal(engine.deathVisuals[0].id, 'atlas_gatekeeper');
+  assert.equal(engine.deathVisuals[0].visual.state, 'death');
+});
+
+test('vulcan executor uses its authored hurt and death identities on real combat events', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
+  engine.level = 45;
+  engine.spawnLevel();
+  const boss = engine.boss;
+  Object.assign(boss, { x: 320, y: 288, health: 500, maxHealth: 500 });
+  engine.enemies = [];
+  engine.playerProjectiles = [{
+    x: boss.x,
+    y: boss.y,
+    width: boss.width,
+    height: boss.height,
+    damage: 1,
+    pierceLeft: 1
+  }];
+
+  engine.handlePlayerProjectiles();
+
+  assert.equal(boss.visualId, 'vulcan_executor');
+  assert.equal(boss.visual.state, 'hurt');
+  assert.equal(boss.visual.lockMs, 180);
+
+  engine.defeatBoss();
+
+  assert.equal(engine.deathVisuals.length, 1);
+  assert.equal(engine.deathVisuals[0].id, 'vulcan_executor');
+  assert.equal(engine.deathVisuals[0].visual.state, 'death');
+});
+
+test('null vanguard uses its authored hurt and death identities on real combat events', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
+  engine.level = 50;
+  engine.spawnLevel();
+  const boss = engine.boss;
+  Object.assign(boss, { x: 320, y: 288, health: 500, maxHealth: 500 });
+  engine.enemies = [];
+  engine.playerProjectiles = [{
+    x: boss.x,
+    y: boss.y,
+    width: boss.width,
+    height: boss.height,
+    damage: 1,
+    pierceLeft: 1
+  }];
+
+  engine.handlePlayerProjectiles();
+
+  assert.equal(boss.visualId, 'null_vanguard');
+  assert.equal(boss.visual.state, 'hurt');
+  assert.equal(boss.visual.lockMs, 180);
+
+  engine.defeatBoss();
+
+  assert.equal(engine.deathVisuals.length, 1);
+  assert.equal(engine.deathVisuals[0].id, 'null_vanguard');
+  assert.equal(engine.deathVisuals[0].visual.state, 'death');
+});
+
+test('null regent uses its authored hurt and death identities on real combat events', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
+  engine.level = 55;
+  engine.spawnLevel();
+  const boss = engine.boss;
+  Object.assign(boss, { x: 320, y: 288, health: 500, maxHealth: 500 });
+  engine.enemies = [];
+  engine.playerProjectiles = [{
+    x: boss.x,
+    y: boss.y,
+    width: boss.width,
+    height: boss.height,
+    damage: 1,
+    pierceLeft: 1
+  }];
+
+  engine.handlePlayerProjectiles();
+
+  assert.equal(boss.visualId, 'null_regent');
+  assert.equal(boss.visual.state, 'hurt');
+  assert.equal(boss.visual.lockMs, 180);
+
+  engine.defeatBoss();
+
+  assert.equal(engine.deathVisuals.length, 1);
+  assert.equal(engine.deathVisuals[0].id, 'null_regent');
+  assert.equal(engine.deathVisuals[0].visual.state, 'death');
+});
+
+test('solar sniper array uses its authored hurt and death identities on real combat events', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
+  engine.level = 15;
+  engine.spawnLevel();
+  const boss = engine.boss;
+  Object.assign(boss, { x: 320, y: 288, health: 500, maxHealth: 500 });
+  engine.enemies = [];
+  engine.playerProjectiles = [{
+    x: boss.x,
+    y: boss.y,
+    width: boss.width,
+    height: boss.height,
+    damage: 1,
+    pierceLeft: 1
+  }];
+
+  engine.handlePlayerProjectiles();
+
+  assert.equal(boss.visualId, 'solar_sniper_array');
+  assert.equal(boss.visual.state, 'hurt');
+  assert.equal(boss.visual.lockMs, 180);
+
+  engine.defeatBoss();
+
+  assert.equal(engine.deathVisuals.length, 1);
+  assert.equal(engine.deathVisuals[0].id, 'solar_sniper_array');
+  assert.equal(engine.deathVisuals[0].visual.state, 'death');
+});
+
+test('seventh anchor uses its authored hurt and death identities on real combat events', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
+  engine.level = 25;
+  engine.spawnLevel();
+  const boss = engine.boss;
+  Object.assign(boss, { x: 320, y: 288, health: 500, maxHealth: 500 });
+  engine.enemies = [];
+  engine.playerProjectiles = [{
+    x: boss.x,
+    y: boss.y,
+    width: boss.width,
+    height: boss.height,
+    damage: 1,
+    pierceLeft: 1
+  }];
+
+  engine.handlePlayerProjectiles();
+
+  assert.equal(boss.visualId, 'seventh_anchor');
+  assert.equal(boss.visual.state, 'hurt');
+  assert.equal(boss.visual.lockMs, 180);
+
+  engine.defeatBoss();
+
+  assert.equal(engine.deathVisuals.length, 1);
+  assert.equal(engine.deathVisuals[0].id, 'seventh_anchor');
+  assert.equal(engine.deathVisuals[0].visual.state, 'death');
+});
+
+test('fallen-star twins use their authored hurt and death identities on real combat events', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
+  engine.level = 35;
+  engine.spawnLevel();
+  const boss = engine.boss;
+  Object.assign(boss, { x: 320, y: 288, health: 500, maxHealth: 500 });
+  engine.enemies = [];
+  engine.playerProjectiles = [{
+    x: boss.x,
+    y: boss.y,
+    width: boss.width,
+    height: boss.height,
+    damage: 1,
+    pierceLeft: 1
+  }];
+
+  engine.handlePlayerProjectiles();
+
+  assert.equal(boss.visualId, 'fallen_star_twins');
+  assert.equal(boss.visual.state, 'hurt');
+  assert.equal(boss.visual.lockMs, 180);
+
+  engine.defeatBoss();
+
+  assert.equal(engine.deathVisuals.length, 1);
+  assert.equal(engine.deathVisuals[0].id, 'fallen_star_twins');
   assert.equal(engine.deathVisuals[0].visual.state, 'death');
 });
 

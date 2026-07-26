@@ -41,6 +41,26 @@ test('boss specs bind five protocol bosses to encounter system', () => {
   assert.equal(getBossSpecForLevel(40, getChapterTheme(40)).name, '断层守门人 阿特拉斯');
 });
 
+test('all eleven boss encounters declare unique visual identities', () => {
+  const levels = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+  const visualIds = levels.map((level) => getBossSpecForLevel(level, getChapterTheme(level)).visualId);
+
+  assert.deepEqual(visualIds, [
+    'rhythm_gatekeeper',
+    'forest_guardian',
+    'solar_sniper_array',
+    'helion',
+    'seventh_anchor',
+    'mnemosyne',
+    'fallen_star_twins',
+    'atlas_gatekeeper',
+    'vulcan_executor',
+    'null_vanguard',
+    'null_regent'
+  ]);
+  assert.equal(new Set(visualIds).size, levels.length);
+});
+
 test('gem labels use narrative resource names', () => {
   assert.equal(GEM_LABELS.normal, '生命晶尘');
   assert.equal(GEM_LABELS.advanced, '魂质碎片');
