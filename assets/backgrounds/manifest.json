@@ -1,35 +1,349 @@
 {
-  "version": 1,
+  "version": 3,
   "frameWidth": 400,
   "frameHeight": 300,
   "displayScale": 2,
   "kits": {
-    "thorn_court": [
-      {
-        "id": "hunting_threshold",
-        "stage": 1,
-        "asset": "assets/backgrounds/thorn-court-stage-1.png"
-      },
-      {
-        "id": "thorn_fence",
-        "stage": 2,
-        "asset": "assets/backgrounds/thorn-court-stage-2.png"
-      },
-      {
-        "id": "spore_nursery",
-        "stage": 3,
-        "asset": "assets/backgrounds/thorn-court-stage-3.png"
-      },
-      {
-        "id": "crown_approach",
-        "stage": 4,
-        "asset": "assets/backgrounds/thorn-court-stage-4.png"
-      },
-      {
-        "id": "crown_hunting_ring",
-        "stage": 5,
-        "asset": "assets/backgrounds/thorn-court-stage-5.png"
-      }
-    ]
+    "thorn_court": {
+      "source": "gpt-image-master-sheet",
+      "masterAsset": "assets/source/backgrounds/gpt/thorn-court-master.png",
+      "scenes": [
+        {
+          "id": "thorn_court_hunting_threshold",
+          "stage": 1,
+          "asset": "assets/backgrounds/thorn-court-stage-1.png"
+        },
+        {
+          "id": "thorn_court_thorn_fence",
+          "stage": 2,
+          "asset": "assets/backgrounds/thorn-court-stage-2.png"
+        },
+        {
+          "id": "thorn_court_spore_nursery",
+          "stage": 3,
+          "asset": "assets/backgrounds/thorn-court-stage-3.png"
+        },
+        {
+          "id": "thorn_court_crown_approach",
+          "stage": 4,
+          "asset": "assets/backgrounds/thorn-court-stage-4.png"
+        },
+        {
+          "id": "thorn_court_crown_hunting_ring",
+          "stage": 5,
+          "asset": "assets/backgrounds/thorn-court-stage-5.png"
+        }
+      ]
+    },
+    "verdant_core": {
+      "source": "gpt-image-master-sheet",
+      "masterAsset": "assets/source/backgrounds/gpt/verdant-core-master.png",
+      "scenes": [
+        {
+          "id": "verdant_core_heartwood_entry",
+          "stage": 1,
+          "asset": "assets/backgrounds/verdant-core-stage-1.png"
+        },
+        {
+          "id": "verdant_core_sap_conduits",
+          "stage": 2,
+          "asset": "assets/backgrounds/verdant-core-stage-2.png"
+        },
+        {
+          "id": "verdant_core_rebirth_nursery",
+          "stage": 3,
+          "asset": "assets/backgrounds/verdant-core-stage-3.png"
+        },
+        {
+          "id": "verdant_core_mother_root_shadow",
+          "stage": 4,
+          "asset": "assets/backgrounds/verdant-core-stage-4.png"
+        },
+        {
+          "id": "verdant_core_verdant_core_chamber",
+          "stage": 5,
+          "asset": "assets/backgrounds/verdant-core-stage-5.png"
+        }
+      ]
+    },
+    "solar_array": {
+      "source": "gpt-image-master-sheet",
+      "masterAsset": "assets/source/backgrounds/gpt/solar-array-master.png",
+      "scenes": [
+        {
+          "id": "solar_array_dawn_apron",
+          "stage": 1,
+          "asset": "assets/backgrounds/solar-array-stage-1.png"
+        },
+        {
+          "id": "solar_array_mirror_rail",
+          "stage": 2,
+          "asset": "assets/backgrounds/solar-array-stage-2.png"
+        },
+        {
+          "id": "solar_array_heliostat_field",
+          "stage": 3,
+          "asset": "assets/backgrounds/solar-array-stage-3.png"
+        },
+        {
+          "id": "solar_array_corona_lock",
+          "stage": 4,
+          "asset": "assets/backgrounds/solar-array-stage-4.png"
+        },
+        {
+          "id": "solar_array_solar_crosshair",
+          "stage": 5,
+          "asset": "assets/backgrounds/solar-array-stage-5.png"
+        }
+      ]
+    },
+    "heat_ledger": {
+      "source": "gpt-image-master-sheet",
+      "masterAsset": "assets/source/backgrounds/gpt/heat-ledger-master.png",
+      "scenes": [
+        {
+          "id": "heat_ledger_debtor_yard",
+          "stage": 1,
+          "asset": "assets/backgrounds/heat-ledger-stage-1.png"
+        },
+        {
+          "id": "heat_ledger_furnace_lines",
+          "stage": 2,
+          "asset": "assets/backgrounds/heat-ledger-stage-2.png"
+        },
+        {
+          "id": "heat_ledger_audit_chamber",
+          "stage": 3,
+          "asset": "assets/backgrounds/heat-ledger-stage-3.png"
+        },
+        {
+          "id": "heat_ledger_creditor_shadow",
+          "stage": 4,
+          "asset": "assets/backgrounds/heat-ledger-stage-4.png"
+        },
+        {
+          "id": "heat_ledger_heat_ledger_ring",
+          "stage": 5,
+          "asset": "assets/backgrounds/heat-ledger-stage-5.png"
+        }
+      ]
+    },
+    "seventh_anchor": {
+      "source": "gpt-image-master-sheet",
+      "masterAsset": "assets/source/backgrounds/gpt/seventh-anchor-master.png",
+      "scenes": [
+        {
+          "id": "seventh_anchor_drowned_quay",
+          "stage": 1,
+          "asset": "assets/backgrounds/seventh-anchor-stage-1.png"
+        },
+        {
+          "id": "seventh_anchor_mooring_chains",
+          "stage": 2,
+          "asset": "assets/backgrounds/seventh-anchor-stage-2.png"
+        },
+        {
+          "id": "seventh_anchor_echo_basin",
+          "stage": 3,
+          "asset": "assets/backgrounds/seventh-anchor-stage-3.png"
+        },
+        {
+          "id": "seventh_anchor_seventh_descent",
+          "stage": 4,
+          "asset": "assets/backgrounds/seventh-anchor-stage-4.png"
+        },
+        {
+          "id": "seventh_anchor_anchor_clock",
+          "stage": 5,
+          "asset": "assets/backgrounds/seventh-anchor-stage-5.png"
+        }
+      ]
+    },
+    "memory_tide": {
+      "source": "gpt-image-master-sheet",
+      "masterAsset": "assets/source/backgrounds/gpt/memory-tide-master.png",
+      "scenes": [
+        {
+          "id": "memory_tide_archive_shore",
+          "stage": 1,
+          "asset": "assets/backgrounds/memory-tide-stage-1.png"
+        },
+        {
+          "id": "memory_tide_bone_stacks",
+          "stage": 2,
+          "asset": "assets/backgrounds/memory-tide-stage-2.png"
+        },
+        {
+          "id": "memory_tide_recall_current",
+          "stage": 3,
+          "asset": "assets/backgrounds/memory-tide-stage-3.png"
+        },
+        {
+          "id": "memory_tide_whale_shadow",
+          "stage": 4,
+          "asset": "assets/backgrounds/memory-tide-stage-4.png"
+        },
+        {
+          "id": "memory_tide_mnemonic_maw",
+          "stage": 5,
+          "asset": "assets/backgrounds/memory-tide-stage-5.png"
+        }
+      ]
+    },
+    "fallen_poles": {
+      "source": "gpt-image-master-sheet",
+      "masterAsset": "assets/source/backgrounds/gpt/fallen-poles-master.png",
+      "scenes": [
+        {
+          "id": "fallen_poles_observatory_rift",
+          "stage": 1,
+          "asset": "assets/backgrounds/fallen-poles-stage-1.png"
+        },
+        {
+          "id": "fallen_poles_north_south_nodes",
+          "stage": 2,
+          "asset": "assets/backgrounds/fallen-poles-stage-2.png"
+        },
+        {
+          "id": "fallen_poles_orbit_lattice",
+          "stage": 3,
+          "asset": "assets/backgrounds/fallen-poles-stage-3.png"
+        },
+        {
+          "id": "fallen_poles_twin_convergence",
+          "stage": 4,
+          "asset": "assets/backgrounds/fallen-poles-stage-4.png"
+        },
+        {
+          "id": "fallen_poles_binary_crater",
+          "stage": 5,
+          "asset": "assets/backgrounds/fallen-poles-stage-5.png"
+        }
+      ]
+    },
+    "atlas_gate": {
+      "source": "gpt-image-master-sheet",
+      "masterAsset": "assets/source/backgrounds/gpt/atlas-gate-master.png",
+      "scenes": [
+        {
+          "id": "atlas_gate_fault_foothold",
+          "stage": 1,
+          "asset": "assets/backgrounds/atlas-gate-stage-1.png"
+        },
+        {
+          "id": "atlas_gate_gate_tracks",
+          "stage": 2,
+          "asset": "assets/backgrounds/atlas-gate-stage-2.png"
+        },
+        {
+          "id": "atlas_gate_moving_bastions",
+          "stage": 3,
+          "asset": "assets/backgrounds/atlas-gate-stage-3.png"
+        },
+        {
+          "id": "atlas_gate_atlas_shadow",
+          "stage": 4,
+          "asset": "assets/backgrounds/atlas-gate-stage-4.png"
+        },
+        {
+          "id": "atlas_gate_gravity_gate_court",
+          "stage": 5,
+          "asset": "assets/backgrounds/atlas-gate-stage-5.png"
+        }
+      ]
+    },
+    "entropy_forge": {
+      "source": "gpt-image-master-sheet",
+      "masterAsset": "assets/source/backgrounds/gpt/entropy-forge-master.png",
+      "scenes": [
+        {
+          "id": "entropy_forge_obsidian_apron",
+          "stage": 1,
+          "asset": "assets/backgrounds/entropy-forge-stage-1.png"
+        },
+        {
+          "id": "entropy_forge_slag_channels",
+          "stage": 2,
+          "asset": "assets/backgrounds/entropy-forge-stage-2.png"
+        },
+        {
+          "id": "entropy_forge_overheat_vents",
+          "stage": 3,
+          "asset": "assets/backgrounds/entropy-forge-stage-3.png"
+        },
+        {
+          "id": "entropy_forge_executor_shadow",
+          "stage": 4,
+          "asset": "assets/backgrounds/entropy-forge-stage-4.png"
+        },
+        {
+          "id": "entropy_forge_entropy_crucible",
+          "stage": 5,
+          "asset": "assets/backgrounds/entropy-forge-stage-5.png"
+        }
+      ]
+    },
+    "collapse_protocol": {
+      "source": "gpt-image-master-sheet",
+      "masterAsset": "assets/source/backgrounds/gpt/collapse-protocol-master.png",
+      "scenes": [
+        {
+          "id": "collapse_protocol_command_ruin",
+          "stage": 1,
+          "asset": "assets/backgrounds/collapse-protocol-stage-1.png"
+        },
+        {
+          "id": "collapse_protocol_module_lanes",
+          "stage": 2,
+          "asset": "assets/backgrounds/collapse-protocol-stage-2.png"
+        },
+        {
+          "id": "collapse_protocol_rewrite_matrix",
+          "stage": 3,
+          "asset": "assets/backgrounds/collapse-protocol-stage-3.png"
+        },
+        {
+          "id": "collapse_protocol_vanguard_override",
+          "stage": 4,
+          "asset": "assets/backgrounds/collapse-protocol-stage-4.png"
+        },
+        {
+          "id": "collapse_protocol_collapse_core",
+          "stage": 5,
+          "asset": "assets/backgrounds/collapse-protocol-stage-5.png"
+        }
+      ]
+    },
+    "null_court": {
+      "source": "gpt-image-master-sheet",
+      "masterAsset": "assets/source/backgrounds/gpt/null-court-master.png",
+      "scenes": [
+        {
+          "id": "null_court_white_threshold",
+          "stage": 1,
+          "asset": "assets/backgrounds/null-court-stage-1.png"
+        },
+        {
+          "id": "null_court_mirror_gallery",
+          "stage": 2,
+          "asset": "assets/backgrounds/null-court-stage-2.png"
+        },
+        {
+          "id": "null_court_borrowed_fragments",
+          "stage": 3,
+          "asset": "assets/backgrounds/null-court-stage-3.png"
+        },
+        {
+          "id": "null_court_regent_shadow",
+          "stage": 4,
+          "asset": "assets/backgrounds/null-court-stage-4.png"
+        },
+        {
+          "id": "null_court_zero_throne",
+          "stage": 5,
+          "asset": "assets/backgrounds/null-court-stage-5.png"
+        }
+      ]
+    }
   }
 }

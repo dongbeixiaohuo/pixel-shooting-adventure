@@ -6,42 +6,60 @@ import { readFile } from 'node:fs/promises';
 import { PNG } from 'pngjs';
 
 import {
+  BATTLEFIELD_BACKGROUND_KITS,
   getBattlefieldBackground,
   getBackgroundAnimation
 } from '../js/game/battlefield-background-data.js';
-import { BattlefieldBackgroundRenderer } from '../js/game/battlefield-background-renderer.js';
+import {
+  BattlefieldBackgroundRenderer,
+  SUPPORTED_BACKGROUND_MOTIONS
+} from '../js/game/battlefield-background-renderer.js';
+import { getBossEcosystemForLevel } from '../js/game/boss-ecosystem-data.js';
 
-test('levels 1-5 resolve five progressive Thorn Court scenes and later levels keep the fallback', () => {
-  const scenes = Array.from({ length: 5 }, (_, index) => getBattlefieldBackground(index + 1));
+test('all 55 campaign levels resolve eleven distinct five-stage battlefield kits', () => {
+  const scenes = Array.from({ length: 55 }, (_, index) => getBattlefieldBackground(index + 1));
+  const kits = Object.values(BATTLEFIELD_BACKGROUND_KITS);
 
-  assert.deepEqual(scenes.map((scene) => scene.ecosystemId), Array(5).fill('thorn_court'));
-  assert.deepEqual(scenes.map((scene) => scene.stage), [1, 2, 3, 4, 5]);
-  assert.equal(new Set(scenes.map((scene) => scene.id)).size, 5);
-  assert.equal(new Set(scenes.map((scene) => scene.asset)).size, 5);
-  assert.equal(scenes[4].bossArena, true);
-  assert.equal(scenes.slice(0, 4).every((scene) => scene.bossArena === false), true);
-  assert.equal(getBattlefieldBackground(6), null);
+  assert.equal(kits.length, 11);
+  assert.equal(scenes.every(Boolean), true);
+  assert.equal(new Set(scenes.map((scene) => scene.id)).size, 55);
+  assert.equal(new Set(scenes.map((scene) => scene.asset)).size, 55);
+  assert.equal(new Set(kits.map((kit) => kit.motif)).size, 11);
+  assert.equal(new Set(kits.map((kit) => kit.motion)).size, 11);
+  assert.deepEqual(
+    [...new Set(kits.map((kit) => kit.motion))].sort(),
+    [...SUPPORTED_BACKGROUND_MOTIONS].sort()
+  );
+  for (let level = 1; level <= 55; level += 1) {
+    const scene = scenes[level - 1];
+    assert.equal(scene.ecosystemId, getBossEcosystemForLevel(level).id, `level ${level}`);
+    assert.equal(scene.stage, ((level - 1) % 5) + 1, `level ${level}`);
+    assert.equal(scene.bossArena, level % 5 === 0, `level ${level}`);
+  }
 });
 
-test('background motion is determined by world time and only the boss arena reacts to boss phase', () => {
-  const stageFour = getBattlefieldBackground(4);
-  const bossStage = getBattlefieldBackground(5);
-  const beforeFreeze = getBackgroundAnimation(stageFour, 2400, 1);
-  const whileFrozen = getBackgroundAnimation(stageFour, 2400, 3);
-  const afterMovement = getBackgroundAnimation(stageFour, 2760, 1);
+test('background motion is world-time deterministic and only each boss arena reacts to phase', () => {
+  for (let ecosystemIndex = 0; ecosystemIndex < 11; ecosystemIndex += 1) {
+    const levelStart = ecosystemIndex * 5 + 1;
+    const stageFour = getBattlefieldBackground(levelStart + 3);
+    const bossStage = getBattlefieldBackground(levelStart + 4);
+    const beforeFreeze = getBackgroundAnimation(stageFour, 2400, 1);
+    const whileFrozen = getBackgroundAnimation(stageFour, 2400, 3);
+    const afterMovement = getBackgroundAnimation(stageFour, 2760, 1);
 
-  assert.deepEqual(whileFrozen, beforeFreeze);
-  assert.notDeepEqual(afterMovement, beforeFreeze);
-  assert.equal(beforeFreeze.arenaInfluence, 0);
+    assert.deepEqual(whileFrozen, beforeFreeze, stageFour.ecosystemId);
+    assert.notDeepEqual(afterMovement, beforeFreeze, stageFour.ecosystemId);
+    assert.equal(beforeFreeze.arenaInfluence, 0, stageFour.ecosystemId);
 
-  const bossPhaseOne = getBackgroundAnimation(bossStage, 2400, 1);
-  const bossPhaseThree = getBackgroundAnimation(bossStage, 2400, 3);
-  assert.ok(bossPhaseThree.arenaInfluence > bossPhaseOne.arenaInfluence);
-  assert.equal(bossPhaseOne.sporeOffsetY, bossPhaseThree.sporeOffsetY);
+    const bossPhaseOne = getBackgroundAnimation(bossStage, 2400, 1);
+    const bossPhaseThree = getBackgroundAnimation(bossStage, 2400, 3);
+    assert.ok(bossPhaseThree.arenaInfluence > bossPhaseOne.arenaInfluence, bossStage.ecosystemId);
+    assert.equal(bossPhaseOne.ambientOffsetY, bossPhaseThree.ambientOffsetY, bossStage.ecosystemId);
+  }
 });
 
-test('Thorn Court ships five nonblank pairwise-distinct 400x300 pixel scenes', async () => {
-  const scenes = Array.from({ length: 5 }, (_, index) => getBattlefieldBackground(index + 1));
+test('campaign ships 55 nonblank pairwise-distinct 400x300 pixel scenes', async () => {
+  const scenes = Array.from({ length: 55 }, (_, index) => getBattlefieldBackground(index + 1));
   const hashes = [];
 
   for (const scene of scenes) {
@@ -62,7 +80,19 @@ test('Thorn Court ships five nonblank pairwise-distinct 400x300 pixel scenes', a
     hashes.push(createHash('sha256').update(bytes).digest('hex'));
   }
 
-  assert.equal(new Set(hashes).size, 5);
+  assert.equal(new Set(hashes).size, 55);
+});
+
+test('all eleven battlefield kits are built from GPT Image master sheets', async () => {
+  const manifest = JSON.parse(await readFile(new URL('../assets/backgrounds/manifest.json', import.meta.url), 'utf8'));
+
+  assert.equal(manifest.version, 3);
+  assert.equal(Object.keys(manifest.kits).length, 11);
+  for (const [ecosystemId, kit] of Object.entries(manifest.kits)) {
+    assert.equal(kit.source, 'gpt-image-master-sheet', ecosystemId);
+    assert.match(kit.masterAsset, /assets\/source\/backgrounds\/gpt\/.+-master\.png$/, ecosystemId);
+    assert.equal(kit.scenes.length, 5, ecosystemId);
+  }
 });
 
 test('runtime renderer uses the authored scene and keeps all ambient layers world-time driven', () => {
@@ -76,17 +106,27 @@ test('runtime renderer uses the authored scene and keeps all ambient layers worl
   const ctx = makeContextRecorder(calls);
 
   assert.equal(renderer.draw(ctx, {
-    level: 3,
+    level: 38,
     worldTimeMs: 2400,
     boss: null
   }, 800, 600), true);
 
   const draw = calls.find((call) => call.name === 'drawImage');
-  assert.match(draw.args[0].src, /thorn-court-stage-3\.png$/);
+  assert.match(draw.args[0].src, /atlas-gate-stage-3\.png$/);
   assert.deepEqual(draw.args.slice(1), [0, 0, 800, 600]);
-  assert.equal(images.length, 5);
+  assert.equal(images.length, 55);
   assert.ok(calls.some((call) => call.name === 'fillRect'));
   assert.ok(calls.some((call) => call.name === 'stroke'));
+
+  for (let level = 3; level <= 53; level += 5) {
+    calls.length = 0;
+    assert.equal(renderer.draw(ctx, { level, worldTimeMs: 2760, boss: null }, 800, 600), true);
+    for (const call of calls) {
+      for (const argument of call.args) {
+        if (typeof argument === 'number') assert.equal(Number.isFinite(argument), true, `${level}:${call.name}`);
+      }
+    }
+  }
 });
 
 function makeContextRecorder(calls) {

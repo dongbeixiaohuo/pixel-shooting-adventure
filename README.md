@@ -61,7 +61,7 @@ npm test
 - 局内构筑高光、构筑热度和局后榜单
 - 共享 Top10 服务端持久化、多玩家读取、离线回退和可复制 `PRISM-XXXXXXXX` 构筑码
 - 1-55 关按 11 套 Boss 生态独立编排；每套 3 种专属小怪，前四关逐步教学并组合，第五关与同体系 Boss 会考
-- 第 1-5 关藤冠狩庭使用五张递进像素场景，孢子、树液和 Boss 狩猎环只随世界时间运动，静止时保持冻结
+- 第 1-55 关拥有 11 套、共 55 张递进像素场景；花粉、残像、太阳尘、热浪、回声、记忆流、星尘、门阵、熵火、协议扫描和零点碎片只随世界时间运动
 - Boss 的热债、旧位置记忆弹幕、重力门、锚点回声和协议轮换等时间规则会实际改变攻击模式
 - 录屏净屏模式会隐藏资源、章节、威胁等开发型信息，只保留战斗画面和高光提示；入口仅位于暂停菜单，并要求 `Shift+C`，避免射击时误触隐藏 HUD
 - 极限闪避反杀窗口
@@ -171,7 +171,7 @@ npm run assets:signatures
 
 高精度角色动画现覆盖全部 15 把玩家武器、43 个普通敌人身份，以及全部 11 场 Boss 遭遇，共 69 张原创 PNG 图集、1411 个声明帧。10 种底层 AI 职责扩展为 33 种 Boss 专属战役小怪；每套生态的小怪与 Boss 共用机制语言、结构轮廓和预警配色。普通敌人的移动、远程预警、开火、接触攻击、受击、分裂和死亡均由真实运行时事件驱动；11 场 Boss 额外接入阶段切换、机制蓄力、攻击、受击和死亡动作。旧精灵回退继续作为资源加载兜底，角色图集不改变碰撞箱与战斗数值。
 
-战场背景第一套发布级样板覆盖第 1-5 关藤冠狩庭，共 5 张 400x300 像素底图：入口林径、荆棘围栏、孢光苗圃、藤冠侵染和 Boss 狩猎环。底图加载期间有本地绘制兜底；第 6 关以后暂时保留原章节背景，待按 [`docs/battlefield-background-plan.md`](docs/battlefield-background-plan.md) 逐套扩展。
+战场背景已覆盖全部 11 套 Boss 生态和第 1-55 关，共 55 张 400x300 像素底图。底图由 11 张 GPT Image 高精度五阶段母图切分，每套按抵达、结构加入、系统启动、Boss 侵染和专属竞技场推进，并拥有独立材质、地标与环境动态语言；第五关场地会随 Boss 阶段增强。GPT 源图缺失时资产脚本保留原程序化绘制兜底，运行时加载失败则保留本地绘制兜底。完整矩阵见 [`docs/battlefield-background-plan.md`](docs/battlefield-background-plan.md)。
 
 `assets/source/characters/hunter-weaponless-source.png` 保留统一人体比例和六状态排布，作为后续新增武器的原创美术母版；运行时不会加载该模板。
 
@@ -179,7 +179,7 @@ npm run assets:signatures
 
 `npm run assets:ecosystem-sheet` 生成 `output/boss-ecosystem-minions.png`，按 11 行并排展示每套生态 3 种小怪的待机与攻击关键帧。
 
-`npm run assets:backgrounds` 生成藤冠狩庭 5 张运行时场景和 `output/thorn-court-backgrounds.png` 联络图。
+`npm run assets:backgrounds` 从 `assets/source/backgrounds/gpt/` 的 11 张 GPT Image 母图切分 55 张运行时场景，并生成 `output/battlefield-backgrounds.png` 全战役联络图；同时保留 `output/thorn-court-backgrounds.png` 首套细节验收图。
 
 `npm run assets:signatures` 会生成 `docs/assets/weapon-attack-signatures.png`，以 15 个三阶段格子展示蓄势、弹道和命中签名。
 

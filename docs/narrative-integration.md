@@ -51,13 +51,13 @@
 
 ### battlefield background
 
-战场背景层由 `js/game/battlefield-background-data.js`、`js/game/battlefield-background-renderer.js` 和 `scripts/build-battlefield-backgrounds.mjs` 组成。它把 Boss 生态与五关递进转成底图、环境动画和 Boss 竞技场反馈。
+战场背景层由 `assets/source/backgrounds/gpt/`、`js/game/battlefield-background-data.js`、`js/game/battlefield-background-renderer.js` 和 `scripts/build-battlefield-backgrounds.mjs` 组成。构建器把 11 张 GPT Image 五阶段母图裁成运行时像素底图，数据层和渲染层再把 Boss 生态与五关递进转成环境动画和 Boss 竞技场反馈。
 
 - `getBattlefieldBackground(level)` 只按 `boss-ecosystem-data` 的生态和阶段寻址，不重新定义关卡归属。
 - 每套生态固定按抵达、结构加入、系统启动、Boss 侵染、专属竞技场五个阶段推进。
 - 环境动画只消费 `worldTimeMs`；世界冻结时保持当前位置，不能改用真实时间继续漂移，也不能在冻结瞬间隐藏。
 - Boss 阶段只增强第五关的场地反馈，不改变碰撞、伤害或安全区规则。
-- 当前完成第 1-5 关藤冠狩庭；第 6-55 关继续使用 `Renderer.drawBackground` 的章节主题兜底，直到对应资产整套完成。
+- 当前已完成第 1-55 关全部 11 套生态、11 张 GPT 母图、55 张底图和 11 类世界时间动态；构建阶段保留程序化底图兜底，`Renderer.drawBackground` 的章节主题路径只保留为未知生态或加载失败兜底。
 - 场景中央战斗带保持低对比度，边缘构件不能伪装成可碰撞墙体；敌弹、预警、宝石和角色始终高于背景层。
 
 ### encounter

@@ -60,12 +60,28 @@ for (const job of CHARACTER_ATLAS_JOBS) {
 }
 
 let backgroundScenes = 0;
+let gptBackgroundMasters = 0;
 for (const [kitId, kit] of Object.entries(BATTLEFIELD_BACKGROUND_KITS)) {
-  const manifestStages = backgroundManifest.kits?.[kitId];
+  const manifestKit = backgroundManifest.kits?.[kitId];
+  const manifestStages = Array.isArray(manifestKit) ? manifestKit : manifestKit?.scenes;
   if (!Array.isArray(manifestStages) || manifestStages.length !== kit.stages.length) {
     throw new Error(`${kitId}: background manifest does not match runtime stages`);
   }
+  if (!Array.isArray(manifestKit)) {
+    if (manifestKit.source !== 'gpt-image-master-sheet') {
+      throw new Error(`${kitId}: expected GPT Image background source, received ${manifestKit.source}`);
+    }
+    const master = PNG.sync.read(await readFile(join(ROOT, manifestKit.masterAsset)));
+    if (master.width % 3 !== 0 || master.height % 2 !== 0) {
+      throw new Error(`${kitId}: GPT master is not a valid 3x2 sheet`);
+    }
+    gptBackgroundMasters += 1;
+  }
   for (const scene of kit.stages) {
+    const manifestScene = manifestStages.find((entry) => entry.id === scene.id);
+    if (manifestScene?.asset !== scene.asset) {
+      throw new Error(`${scene.id}: background manifest asset differs from runtime data`);
+    }
     const png = PNG.sync.read(await readFile(join(ROOT, scene.asset)));
     if (png.width !== backgroundManifest.frameWidth || png.height !== backgroundManifest.frameHeight) {
       throw new Error(`${scene.id}: invalid background dimensions ${png.width}x${png.height}`);
@@ -88,6 +104,7 @@ console.log(JSON.stringify({
   audioCues: Object.keys(audioManifest.cues).length,
   backgroundKits: Object.keys(BATTLEFIELD_BACKGROUND_KITS).length,
   backgroundScenes,
+  gptBackgroundMasters,
   characterAtlases: CHARACTER_ATLAS_JOBS.length,
   characterFrames
 }, null, 2));
