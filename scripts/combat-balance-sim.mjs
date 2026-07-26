@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
+import { getActionTimeMs } from '../js/core/action-cost-table.js';
 import { normalize } from '../js/core/math.js';
 import { applyUpgrade, createPlayerProgression, UPGRADE_DEFINITIONS } from '../js/core/progression.js';
 import { calculateThreat } from '../js/core/threat-system.js';
@@ -12,7 +13,7 @@ import {
   tryEvolveWeapon,
   WEAPON_ORDER
 } from '../js/core/weapon-system.js';
-import { applyPlayerDamage, resolveIncomingDamage, resolvePlayerProjectileHits } from '../js/game/combat-system.js';
+import { resolveIncomingDamage, resolvePlayerProjectileHits } from '../js/game/combat-system.js';
 import { buildEncounter, createEnemy, getThemeForLevel } from '../js/game/encounter-system.js';
 import { updateEnemies } from '../js/game/enemy-ai-system.js';
 import { GameEngine } from '../js/game/game-engine.js';
@@ -59,9 +60,9 @@ export const BALANCE_TARGETS = Object.freeze({
     weaponShortfallAtLevel5: [1, 6]
   }),
   stationary: Object.freeze({
-    rewardRatio: [0.45, 0.9],
-    riskRatio: [0.2, 1.1],
-    utilityRatio: [0.45, 0.9]
+    rewardRatio: [0.6, 1.1],
+    riskRatio: [1.2, 8],
+    utilityRatio: [0.15, 0.75]
   })
 });
 
@@ -357,20 +358,12 @@ export function simulateEncounter({
       simulation.realTimeMs += STEP_MS;
       simulation.fireClockMs += STEP_MS;
       processAttack(simulation, shoot);
-      const timeState = simulation.time.update(STEP_MS, { movementDistance, sprinting: false });
+      const timeState = simulation.time.update(STEP_MS, {
+        movementDistance,
+        sprinting: false,
+        actionActive: shoot || simulation.attackState.phase !== 'idle'
+      });
       simulation.worldTimeMs = timeState.worldTimeMs;
-      if (timeState.stationaryBacklashDamage > 0) {
-        const beforeHealth = simulation.player.health;
-        applyPlayerDamage({
-          player: simulation.player,
-          progression: simulation.progression,
-          amount: timeState.stationaryBacklashDamage,
-          bypassInvulnerability: true
-        });
-        if (simulation.player.health < beforeHealth && simulation.firstHitMs === null) {
-          simulation.firstHitMs = simulation.realTimeMs;
-        }
-      }
       simulation.threat = calculateThreat({
         level,
         enemies: simulation.enemies,
@@ -547,7 +540,7 @@ function processAttack(simulation, shoot) {
       simulation.lastShotAt = simulation.fireClockMs;
       simulation.attackOrdinal += 1;
       simulation.attacks += 1;
-      simulation.time?.recordShot?.();
+      simulation.time?.queueActionTime(getActionTimeMs('shoot'));
     }
     releaseProjectiles(simulation, command);
   }

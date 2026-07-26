@@ -1,7 +1,7 @@
 export const ACTION_COSTS = Object.freeze({
   moveMsPerPixel: 5,
   baseActionPulseMs: 200,
-  shoot: 0,
+  shoot: 0.18,
   weaponSkill: 0.45,
   switchWeapon: 0.12,
   pickupUltimateGem: 0.18,

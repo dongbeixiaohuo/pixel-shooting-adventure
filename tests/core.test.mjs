@@ -80,49 +80,60 @@ test('weapon skill action cost is heavier than shooting but still below full mov
   assert.ok(skillPulseMs < fullMovementMs);
 });
 
-test('shooting while stationary does not create an action time pulse', () => {
-  assert.equal(getActionTimeMs('shoot'), 0);
+test('shooting while stationary creates an action pulse and advances world systems', () => {
+  const shootPulseMs = getActionTimeMs('shoot');
+  assert.equal(shootPulseMs, 36);
 
-  const engine = makeShootingEngine();
-  engine.fireClockMs = 1000;
-  engine.time = new TimeController();
-
-  engine.tryShoot();
-  const state = engine.time.update(100, { movementDistance: 0 });
-
-  assert.ok(engine.playerProjectiles.length > 0);
-  assert.equal(state.worldDeltaMs, 0);
-  assert.equal(engine.time.worldTimeMs, 0);
-});
-
-test('sustained stationary fire applies backlash through the game engine without advancing world time', () => {
-  const engine = makeShootingEngine();
-  Object.assign(engine.player, { health: 10, maxHealth: 10, invulnerableMs: 0 });
-  engine.progression.shields = 0;
-  engine.fireClockMs = 1000;
-  engine.level = 1;
-  engine.messagePriorityMs = 0;
-  engine.attackState = createPlayerAttackState();
-  engine.processAttackInput = () => {};
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
+  const target = engine.enemies[0];
+  Object.assign(target, {
+    x: 320,
+    y: 288,
+    speed: 100,
+    fireCooldownMs: 999999,
+    specialCooldownMs: 999999
+  });
+  engine.enemies = [target];
+  let firstFrame = true;
   engine.input = {
     getMovementVector: () => ({ x: 0, y: 0 }),
+    getShootSignal: () => {
+      const signal = { down: true, pressed: firstFrame, released: false };
+      firstFrame = false;
+      return signal;
+    },
     isAnyDown: () => false
   };
-  engine.time = new TimeController({
-    stillnessGraceMs: 100,
-    stationaryBacklashIntervalMs: 200,
-    stationaryBacklashDamage: 2
-  });
-  engine.weaponEffects = { update() {}, emit() {} };
+  const targetStartX = target.x;
 
-  for (let frame = 0; frame < 30; frame += 1) {
-    engine.tryShoot();
-    engine.update(20);
-  }
+  engine.update(16.67);
 
-  assert.ok(engine.player.health < engine.player.maxHealth);
-  assert.equal(engine.time.worldTimeMs, 0);
-  assert.equal(engine.timeState.worldDeltaMs, 0);
+  assert.ok(engine.playerProjectiles.length > 0);
+  assert.equal(engine.timeState.actionPulseMs, shootPulseMs);
+  assert.equal(engine.timeState.label, '时间流动中...');
+  assert.equal(engine.worldTimeMs, shootPulseMs);
+  assert.ok(target.x < targetStartX);
+
+  const targetAfterShotX = target.x;
+  engine.update(16.67);
+
+  assert.equal(engine.timeState.actionPulseMs, 0);
+  assert.equal(engine.timeState.worldDeltaMs, 16.67);
+  assert.equal(engine.worldTimeMs, 52.67);
+  assert.ok(target.x < targetAfterShotX);
+});
+
+test('shoot action time does not stack on top of faster movement time', () => {
+  const time = new TimeController();
+  time.queueActionTime(getActionTimeMs('shoot'));
+
+  const state = time.update(100, { movementDistance: 20, actionActive: true });
+
+  assert.equal(state.movementDistance, 20);
+  assert.equal(state.actionPulseMs, 36);
+  assert.equal(state.worldDeltaMs, 100);
+  assert.equal(state.worldTimeMs, 100);
 });
 
 test('every weapon release enters authored attack state without changing the player collision box', () => {
@@ -265,82 +276,85 @@ test('weapon hits and contact damage drive hostile hurt and attack animations', 
   assert.equal(target.visual.lockMs, 160);
 });
 
-test('stationary shooting does not advance authored attack elapsed time', () => {
-  const engine = makeShootingEngine();
+test('stationary shot advances authored attack elapsed time through its action pulse', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
+  const target = engine.enemies[0];
+  Object.assign(target, {
+    x: 320,
+    y: 288,
+    speed: 0,
+    fireCooldownMs: 999999,
+    specialCooldownMs: 999999
+  });
+  engine.enemies = [target];
   engine.fireClockMs = 1000;
   engine.tryShoot();
-  engine.level = 1;
-  engine.messagePriorityMs = 0;
-  engine.attackState = createPlayerAttackState();
   engine.processAttackInput = () => {};
   engine.input = {
     getMovementVector: () => ({ x: 0, y: 0 }),
     isAnyDown: () => false
   };
-  engine.time = new TimeController();
-  engine.weaponEffects = { update() {} };
 
   engine.update(100);
 
-  assert.equal(engine.timeState.worldDeltaMs, 0);
-  assert.equal(engine.worldTimeMs, 0);
+  assert.equal(engine.timeState.worldDeltaMs, 36);
+  assert.equal(engine.worldTimeMs, 36);
   assert.equal(engine.player.visual.state, 'attack');
-  assert.equal(engine.player.visual.elapsedMs, 0);
-  assert.equal(engine.player.visual.lockMs, 280);
+  assert.equal(engine.player.visual.elapsedMs, 36);
+  assert.equal(engine.player.visual.lockMs, 244);
 });
 
-test('stationary shooting advances player projectiles without advancing world time', () => {
-  const engine = makeShootingEngine();
+test('stationary shot advances player projectiles and world time together', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
+  engine.enemies = [];
   engine.fireClockMs = 1000;
   engine.tryShoot();
   const startX = engine.playerProjectiles[0].x;
-  engine.level = 1;
-  engine.messagePriorityMs = 0;
-  engine.attackState = createPlayerAttackState();
   engine.processAttackInput = () => {};
   engine.input = {
     getMovementVector: () => ({ x: 0, y: 0 }),
     isAnyDown: () => false
   };
-  engine.time = new TimeController();
-  engine.weaponEffects = { update() {} };
 
   engine.update(100);
 
   assert.ok(engine.playerProjectiles[0].x > startX);
-  assert.equal(engine.timeState.worldDeltaMs, 0);
-  assert.equal(engine.worldTimeMs, 0);
+  assert.equal(engine.timeState.worldDeltaMs, 36);
+  assert.equal(engine.worldTimeMs, 36);
 });
 
-test('stationary shooting can hit a stationary enemy without advancing world time', () => {
-  const engine = makeShootingEngine();
+test('stationary shot can hit after initiating world time', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
   engine.fireClockMs = 1000;
-  engine.tryShoot();
-  engine.enemies = [{
-    x: 200,
-    y: 100,
-    width: 20,
-    height: 20,
+  const target = engine.enemies[0];
+  Object.assign(target, {
+    x: engine.player.x + 120,
+    y: engine.player.y,
     health: 100,
     maxHealth: 100,
-    shieldActive: false
-  }];
-  engine.level = 1;
-  engine.messagePriorityMs = 0;
-  engine.attackState = createPlayerAttackState();
+    speed: 0,
+    shieldActive: false,
+    fireCooldownMs: 999999,
+    specialCooldownMs: 999999
+  });
+  engine.enemies = [target];
+  engine.tryShoot();
   engine.processAttackInput = () => {};
   engine.input = {
     getMovementVector: () => ({ x: 0, y: 0 }),
     isAnyDown: () => false
   };
-  engine.time = new TimeController();
-  engine.weaponEffects = { update() {}, emit() {} };
 
-  engine.update(100);
+  for (let frame = 0; frame < 10 && target.health === target.maxHealth; frame += 1) {
+    engine.update(50);
+  }
 
-  assert.ok(engine.enemies[0].health < engine.enemies[0].maxHealth);
+  assert.ok(target.health < target.maxHealth);
   assert.equal(engine.timeState.worldDeltaMs, 0);
-  assert.equal(engine.worldTimeMs, 0);
+  assert.equal(engine.worldTimeMs, 36);
 });
 
 test('new run rune blade acquires a spawned target while stationary', () => {
@@ -379,7 +393,7 @@ test('new run rune blade acquires a spawned target while stationary', () => {
     engine.update(16.67);
   }
   assert.ok(target.health < 100);
-  assert.equal(engine.worldTimeMs, 0);
+  assert.equal(engine.worldTimeMs, 36);
 });
 
 test('windup commands lock the authored player visual for their command duration', () => {
@@ -397,7 +411,7 @@ test('windup commands lock the authored player visual for their command duration
   assert.equal(engine.player.visual.lockMs, 180);
 });
 
-test('stationary charging advances attack ratio without advancing world time', () => {
+test('stationary charging advances attack ratio and world time', () => {
   const engine = makeAttackEngine('thunder_bow');
   engine.input.getShootSignal = () => ({ down: true, pressed: true, released: false });
   engine.fireClockMs = 0;
@@ -406,10 +420,14 @@ test('stationary charging advances attack ratio without advancing world time', (
   engine.input.getShootSignal = () => ({ down: true, pressed: false, released: false });
   engine.fireClockMs = 450;
   engine.processAttackInput();
-  const timeState = engine.time.update(450, { movementDistance: 0, sprinting: false });
+  const timeState = engine.time.update(450, {
+    movementDistance: 0,
+    sprinting: false,
+    actionActive: engine.attackTimeActive
+  });
 
-  assert.equal(timeState.worldDeltaMs, 0);
-  assert.equal(engine.time.worldTimeMs, 0);
+  assert.equal(timeState.worldDeltaMs, 450);
+  assert.equal(engine.time.worldTimeMs, 450);
   assert.equal(engine.attackState.phase, 'charging');
   assert.equal(engine.fireClockMs, 450);
 });
@@ -2753,7 +2771,7 @@ test('new run initial rune blade acquires a spawned target and survives its firs
   assert.ok(target.health < 100);
 });
 
-test('new run initial rune blade fires and hits while world time stays frozen', () => {
+test('new run initial rune blade fires and hits after starting world time', () => {
   const engine = makePersistentGameEngine(createMemoryStorage());
   engine.start('normal', '测试猎手');
   const target = engine.enemies[0];
@@ -2783,7 +2801,7 @@ test('new run initial rune blade fires and hits while world time stays frozen', 
   }
 
   assert.ok(target.health < 100);
-  assert.equal(engine.worldTimeMs, 0);
+  assert.equal(engine.worldTimeMs, 36);
 });
 
 test('combo tracker grants milestone rewards and resets after the combo window', () => {

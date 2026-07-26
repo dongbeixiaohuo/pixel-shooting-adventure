@@ -238,6 +238,45 @@ test('upgrade UI shows wallet ratios disabled states acquisition hints and DPS',
   assert.match(ui.refs.upgradeDraftStatus.textContent, /1/);
 });
 
+test('upgrade UI colors ready resources green and blocked conditions red', () => {
+  const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.upgrade-wallet span\[data-ready="true"\] strong\s*\{[^}]*color:\s*var\(--green\)/);
+  assert.match(css, /\.upgrade-wallet span\[data-ready="false"\] strong\s*\{[^}]*color:\s*var\(--red\)/);
+  assert.match(css, /\.upgrade-option\[data-material-ready="true"\] \.cost b\s*\{[^}]*color:\s*var\(--green\)/);
+  assert.match(css, /\.upgrade-option\[data-affordable="false"\] \.cost strong\s*\{[^}]*color:\s*var\(--red\)/);
+  assert.match(css, /\.weapon-action-status\[data-ready="true"\]\s*\{[^}]*color:\s*#bfffdc/);
+  assert.match(css, /\.weapon-action-status\[data-ready="false"\]\s*\{[^}]*color:\s*var\(--red\)/);
+
+  const engine = makeForgeEngine({ level: 2, catalysts: [] });
+  engine.gems.normal = 8;
+  const ui = Object.create(UIController.prototype);
+  ui.refs = {
+    upgradeWallet: { innerHTML: '' },
+    upgradeDraftStatus: { textContent: '' },
+    upgradeOptions: { innerHTML: '' }
+  };
+
+  ui.updateUpgradeOptions(
+    engine.gems,
+    engine.progression,
+    engine.getWeaponUpgradeState(),
+    { charges: 1, options: ['speed'] }
+  );
+
+  assert.match(ui.refs.upgradeOptions.innerHTML, /data-material-ready="true" data-affordable="true"/);
+  assert.match(ui.refs.upgradeOptions.innerHTML, /材料充足/);
+
+  ui.updateUpgradeOptions(
+    engine.gems,
+    engine.progression,
+    engine.getWeaponUpgradeState(),
+    { charges: 0, options: ['speed'] }
+  );
+
+  assert.match(ui.refs.upgradeOptions.innerHTML, /data-material-ready="true" data-affordable="false"/);
+  assert.match(ui.refs.upgradeOptions.innerHTML, /等待清关机会/);
+});
+
 test('affordable weapon upgrade presents an explicit forge call to action', () => {
   const engine = makeForgeEngine({ level: 2, catalysts: [] });
   engine.gems.ultimate = 8;

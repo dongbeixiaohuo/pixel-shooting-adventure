@@ -6,7 +6,7 @@ import { applyUpgrade, createPlayerProgression, createUpgradeDraft, getUpgradeQu
 import { applyWeaponGemPickup, createFinisherProjectile, createProjectiles, getNextWeaponId, getWeaponStats, tryEvolveWeapon, WEAPON_MASTERIES, WEAPON_ORDER, WEAPONS } from '../core/weapon-system.js';
 import { getWeaponEffectProfile } from '../core/weapon-effect-profiles.js';
 import { clamp, distance, normalize } from '../core/math.js';
-import { applyPlayerDamage, resolveIncomingDamage, resolvePlayerProjectileHits } from './combat-system.js';
+import { resolveIncomingDamage, resolvePlayerProjectileHits } from './combat-system.js';
 import { advanceCharacterVisual, advanceDeathVisuals, createCharacterVisual, createDeathVisual, setCharacterVisualState } from './character-visual-system.js';
 import { updateBoss as updateBossBehavior, updateEnemies as updateEnemyBehaviors } from './enemy-ai-system.js';
 import { buildEncounter, getThemeForLevel } from './encounter-system.js';
@@ -339,19 +339,16 @@ export class GameEngine {
     this.lastMovementDistance = movementDistance;
     this.messagePriorityMs = Math.max(0, this.messagePriorityMs - deltaMs);
 
+    this.attackTimeActive = false;
     this.processAttackInput();
 
     this.updatePlayerPose(deltaMs, movementDistance);
 
     this.timeState = this.time.update(deltaMs, {
       movementDistance,
-      sprinting: this.input.isAnyDown(['ShiftLeft', 'ShiftRight'])
+      sprinting: this.input.isAnyDown(['ShiftLeft', 'ShiftRight']),
+      actionActive: this.attackTimeActive
     });
-
-    if (this.timeState.stationaryBacklashDamage > 0) {
-      const outcome = this.applyStationaryBacklash(this.timeState.stationaryBacklashDamage);
-      if (outcome === 'dead') return;
-    }
 
     this.worldTimeMs = this.time.worldTimeMs;
     this.recalculateThreat();
@@ -433,38 +430,6 @@ export class GameEngine {
     }
   }
 
-  applyStationaryBacklash(amount) {
-    const outcome = applyPlayerDamage({
-      player: this.player,
-      progression: this.progression,
-      amount,
-      bypassInvulnerability: true
-    });
-    if (outcome.result === 'ignored') return outcome.result;
-
-    const centerX = this.player.x + this.player.width / 2;
-    const centerY = this.player.y + this.player.height / 2;
-    if (outcome.result === 'shielded') {
-      this.particles.burst(centerX, centerY, '#5ee7ff', 12, { lifeMs: 260 });
-      this.audio?.playShieldHit?.();
-      this.setMessage('静滞反噬被护盾抵消。', 900);
-      return outcome.result;
-    }
-
-    this.particles.burst(centerX, centerY, '#ff58d2', 10, { lifeMs: 260 });
-    this.audio?.playPlayerHit?.();
-    setCharacterVisualState(this.player, 'hurt', 140, { restart: true });
-    this.setMessage('静滞反噬：移动可立即解除。', 900);
-    if (outcome.result === 'dead') {
-      this.cancelAttack();
-      this.queuePlayerDeathVisual();
-      this.state = 'gameover';
-      this.recordRunResult();
-      this.ui.showGameOver(true, `${this.currentPlayerName} / 等级 ${this.level} / 分数 ${this.score} / 最大连击 ${this.combo.maxCombo}`);
-    }
-    return outcome.result;
-  }
-
   updatePlayerPose(deltaMs, movementDistance) {
     this.player.weaponId = this.activeWeaponId;
     this.player.moveFrame = Math.floor((this.fireClockMs ?? 0) / 140) % 2;
@@ -496,14 +461,23 @@ export class GameEngine {
 
   processAttackInput() {
     const stats = this.getActiveWeaponStats();
+    const shoot = this.input.getShootSignal();
+    const previousPhase = this.attackState?.phase;
     const result = updatePlayerAttack(this.attackState, {
       profile: stats.effectProfile,
       weaponId: this.activeWeaponId,
       nowMs: this.fireClockMs,
       cooldownReady: this.fireClockMs - this.lastShotAt >= stats.cooldownMs,
-      shoot: this.input.getShootSignal()
+      shoot
     });
     this.attackState = result.state;
+    this.attackTimeActive = Boolean(
+      shoot.down
+      || shoot.pressed
+      || shoot.released
+      || previousPhase !== 'idle'
+      || result.state.phase !== 'idle'
+    );
     for (const command of result.commands) {
       this.handleAttackCommand(command, stats);
     }
@@ -598,7 +572,7 @@ export class GameEngine {
     if (command.startsCycle) {
       this.lastShotAt = shotClockMs;
       this.attackOrdinal = (this.attackOrdinal ?? 0) + 1;
-      this.time.recordShot?.();
+      this.queueAction('shoot');
     }
 
     this.player.pose = 'shoot';

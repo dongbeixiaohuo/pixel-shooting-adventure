@@ -331,7 +331,7 @@ export class UIController {
             ? `<strong>还差 ${quote.missing}</strong>`
             : '<strong>材料充足</strong>';
       return `
-        <button class="upgrade-option" data-upgrade="${quote.id}" data-affordable="${enabled ? 'true' : 'false'}" ${enabled ? '' : 'disabled'}>
+        <button class="upgrade-option" data-upgrade="${quote.id}" data-material-ready="${quote.affordable ? 'true' : 'false'}" data-affordable="${enabled ? 'true' : 'false'}" ${enabled ? '' : 'disabled'}>
           <span>
             <strong>${quote.label} · Lv.${quote.level}${quote.capped ? ' MAX' : ''}</strong>
             <small>${escapeHtml(quote.currentValue)}${quote.nextValue ? ` → ${escapeHtml(quote.nextValue)}` : ''}</small>
@@ -408,7 +408,7 @@ function renderWeaponUpgradeCard(gems, weapon) {
       : actionReady ? '可锻造' : '锻造准备中';
 
   return `
-    <div class="weapon-upgrade-card weapon-branch-card" data-ready="${actionReady ? 'true' : 'false'}" style="--branch-color: ${branchColor}">
+    <div class="weapon-upgrade-card weapon-branch-card" data-material-ready="${weapon.forgeQuote?.affordable ? 'true' : 'false'}" data-ready="${actionReady ? 'true' : 'false'}" style="--branch-color: ${branchColor}">
       <span class="weapon-upgrade-main">
         <small>当前流派：${escapeHtml(weapon.branchName ?? weapon.name)}</small>
         <strong>${escapeHtml(weapon.name)} ${nextLevel}</strong>
@@ -436,7 +436,7 @@ function renderWeaponRouteChoices(weapon, gems) {
     return `
       <span class="branch-rule mastery-warning">最终专精不可逆</span>
       ${weapon.masteries.map((mastery) => `
-        <button class="weapon-route-button mastery-button" data-upgrade="mastery:${escapeHtml(mastery.id)}" ${(gems.advanced ?? 0) >= mastery.cost ? '' : 'disabled'}>
+        <button class="weapon-route-button mastery-button" data-ready="${(gems.advanced ?? 0) >= mastery.cost ? 'true' : 'false'}" data-upgrade="mastery:${escapeHtml(mastery.id)}" ${(gems.advanced ?? 0) >= mastery.cost ? '' : 'disabled'}>
           <span>${escapeHtml(mastery.name)} · ${GEM_LABELS.advanced} ${gems.advanced ?? 0} / ${mastery.cost}</span>
           <small>${escapeHtml(mastery.tradeoff?.summary ?? mastery.summary)}</small>
         </button>
@@ -446,8 +446,9 @@ function renderWeaponRouteChoices(weapon, gems) {
 
   if (weapon.evolutionState === 'locked' && weapon.next?.level === weapon.maxLevel) {
     const quote = weapon.forgeQuote;
+    const enabled = Boolean(quote?.affordable);
     return `
-      <button class="weapon-route-button" data-upgrade="weapon" ${quote?.affordable ? '' : 'disabled'}>
+      <button class="weapon-route-button" data-ready="${enabled ? 'true' : 'false'}" data-upgrade="weapon" ${enabled ? '' : 'disabled'}>
         锻造至 Lv.${weapon.maxLevel} · ${GEM_LABELS.ultimate} ${quote?.held ?? 0} / ${quote?.cost ?? 0}
         <small>${quote?.missing ? `还差 ${quote.missing} · ` : ''}${escapeHtml(getCatalystLine(weapon))}</small>
       </button>
@@ -476,7 +477,7 @@ function renderWeaponRouteChoices(weapon, gems) {
   const requiresLevelCost = weapon.level < weapon.maxLevel;
   const enabled = requiresLevelCost ? weapon.forgeQuote?.affordable : weapon.catalyst?.owned;
   return weapon.routes.map((route) => `
-    <button class="weapon-route-button" data-upgrade="weapon:${escapeHtml(route.id)}" ${enabled ? '' : 'disabled'}>
+    <button class="weapon-route-button" data-ready="${enabled ? 'true' : 'false'}" data-upgrade="weapon:${escapeHtml(route.id)}" ${enabled ? '' : 'disabled'}>
       <span>${escapeHtml(route.name)}</span>
       <small>${escapeHtml(route.tradeoff?.summary ?? route.summary)}</small>
       <small>${requiresLevelCost

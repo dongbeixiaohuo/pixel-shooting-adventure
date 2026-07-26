@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-07-26T13:12:07.752Z",
+  "generatedAt": "2026-07-26T13:49:00.249Z",
   "methodology": "production attack state machine + projectile motion/collision + weapon triggers + enemy AI/incoming damage + production encounter drops/upgrades",
   "summary": {
     "converged": 108,
     "total": 108,
     "progress": 1,
-    "durationMs": 840
+    "durationMs": 791
   },
   "metrics": [
     {
@@ -1737,7 +1737,7 @@
     },
     {
       "id": "B.level29KiteDamageTaken",
-      "value": 49.5,
+      "value": 53.125,
       "target": [
         25,
         160
@@ -1746,10 +1746,10 @@
       "converged": true,
       "deviation": 0,
       "details": {
-        "mean": 49.5,
-        "p50": 47,
-        "min": 26,
-        "max": 79
+        "mean": 53.125,
+        "p50": 56,
+        "min": 28,
+        "max": 85
       }
     },
     {
@@ -1771,7 +1771,7 @@
     },
     {
       "id": "B.level49PeakThreatBodies",
-      "value": 20.719,
+      "value": 20.844,
       "target": [
         16,
         30
@@ -1780,10 +1780,10 @@
       "converged": true,
       "deviation": 0,
       "details": {
-        "mean": 20.719,
+        "mean": 20.844,
         "p50": 20.75,
-        "min": 20.25,
-        "max": 21.25
+        "min": 20.5,
+        "max": 21.75
       }
     },
     {
@@ -1985,21 +1985,9 @@
     },
     {
       "id": "D.rewardRatio",
-      "value": 0.764,
+      "value": 0.964,
       "target": [
-        0.45,
-        0.9
-      ],
-      "samples": 10,
-      "converged": true,
-      "deviation": 0,
-      "details": {}
-    },
-    {
-      "id": "D.riskRatio",
-      "value": 0.686,
-      "target": [
-        0.2,
+        0.6,
         1.1
       ],
       "samples": 10,
@@ -2008,29 +1996,41 @@
       "details": {}
     },
     {
-      "id": "D.utilityRatio",
-      "value": 0.898,
+      "id": "D.riskRatio",
+      "value": 5.895,
       "target": [
-        0.45,
-        0.9
+        1.2,
+        8
+      ],
+      "samples": 10,
+      "converged": true,
+      "deviation": 0,
+      "details": {}
+    },
+    {
+      "id": "D.utilityRatio",
+      "value": 0.277,
+      "target": [
+        0.15,
+        0.75
       ],
       "samples": 10,
       "converged": true,
       "deviation": 0,
       "details": {
         "stationary": {
-          "reward": 16.054,
-          "damageTaken": 31,
-          "kills": 11.8,
-          "damageDealt": 480.9,
-          "worldSeconds": 3.126
+          "reward": 20.026,
+          "damageTaken": 303.6,
+          "kills": 18,
+          "damageDealt": 845.95,
+          "worldSeconds": 23.396
         },
         "kite": {
-          "reward": 21,
-          "damageTaken": 45.2,
-          "kills": 20,
-          "damageDealt": 919,
-          "worldSeconds": 23.135
+          "reward": 20.784,
+          "damageTaken": 51.5,
+          "kills": 19.7,
+          "damageDealt": 909.73,
+          "worldSeconds": 25.432
         }
       }
     }

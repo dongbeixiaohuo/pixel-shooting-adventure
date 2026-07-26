@@ -7,6 +7,7 @@ import {
   simulateEconomyTrial,
   simulateWeaponDuel
 } from '../scripts/combat-balance-sim.mjs';
+import { getActionTimeMs } from '../js/core/action-cost-table.js';
 import { TimeController } from '../js/core/time-controller.js';
 
 test('production combat sampler is deterministic and resolves a real projectile kill', () => {
@@ -44,21 +45,19 @@ test('economy sampler uses deterministic encounter drops and production upgrade 
   assert.ok(first.weaponShortfallAtLevel5 >= 0);
 });
 
-test('sustained stationary fire causes backlash without advancing world time', () => {
-  const time = new TimeController({ stillnessGraceMs: 100, stationaryBacklashDamage: 2 });
-  let damage = 0;
+test('stationary firing advances world time for both the shot pulse and held input', () => {
+  const time = new TimeController();
+  time.queueActionTime(getActionTimeMs('shoot'));
 
-  for (let elapsed = 0; elapsed < 1300; elapsed += 20) {
-    time.recordShot();
-    const state = time.update(20, { movementDistance: 0 });
-    damage += state.stationaryBacklashDamage;
-    assert.equal(state.worldDeltaMs, 0);
-  }
+  const released = time.update(16.67, { movementDistance: 0, actionActive: true });
+  const held = time.update(16.67, { movementDistance: 0, actionActive: true });
+  const idle = time.update(16.67, { movementDistance: 0, actionActive: false });
 
-  assert.equal(damage, 2);
-  assert.equal(time.worldTimeMs, 0);
-  const moving = time.update(20, { movementDistance: 4 });
-  assert.equal(moving.stationaryBacklashDamage, 0);
+  assert.equal(released.actionPulseMs, 36);
+  assert.equal(released.worldDeltaMs, 36);
+  assert.equal(held.worldDeltaMs, 16.67);
+  assert.equal(idle.worldDeltaMs, 0);
+  assert.equal(time.worldTimeMs, 52.67);
 });
 
 test('committed production balance converges every measured target', () => {
