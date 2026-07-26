@@ -8,6 +8,7 @@ import {
   resolveCharacterAnimationFrame
 } from '../js/game/character-animation-data.js';
 import { WEAPON_ORDER } from '../js/core/weapon-system.js';
+import { BOSS_MINION_DEFINITIONS } from '../js/game/boss-ecosystem-data.js';
 
 const playerSpec = () => ({
   size: [48, 48],
@@ -170,7 +171,10 @@ const expectedSpecs = {
 
 test('visual slice declares exact logical sizes and required states', () => {
   assert.equal(Object.isFrozen(CHARACTER_ANIMATION_SPECS), true);
-  assert.deepEqual(Object.keys(CHARACTER_ANIMATION_SPECS), Object.keys(expectedSpecs));
+  assert.equal(
+    Object.keys(CHARACTER_ANIMATION_SPECS).length,
+    Object.keys(expectedSpecs).length + BOSS_MINION_DEFINITIONS.length
+  );
 
   for (const [key, expected] of Object.entries(expectedSpecs)) {
     const spec = CHARACTER_ANIMATION_SPECS[key];
@@ -247,7 +251,22 @@ test('the full weapon and enemy rosters resolve while unknown subjects return nu
     assert.equal(spec.image, `assets/sprites/characters/hunter-${weaponId.replaceAll('_', '-')}.png`);
     assert.ok(resolveCharacterAnimationFrame({ kind: 'player', weaponId, state: 'attack' }));
   }
+
+  for (const minion of BOSS_MINION_DEFINITIONS) {
+    const variant = CHARACTER_ANIMATION_SPECS[`enemy:${minion.id}`];
+    const base = CHARACTER_ANIMATION_SPECS[`enemy:${minion.baseType}`];
+    assert.ok(variant, minion.id);
+    assert.deepEqual(
+      [variant.frameWidth, variant.frameHeight, variant.drawWidth, variant.drawHeight],
+      [base.frameWidth, base.frameHeight, base.drawWidth, base.drawHeight],
+      minion.id
+    );
+    assert.deepEqual(Object.keys(variant.states), Object.keys(base.states), minion.id);
+  }
   assert.equal(getCharacterAnimationSpec({ kind: 'enemy', id: 'dodger' }).id, 'dodger');
+  for (const minion of BOSS_MINION_DEFINITIONS) {
+    assert.equal(getCharacterAnimationSpec({ kind: 'enemy', id: minion.id }).id, minion.id);
+  }
   assert.equal(getCharacterAnimationSpec({ kind: 'enemy', id: 'missing' }), null);
   assert.equal(resolveCharacterAnimationFrame({ kind: 'player', weaponId: 'missing' }), null);
   assert.equal(getCharacterAnimationDuration({ kind: 'enemy', id: 'charger' }, 'death'), 360);

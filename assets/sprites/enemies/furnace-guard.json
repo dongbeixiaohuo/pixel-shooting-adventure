@@ -1,0 +1,169 @@
+{
+  "image": "furnace-guard.png",
+  "frameWidth": 48,
+  "frameHeight": 48,
+  "drawWidth": 72,
+  "drawHeight": 72,
+  "anchor": {
+    "x": 24,
+    "y": 43
+  },
+  "states": {
+    "idle": {
+      "row": 0,
+      "frames": [
+        0,
+        1
+      ],
+      "frameMs": 180,
+      "loop": true
+    },
+    "move": {
+      "row": 1,
+      "frames": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "frameMs": 90,
+      "loop": true
+    },
+    "windup": {
+      "row": 2,
+      "frames": [
+        0,
+        1
+      ],
+      "frameMs": 110,
+      "loop": false
+    },
+    "attack": {
+      "row": 3,
+      "frames": [
+        0,
+        1
+      ],
+      "frameMs": 80,
+      "loop": false
+    },
+    "hurt": {
+      "row": 4,
+      "frames": [
+        0,
+        1
+      ],
+      "frameMs": 70,
+      "loop": false
+    },
+    "death": {
+      "row": 5,
+      "frames": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "frameMs": 90,
+      "loop": false
+    }
+  },
+  "frames": {
+    "idle:0": {
+      "x": 0,
+      "y": 0,
+      "w": 48,
+      "h": 48
+    },
+    "idle:1": {
+      "x": 48,
+      "y": 0,
+      "w": 48,
+      "h": 48
+    },
+    "move:0": {
+      "x": 0,
+      "y": 48,
+      "w": 48,
+      "h": 48
+    },
+    "move:1": {
+      "x": 48,
+      "y": 48,
+      "w": 48,
+      "h": 48
+    },
+    "move:2": {
+      "x": 96,
+      "y": 48,
+      "w": 48,
+      "h": 48
+    },
+    "move:3": {
+      "x": 144,
+      "y": 48,
+      "w": 48,
+      "h": 48
+    },
+    "windup:0": {
+      "x": 0,
+      "y": 96,
+      "w": 48,
+      "h": 48
+    },
+    "windup:1": {
+      "x": 48,
+      "y": 96,
+      "w": 48,
+      "h": 48
+    },
+    "attack:0": {
+      "x": 0,
+      "y": 144,
+      "w": 48,
+      "h": 48
+    },
+    "attack:1": {
+      "x": 48,
+      "y": 144,
+      "w": 48,
+      "h": 48
+    },
+    "hurt:0": {
+      "x": 0,
+      "y": 192,
+      "w": 48,
+      "h": 48
+    },
+    "hurt:1": {
+      "x": 48,
+      "y": 192,
+      "w": 48,
+      "h": 48
+    },
+    "death:0": {
+      "x": 0,
+      "y": 240,
+      "w": 48,
+      "h": 48
+    },
+    "death:1": {
+      "x": 48,
+      "y": 240,
+      "w": 48,
+      "h": 48
+    },
+    "death:2": {
+      "x": 96,
+      "y": 240,
+      "w": 48,
+      "h": 48
+    },
+    "death:3": {
+      "x": 144,
+      "y": 240,
+      "w": 48,
+      "h": 48
+    }
+  }
+}

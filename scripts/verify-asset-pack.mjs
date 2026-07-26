@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 
+import { BATTLEFIELD_BACKGROUND_KITS } from '../js/game/battlefield-background-data.js';
 import { WEAPON_PRESENTATION_ORDER } from '../js/game/weapon-presentation-data.js';
 import { CHARACTER_ATLAS_JOBS } from './character-atlas-config.mjs';
 
@@ -11,6 +12,7 @@ const playerAtlas = await readJson('assets/sprites/player-weapons.json');
 const iconAtlas = await readJson('assets/sprites/weapon-icons.json');
 const reveals = (await readdir(join(ROOT, 'assets', 'reveals'))).filter((name) => name.endsWith('.png'));
 const audioManifest = await readJson('assets/audio/manifest.json');
+const backgroundManifest = await readJson('assets/backgrounds/manifest.json');
 
 assertCount('player frames', Object.keys(playerAtlas.frames).length, 75);
 assertCount('weapon icons', Object.keys(iconAtlas.frames).length, 15);
@@ -57,11 +59,35 @@ for (const job of CHARACTER_ATLAS_JOBS) {
   }
 }
 
+let backgroundScenes = 0;
+for (const [kitId, kit] of Object.entries(BATTLEFIELD_BACKGROUND_KITS)) {
+  const manifestStages = backgroundManifest.kits?.[kitId];
+  if (!Array.isArray(manifestStages) || manifestStages.length !== kit.stages.length) {
+    throw new Error(`${kitId}: background manifest does not match runtime stages`);
+  }
+  for (const scene of kit.stages) {
+    const png = PNG.sync.read(await readFile(join(ROOT, scene.asset)));
+    if (png.width !== backgroundManifest.frameWidth || png.height !== backgroundManifest.frameHeight) {
+      throw new Error(`${scene.id}: invalid background dimensions ${png.width}x${png.height}`);
+    }
+    let opaquePixels = 0;
+    for (let index = 3; index < png.data.length; index += 4) {
+      if (png.data[index] > 0) opaquePixels += 1;
+    }
+    if (opaquePixels !== png.width * png.height) {
+      throw new Error(`${scene.id}: background does not cover the complete arena`);
+    }
+    backgroundScenes += 1;
+  }
+}
+
 console.log(JSON.stringify({
   playerFrames: Object.keys(playerAtlas.frames).length,
   icons: Object.keys(iconAtlas.frames).length,
   reveals: reveals.length,
   audioCues: Object.keys(audioManifest.cues).length,
+  backgroundKits: Object.keys(BATTLEFIELD_BACKGROUND_KITS).length,
+  backgroundScenes,
   characterAtlases: CHARACTER_ATLAS_JOBS.length,
   characterFrames
 }, null, 2));

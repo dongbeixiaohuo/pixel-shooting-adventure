@@ -1,4 +1,5 @@
 import { clamp } from '../core/math.js';
+import { BattlefieldBackgroundRenderer } from './battlefield-background-renderer.js';
 import { CharacterSpriteRenderer } from './character-sprite-renderer.js';
 import { getBossSprite, getEnemySprite, getPlayerSprite } from './sprite-assets.js';
 import { drawWeaponEffects, drawWeaponProjectile, drawWeaponProjectileLinks } from './weapon-effect-renderer.js';
@@ -11,6 +12,7 @@ export class Renderer {
     this.ctx.imageSmoothingEnabled = false;
     this.width = canvas.width;
     this.height = canvas.height;
+    this.battlefieldBackgrounds = new BattlefieldBackgroundRenderer();
     this.characterSprites = new CharacterSpriteRenderer();
     this.playerWeaponAtlas = createImage('assets/sprites/player-weapons.png');
   }
@@ -61,34 +63,35 @@ export class Renderer {
   drawBackground(state) {
     const { ctx, width, height } = this;
     const theme = state.theme;
+    const authoredBackground = this.battlefieldBackgrounds?.draw(ctx, state, width, height) ?? false;
 
-    const gradient = ctx.createLinearGradient(0, 0, width, height);
-    gradient.addColorStop(0, theme.backgroundA);
-    gradient.addColorStop(0.58, '#12152c');
-    gradient.addColorStop(1, theme.backgroundB);
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, width, height);
+    if (!authoredBackground) {
+      const gradient = ctx.createLinearGradient(0, 0, width, height);
+      gradient.addColorStop(0, theme.backgroundA);
+      gradient.addColorStop(0.58, '#12152c');
+      gradient.addColorStop(1, theme.backgroundB);
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, width, height);
 
-    ctx.globalAlpha = 0.16;
-    ctx.strokeStyle = theme.grid;
-    ctx.lineWidth = 1;
-    const gridSize = 32;
-    const offset = Math.floor((state.worldTimeMs / 60) % gridSize);
-    for (let x = -gridSize + offset; x < width + gridSize; x += gridSize) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
-      ctx.stroke();
-    }
-    for (let y = -gridSize + offset; y < height + gridSize; y += gridSize) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
+      ctx.globalAlpha = 0.16;
+      ctx.strokeStyle = theme.grid;
+      ctx.lineWidth = 1;
+      const gridSize = 32;
+      const offset = Math.floor((state.worldTimeMs / 60) % gridSize);
+      for (let x = -gridSize + offset; x < width + gridSize; x += gridSize) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, height);
+        ctx.stroke();
+      }
+      for (let y = -gridSize + offset; y < height + gridSize; y += gridSize) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
 
-    if (state.time?.tone !== 'frozen') {
       ctx.save();
       ctx.globalAlpha = 0.14;
       ctx.strokeStyle = theme.enemyColor ?? theme.grid;
@@ -220,6 +223,7 @@ export class Renderer {
   drawTelegraphs(state) {
     const telegraphs = [
       ...state.enemies.map((enemy) => enemy.telegraph).filter(Boolean),
+      ...state.enemies.flatMap((enemy) => enemy.familyTelegraphs ?? []),
       ...(state.boss?.telegraphs ?? [])
     ];
 
@@ -296,10 +300,10 @@ export class Renderer {
   drawEnemies(enemies) {
     const { ctx } = this;
     for (const enemy of enemies) {
-      const sprite = getEnemySprite(enemy.type);
+      const sprite = getEnemySprite(enemy.behaviorType ?? enemy.type);
       const subject = {
         kind: 'enemy',
-        id: enemy.type,
+        id: enemy.visualId ?? enemy.type,
         ...(enemy.visualScale ? { scale: enemy.visualScale } : {})
       };
       const metrics = this.characterSprites.measure(subject);
@@ -323,12 +327,12 @@ export class Renderer {
           enemy.width / 2 + 3,
           Math.round(Math.max(layout.width, layout.height) * 0.4)
         );
-        ctx.strokeStyle = '#eafff8';
+        ctx.strokeStyle = enemy.familySecondary ?? '#eafff8';
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.arc(0, layout.centerY, shieldRadius + 4, -Math.PI * 0.78, Math.PI * 0.78);
         ctx.stroke();
-        ctx.strokeStyle = '#5ee7ff';
+        ctx.strokeStyle = enemy.familyAccent ?? '#5ee7ff';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.arc(0, layout.centerY, shieldRadius, -Math.PI * 0.68, Math.PI * 0.68);

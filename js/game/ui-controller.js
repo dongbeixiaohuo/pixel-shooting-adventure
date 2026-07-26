@@ -238,7 +238,13 @@ export class UIController {
   }
 
   updateHud(snapshot) {
-    this.refs.gameShell.dataset.cinematic = snapshot.presentation?.cinematic ? 'true' : 'false';
+    const cinematic = Boolean(snapshot.presentation?.cinematic);
+    this.refs.gameShell.dataset.cinematic = cinematic ? 'true' : 'false';
+    if (this.refs.toggleCinematicBtn) {
+      this.refs.toggleCinematicBtn.textContent = cinematic
+        ? '关闭录屏净屏（Shift+C）'
+        : '开启录屏净屏（Shift+C）';
+    }
     const healthRatio = Math.max(0, snapshot.player.health / snapshot.player.maxHealth);
     this.refs.levelValue.textContent = snapshot.level;
     this.refs.healthFill.style.width = `${Math.round(healthRatio * 100)}%`;

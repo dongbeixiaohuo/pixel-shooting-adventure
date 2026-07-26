@@ -3,6 +3,7 @@ import { ENEMY_TYPES, THEMES, WORLD } from './world-data.js';
 import { buildEnemyTypePlan, getBossSpec, getEncounterRecipe, getEnemyRole } from './encounter-grammar.js';
 import { createHostileVisual } from './hostile-visual-system.js';
 import { getChapterTheme } from './narrative-data.js';
+import { getBossEcosystemForLevel } from './boss-ecosystem-data.js';
 
 export function getThemeForLevel(level) {
   return getChapterTheme(level);
@@ -11,11 +12,13 @@ export function getThemeForLevel(level) {
 export function buildEncounter({ level, mode }) {
   const theme = getThemeForLevel(level);
   const recipe = getEncounterRecipe(level);
+  const ecosystem = getBossEcosystemForLevel(level);
   const bossLevel = level % 5 === 0;
-  const baseCount = mode === 'survival'
-    ? Math.min(20, 7 + level * 2)
-    : Math.min(20, 5 + Math.floor(level * 1.15));
-  const enemyCount = bossLevel ? Math.max(4, Math.floor(baseCount * 0.55)) : baseCount;
+  const ecosystemTier = ecosystem.bossLevel / 5 - 1;
+  const normalCount = [6, 8, 10, 12, 5][recipe.stage - 1] + Math.floor(ecosystemTier * 0.7);
+  const enemyCount = mode === 'survival'
+    ? Math.min(24, normalCount + 3 + Math.floor(ecosystemTier / 2))
+    : Math.min(20, normalCount);
   const enemies = [];
   const enemyTypePlan = buildEnemyTypePlan({ level, mode, count: enemyCount });
 
@@ -28,11 +31,14 @@ export function buildEncounter({ level, mode }) {
     }));
   }
 
-  const boss = bossLevel ? createBoss({ level, theme, spec: getBossSpec(level, theme) }) : null;
+  const boss = bossLevel ? createBoss({ level, theme, spec: getBossSpec(level, theme), ecosystem }) : null;
 
   return {
     theme,
     recipeId: recipe.id,
+    ecosystemId: ecosystem.id,
+    ecosystemName: ecosystem.name,
+    ecosystemStage: recipe.stage,
     environmentRule: recipe.environmentRule ?? 'standard',
     enemies,
     boss,
@@ -43,14 +49,7 @@ export function buildEncounter({ level, mode }) {
 }
 
 export function pickEnemyType(level) {
-  const pool = ['charger', 'dodger', 'speedster'];
-  if (level >= 3) pool.push('sniper');
-  if (level >= 5) pool.push('tank');
-  if (level >= 7) pool.push('support');
-  if (level >= 8) pool.push('shield_guard');
-  if (level >= 9) pool.push('hazard');
-  if (level >= 10) pool.push('splitter');
-  if (level >= 12) pool.push('time_warper');
+  const pool = getBossEcosystemForLevel(level).minions.map((minion) => minion.id);
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
@@ -64,6 +63,7 @@ export function createEnemy(typeId, { level, index, theme, encounterRule = null 
     + Math.min(level, 20) * 0.045
     + Math.max(0, level - 20) * 0.025;
   const size = base.size;
+  const behaviorType = base.behaviorType ?? typeId;
   const rule = getEncounterRuleModifiers(encounterRule);
   const maxHealth = Math.round(base.health * scale * rule.healthMultiplier);
   const laneY = encounterRule === 'gravity_lanes'
@@ -75,9 +75,16 @@ export function createEnemy(typeId, { level, index, theme, encounterRule = null 
   return {
     id: createId(),
     type: typeId,
+    behaviorType,
+    visualId: base.visualId ?? typeId,
     name: base.name,
     rank: base.rank,
-    role: getEnemyRole(typeId),
+    role: getEnemyRole(behaviorType),
+    ecosystemId: base.ecosystemId ?? null,
+    ecosystemRole: base.ecosystemRole ?? null,
+    familyMechanic: base.familyMechanic ?? null,
+    familyAccent: base.familyAccent ?? base.color ?? theme.enemyColor,
+    familySecondary: base.familySecondary ?? base.outline ?? '#f7fbff',
     x,
     y,
     width: size,
@@ -97,6 +104,10 @@ export function createEnemy(typeId, { level, index, theme, encounterRule = null 
     telegraph: null,
     fireCooldownMs: randomBetween(900, 2200) * rule.fireCooldownMultiplier,
     specialCooldownMs: randomBetween(1400, 3600),
+    familyCooldownMs: 1500 + index * 130 + randomBetween(0, 900),
+    familyAbilityEnabled: Boolean(base.familyMechanic) && index % 6 === 0,
+    familyTelegraphs: [],
+    familyMemory: [],
     phase: Math.random() * Math.PI * 2,
     facingX: -1,
     visual: createHostileVisual(x, y),
@@ -106,6 +117,17 @@ export function createEnemy(typeId, { level, index, theme, encounterRule = null 
 
 function getEncounterRuleModifiers(ruleId) {
   return {
+    pressure_vines: { healthMultiplier: 0.96, speedMultiplier: 1.06, fireCooldownMultiplier: 0.96 },
+    life_afterimage: { healthMultiplier: 1.08, speedMultiplier: 0.94, fireCooldownMultiplier: 1.08 },
+    solar_sniper_lines: { healthMultiplier: 0.94, speedMultiplier: 1.12, fireCooldownMultiplier: 0.72 },
+    heat_debt: { healthMultiplier: 0.96, speedMultiplier: 1.1, fireCooldownMultiplier: 0.76 },
+    anchor_echo: { healthMultiplier: 1.08, speedMultiplier: 0.94, fireCooldownMultiplier: 1.08 },
+    memory_barrage: { healthMultiplier: 1.02, speedMultiplier: 1.02, fireCooldownMultiplier: 0.92 },
+    gravity_split: { healthMultiplier: 1.18, speedMultiplier: 0.82, fireCooldownMultiplier: 1.16 },
+    gravity_gate: { healthMultiplier: 1.24, speedMultiplier: 0.76, fireCooldownMultiplier: 1.28 },
+    entropy_overload: { healthMultiplier: 0.92, speedMultiplier: 1.28, fireCooldownMultiplier: 0.68 },
+    protocol_collapse: { healthMultiplier: 1.12, speedMultiplier: 1.02, fireCooldownMultiplier: 0.84 },
+    null_regent: { healthMultiplier: 1.3, speedMultiplier: 1.18, fireCooldownMultiplier: 0.62 },
     heat_lanes: { healthMultiplier: 0.94, speedMultiplier: 1.12, fireCooldownMultiplier: 0.72 },
     echo_tides: { healthMultiplier: 1.08, speedMultiplier: 0.94, fireCooldownMultiplier: 1.08 },
     memory_current: { healthMultiplier: 1.02, speedMultiplier: 1.08, fireCooldownMultiplier: 0.92 },
@@ -117,7 +139,7 @@ function getEncounterRuleModifiers(ruleId) {
   }[ruleId] ?? { healthMultiplier: 1, speedMultiplier: 1, fireCooldownMultiplier: 1 };
 }
 
-export function createBoss({ level, theme, spec = getBossSpec(level, theme) }) {
+export function createBoss({ level, theme, spec = getBossSpec(level, theme), ecosystem = getBossEcosystemForLevel(level) }) {
   const themeIndex = Math.max(0, THEMES.findIndex((candidate) => candidate.name === theme.name));
   const maxHealth = 180 + level * 34 + themeIndex * 80;
   const x = WORLD.width + 80;
@@ -128,6 +150,7 @@ export function createBoss({ level, theme, spec = getBossSpec(level, theme) }) {
     archetype: spec.archetype,
     visualId: spec.visualId ?? spec.archetype,
     timeRule: spec.timeRule,
+    ecosystemId: ecosystem.id,
     x,
     y,
     width: 72,

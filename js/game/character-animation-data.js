@@ -1,4 +1,5 @@
 import { WEAPON_ORDER } from '../core/weapon-system.js';
+import { BOSS_MINION_DEFINITIONS } from './boss-ecosystem-data.js';
 
 const defineState = (row, frames, frameMs, loop = true) => Object.freeze({
   row,
@@ -81,6 +82,24 @@ const defineNormalEnemySpec = (id, frameSize, drawSize, anchorY) => {
   });
 };
 
+const ENEMY_VISUAL_GEOMETRY = Object.freeze({
+  charger: Object.freeze([32, 58, 29]),
+  dodger: Object.freeze([32, 52, 29]),
+  sniper: Object.freeze([32, 56, 29]),
+  tank: Object.freeze([48, 76, 43]),
+  speedster: Object.freeze([32, 48, 29]),
+  support: Object.freeze([40, 58, 36]),
+  shield_guard: Object.freeze([48, 72, 43]),
+  hazard: Object.freeze([40, 62, 36]),
+  splitter: Object.freeze([40, 58, 36]),
+  time_warper: Object.freeze([40, 62, 36])
+});
+
+const defineBossMinionSpec = (minion) => defineNormalEnemySpec(
+  minion.id,
+  ...ENEMY_VISUAL_GEOMETRY[minion.baseType]
+);
+
 const defineBossSpec = (id, options = {}) => {
   const fileStem = id.replaceAll('_', '-');
   return defineSpec({
@@ -116,6 +135,10 @@ export const CHARACTER_ANIMATION_SPECS = Object.freeze({
   'enemy:hazard': defineNormalEnemySpec('hazard', 40, 62, 36),
   'enemy:splitter': defineNormalEnemySpec('splitter', 40, 58, 36),
   'enemy:time_warper': defineNormalEnemySpec('time_warper', 40, 62, 36),
+  ...Object.fromEntries(BOSS_MINION_DEFINITIONS.map((minion) => [
+    `enemy:${minion.id}`,
+    defineBossMinionSpec(minion)
+  ])),
   'boss:rhythm_gatekeeper': defineSpec({
     key: 'boss:rhythm_gatekeeper',
     kind: 'boss',

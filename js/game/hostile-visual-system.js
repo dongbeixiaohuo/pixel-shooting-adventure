@@ -43,5 +43,5 @@ function getHostileVisualSubject(entity) {
   if (entity?.archetype) {
     return { kind: 'boss', id: entity.visualId ?? entity.archetype };
   }
-  return { kind: 'enemy', id: entity?.type };
+  return { kind: 'enemy', id: entity?.visualId ?? entity?.type };
 }

@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "frameWidth": 400,
+  "frameHeight": 300,
+  "displayScale": 2,
+  "kits": {
+    "thorn_court": [
+      {
+        "id": "hunting_threshold",
+        "stage": 1,
+        "asset": "assets/backgrounds/thorn-court-stage-1.png"
+      },
+      {
+        "id": "thorn_fence",
+        "stage": 2,
+        "asset": "assets/backgrounds/thorn-court-stage-2.png"
+      },
+      {
+        "id": "spore_nursery",
+        "stage": 3,
+        "asset": "assets/backgrounds/thorn-court-stage-3.png"
+      },
+      {
+        "id": "crown_approach",
+        "stage": 4,
+        "asset": "assets/backgrounds/thorn-court-stage-4.png"
+      },
+      {
+        "id": "crown_hunting_ring",
+        "stage": 5,
+        "asset": "assets/backgrounds/thorn-court-stage-5.png"
+      }
+    ]
+  }
+}

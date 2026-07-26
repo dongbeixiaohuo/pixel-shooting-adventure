@@ -8,6 +8,7 @@ import { PNG } from 'pngjs';
 import { CHARACTER_ATLAS_JOBS } from '../scripts/character-atlas-config.mjs';
 import { WEAPON_ORDER } from '../js/core/weapon-system.js';
 import { getBossSpecForLevel, getChapterTheme } from '../js/game/narrative-data.js';
+import { BOSS_MINION_DEFINITIONS } from '../js/game/boss-ecosystem-data.js';
 import {
   alphaSignature,
   animateBossConcept,
@@ -291,8 +292,8 @@ test('the full enemy roster has distinct silhouettes and boss mass exceeds tank 
       job.spec.frameHeight
     );
   });
-  assert.equal(roleJobs.length, 10);
-  assert.equal(new Set(silhouettes).size, 10);
+  assert.equal(roleJobs.length, 10 + BOSS_MINION_DEFINITIONS.length);
+  assert.equal(new Set(silhouettes).size, roleJobs.length);
 
   const tankJob = CHARACTER_ATLAS_JOBS.find((job) => job.key === 'enemy:tank');
   const bossJob = CHARACTER_ATLAS_JOBS.find((job) => job.key === 'boss:rhythm_gatekeeper');

@@ -1,4 +1,5 @@
 import { CHAPTERS } from './narrative-data.js';
+import { BOSS_ECOSYSTEM_BY_ID, BOSS_MINION_DEFINITIONS } from './boss-ecosystem-data.js';
 
 export const WORLD = {
   width: 800,
@@ -19,7 +20,7 @@ export const THEMES = CHAPTERS.map((chapter) => ({
   boss: chapter.boss
 }));
 
-export const ENEMY_TYPES = {
+export const BASE_ENEMY_TYPES = Object.freeze({
   charger: { name: '裂根兽', rank: 'basic', health: 34, speed: 82, size: 24, damage: 12, shape: 'square', color: '#ff6f5c' },
   dodger: { name: '闪叶猎手', rank: 'basic', health: 20, speed: 120, size: 22, damage: 9, shape: 'diamond', color: '#8d7cff' },
   sniper: { name: '日冕观测者', rank: 'elite', health: 24, speed: 52, size: 26, damage: 16, shape: 'triangle', color: '#ffcd54' },
@@ -63,7 +64,32 @@ export const ENEMY_TYPES = {
     color: '#ffd166',
     abilities: ['time_warp']
   }
-};
+});
+
+export const ENEMY_TYPES = Object.freeze({
+  ...BASE_ENEMY_TYPES,
+  ...Object.fromEntries(BOSS_MINION_DEFINITIONS.map((minion) => {
+    const base = BASE_ENEMY_TYPES[minion.baseType];
+    const ecosystem = BOSS_ECOSYSTEM_BY_ID[minion.ecosystemId];
+    if (!base || !ecosystem) throw new Error(`Invalid boss minion definition: ${minion.id}`);
+    return [minion.id, Object.freeze({
+      ...base,
+      name: minion.name,
+      health: Math.round(base.health * minion.healthMultiplier),
+      speed: Math.round(base.speed * minion.speedMultiplier),
+      damage: Math.max(1, Math.round(base.damage * minion.damageMultiplier)),
+      color: ecosystem.accent,
+      outline: ecosystem.secondary,
+      behaviorType: minion.baseType,
+      visualId: minion.visualId,
+      ecosystemId: minion.ecosystemId,
+      ecosystemRole: minion.role,
+      familyMechanic: minion.familyMechanic,
+      familyAccent: ecosystem.accent,
+      familySecondary: ecosystem.secondary
+    })];
+  }))
+});
 
 export const GEM_META = {
   normal: { color: '#35ff7f', size: 15 },

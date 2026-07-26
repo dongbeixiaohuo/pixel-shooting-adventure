@@ -386,7 +386,8 @@ export function simulateEncounter({
         player: simulation.player,
         threat: simulation.threat,
         deltaMs: timeState.worldDeltaMs,
-        enemyProjectiles: simulation.enemyProjectiles
+        enemyProjectiles: simulation.enemyProjectiles,
+        timeState
       });
       cleanupStatusKills(simulation);
       resolvePlayerHits(simulation);

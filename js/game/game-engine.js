@@ -6,7 +6,7 @@ import { applyUpgrade, createPlayerProgression, createUpgradeDraft, getUpgradeQu
 import { applyWeaponGemPickup, createFinisherProjectile, createProjectiles, getNextWeaponId, getWeaponStats, tryEvolveWeapon, WEAPON_MASTERIES, WEAPON_ORDER, WEAPONS } from '../core/weapon-system.js';
 import { getWeaponEffectProfile } from '../core/weapon-effect-profiles.js';
 import { clamp, distance, normalize } from '../core/math.js';
-import { resolveIncomingDamage, resolvePlayerProjectileHits } from './combat-system.js';
+import { resolveIncomingDamage, resolvePlayerProjectileHits, resolveProjectileParries } from './combat-system.js';
 import { advanceCharacterVisual, advanceDeathVisuals, createCharacterVisual, createDeathVisual, setCharacterVisualState } from './character-visual-system.js';
 import { updateBoss as updateBossBehavior, updateEnemies as updateEnemyBehaviors } from './enemy-ai-system.js';
 import { buildEncounter, getThemeForLevel } from './encounter-system.js';
@@ -296,7 +296,9 @@ export class GameEngine {
     }
 
     if (this.input.consume('KeyC')) {
-      this.toggleCinematic();
+      if (this.input.isAnyDown(['ShiftLeft', 'ShiftRight'])) {
+        this.toggleCinematic();
+      }
       return;
     }
 
@@ -378,6 +380,7 @@ export class GameEngine {
       threat: this.threat,
       deltaMs: worldDeltaMs,
       enemyProjectiles: this.enemyProjectiles,
+      timeState: this.timeState,
       onHealText: (enemy) => this.particles.text(enemy.x, enemy.y, '+12', '#7dff9b'),
       onStatusTick: (enemy, kind) => this.handleStatusTick(enemy, kind),
       onCurseExpire: (enemy) => this.handleCurseExpire(enemy)
@@ -952,6 +955,24 @@ export class GameEngine {
   }
 
   handlePlayerProjectiles() {
+    const parry = resolveProjectileParries({
+      playerProjectiles: this.playerProjectiles,
+      enemyProjectiles: this.enemyProjectiles,
+      onParry: ({ hostileProjectile, blade }) => {
+        const x = hostileProjectile.x + (hostileProjectile.width ?? 0) / 2;
+        const y = hostileProjectile.y + (hostileProjectile.height ?? 0) / 2;
+        this.particles?.burst?.(x, y, blade.color ?? '#f7fbff', 7, { size: 2, lifeMs: 260 });
+      }
+    });
+    if (parry.parriedCount > 0) {
+      const x = this.player.x + this.player.width / 2;
+      const y = this.player.y + this.player.height / 2;
+      this.particles?.shockwave?.(x, y, '#f7fbff', { radius: 72, lifeMs: 220, width: 3 });
+      this.particles?.text?.(x, y - 22, `折射反击 x${parry.parriedCount}`, '#fff2a8');
+      this.audio?.playWeaponSpecial?.('combat_knife');
+      this.triggerScreenImpact?.(3, 100, '#f7fbff');
+    }
+
     resolvePlayerProjectileHits({
       projectiles: this.playerProjectiles,
       enemies: this.enemies,
@@ -1206,7 +1227,7 @@ export class GameEngine {
   defeatEnemy(enemy, projectile = null) {
     const deathVisual = createDeathVisual(enemy, {
       kind: 'enemy',
-      id: enemy.type,
+      id: enemy.visualId ?? enemy.type,
       scale: enemy.visualScale
     });
     if (deathVisual) (this.deathVisuals ??= []).push(deathVisual);

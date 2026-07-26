@@ -11,7 +11,17 @@ import {
 import { WORLD } from './world-data.js';
 
 export function updateEnemies(options) {
-  const { enemies, player, threat, deltaMs, enemyProjectiles, onHealText, onStatusTick, onCurseExpire } = options;
+  const {
+    enemies,
+    player,
+    threat,
+    deltaMs,
+    enemyProjectiles,
+    onHealText,
+    onStatusTick,
+    onCurseExpire,
+    timeState = {}
+  } = options;
   const playerCenter = getEntityCenter(player);
   const aggression = threat.modifiers.enemyAggression;
 
@@ -20,7 +30,10 @@ export function updateEnemies(options) {
     enemy.phase += deltaMs / 450;
     const enemyCenter = getEntityCenter(enemy);
     const distanceToPlayer = distance(enemyCenter, playerCenter);
-    const speed = enemy.speed * getSlowFactor(enemy, deltaMs);
+    const behaviorType = enemy.behaviorType ?? enemy.type;
+    const speed = enemy.speed
+      * getSlowFactor(enemy, deltaMs)
+      * getFamilySpeedMultiplier(enemy, timeState);
     const toPlayer = normalize({
       x: playerCenter.x - enemyCenter.x,
       y: playerCenter.y - enemyCenter.y
@@ -30,12 +43,12 @@ export function updateEnemies(options) {
       if (enemy.visual) enemy.visual.facingX = enemy.facingX;
     }
 
-    if (enemy.type === 'sniper') {
+    if (behaviorType === 'sniper') {
       enemy.x -= speed * 0.35 * aggression * deltaMs / 1000;
       enemy.y += Math.sin(enemy.phase) * 35 * deltaMs / 1000;
       if (advanceTelegraph(enemy, deltaMs * aggression)) {
         setHostileVisualState(enemy, 'attack');
-        enemyProjectiles.push(createEnemyShot(enemy, player, 360, enemy.damage, '#ffcd54'));
+        enemyProjectiles.push(createEnemyShot(enemy, player, 360, enemy.damage, enemy.familyAccent ?? '#ffcd54'));
         enemy.telegraph = null;
         enemy.fireCooldownMs = randomBetween(1300, 2200);
       } else if (!enemy.telegraph) {
@@ -43,17 +56,17 @@ export function updateEnemies(options) {
         if (enemy.fireCooldownMs <= 0) {
           enemy.telegraph = createAimedTelegraph(enemy, player, {
             kind: 'sniper',
-            color: '#ffcd54',
+            color: enemy.familyAccent ?? '#ffcd54',
             chargeMs: 520,
             width: 3
           });
           setHostileVisualState(enemy, 'windup', { durationMs: enemy.telegraph.chargeMs });
         }
       }
-    } else if (enemy.type === 'dodger') {
+    } else if (behaviorType === 'dodger') {
       enemy.x += toPlayer.x * speed * 0.45 * aggression * deltaMs / 1000;
       enemy.y += (toPlayer.y * speed + Math.sin(enemy.phase) * 130) * aggression * deltaMs / 1000;
-    } else if (enemy.type === 'support') {
+    } else if (behaviorType === 'support') {
       enemy.x += toPlayer.x * speed * 0.35 * aggression * deltaMs / 1000;
       enemy.y += toPlayer.y * speed * 0.35 * aggression * deltaMs / 1000;
       enemy.specialCooldownMs -= deltaMs;
@@ -62,21 +75,21 @@ export function updateEnemies(options) {
         if (healed > 0) setHostileVisualState(enemy, 'attack');
         enemy.specialCooldownMs = 2600;
       }
-    } else if (enemy.type === 'shield_guard') {
+    } else if (behaviorType === 'shield_guard') {
       enemy.shieldActive = distanceToPlayer > 58;
       const speedFactor = enemy.shieldActive ? 0.42 : 0.82;
       enemy.x += toPlayer.x * speed * speedFactor * aggression * deltaMs / 1000;
       enemy.y += toPlayer.y * speed * speedFactor * aggression * deltaMs / 1000;
       enemy.y += Math.sin(enemy.phase) * 18 * deltaMs / 1000;
-    } else if (enemy.type === 'splitter') {
+    } else if (behaviorType === 'splitter') {
       enemy.x += toPlayer.x * speed * 0.88 * aggression * deltaMs / 1000;
       enemy.y += (toPlayer.y * speed * 0.88 + Math.sin(enemy.phase * 1.5) * 46) * aggression * deltaMs / 1000;
-    } else if (enemy.type === 'time_warper') {
+    } else if (behaviorType === 'time_warper') {
       enemy.x += toPlayer.x * speed * 0.24 * aggression * deltaMs / 1000;
       enemy.y += Math.sin(enemy.phase) * 54 * deltaMs / 1000;
       if (advanceTelegraph(enemy, deltaMs * aggression)) {
         setHostileVisualState(enemy, 'attack');
-        const shot = createEnemyShot(enemy, player, 150, enemy.damage, '#ffd166', 18);
+        const shot = createEnemyShot(enemy, player, 150, enemy.damage, enemy.familyAccent ?? '#ffd166', 18);
         shot.timeWarp = true;
         shot.lifeMs = 3800;
         enemyProjectiles.push(shot);
@@ -87,26 +100,35 @@ export function updateEnemies(options) {
         if (enemy.fireCooldownMs <= 0) {
           enemy.telegraph = createAimedTelegraph(enemy, player, {
             kind: 'time_warp',
-            color: '#5ee7ff',
+            color: enemy.familySecondary ?? '#5ee7ff',
             chargeMs: 680,
             width: 5
           });
           setHostileVisualState(enemy, 'windup', { durationMs: enemy.telegraph.chargeMs });
         }
       }
-    } else if (enemy.type === 'hazard') {
+    } else if (behaviorType === 'hazard') {
       enemy.x += toPlayer.x * speed * 0.2 * aggression * deltaMs / 1000;
       enemy.y += Math.cos(enemy.phase) * 50 * deltaMs / 1000;
       enemy.fireCooldownMs -= deltaMs * aggression;
       if (enemy.fireCooldownMs <= 0) {
         setHostileVisualState(enemy, 'attack');
-        enemyProjectiles.push(createEnemyShot(enemy, player, 180, enemy.damage, '#ff58d2', 36));
+        enemyProjectiles.push(createEnemyShot(enemy, player, 180, enemy.damage, enemy.familyAccent ?? '#ff58d2', 36));
         enemy.fireCooldownMs = 1700;
       }
     } else {
       enemy.x += toPlayer.x * speed * aggression * deltaMs / 1000;
       enemy.y += toPlayer.y * speed * aggression * deltaMs / 1000;
     }
+
+    updateBossEcosystemMinion({
+      enemy,
+      player,
+      threat,
+      deltaMs,
+      enemyProjectiles,
+      timeState
+    });
 
     enemy.x = clamp(enemy.x, -80, WORLD.width + 360);
     enemy.y = clamp(enemy.y, 28, WORLD.height - enemy.height - 28);
@@ -292,6 +314,7 @@ function updateAfterimageBoss(options) {
       boss.telegraphs = [];
       boss.fireCooldownMs = 1150 - boss.phase * 120;
     }
+
     return;
   }
 
@@ -312,6 +335,219 @@ function updateAfterimageBoss(options) {
     }
   ));
   setHostileVisualState(boss, 'windup', { durationMs: chargeMs });
+}
+
+const FAMILY_ATTACK_RULES = Object.freeze({
+  pressure_vines: Object.freeze({ chargeMs: 620, cooldownMs: 2800, speed: 205, mode: 'spread', count: 3 }),
+  life_afterimage: Object.freeze({ chargeMs: 580, cooldownMs: 2600, speed: 245, mode: 'afterimage', count: 2 }),
+  solar_sniper_lines: Object.freeze({ chargeMs: 500, cooldownMs: 2500, speed: 390, mode: 'spread', count: 3 }),
+  heat_debt: Object.freeze({ chargeMs: 540, cooldownMs: 3000, speed: 230, mode: 'radial', count: 6 }),
+  anchor_echo: Object.freeze({ chargeMs: 610, cooldownMs: 2700, speed: 310, mode: 'anchor', count: 3 }),
+  memory_barrage: Object.freeze({ chargeMs: 640, cooldownMs: 2900, speed: 255, mode: 'memory', count: 3 }),
+  gravity_split: Object.freeze({ chargeMs: 600, cooldownMs: 2850, speed: 270, mode: 'split', count: 4 }),
+  gravity_gate: Object.freeze({ chargeMs: 680, cooldownMs: 3200, speed: 240, mode: 'gate', count: 3 }),
+  entropy_overload: Object.freeze({ chargeMs: 460, cooldownMs: 2600, speed: 285, mode: 'entropy', count: 5 }),
+  protocol_collapse: Object.freeze({ chargeMs: 560, cooldownMs: 2750, speed: 300, mode: 'protocol', count: 4 }),
+  null_regent: Object.freeze({ chargeMs: 620, cooldownMs: 3100, speed: 305, mode: 'null', count: 7 })
+});
+
+function updateBossEcosystemMinion({ enemy, player, threat, deltaMs, enemyProjectiles, timeState }) {
+  const rule = FAMILY_ATTACK_RULES[enemy.familyMechanic];
+  if (!rule) return;
+
+  updateFamilyPositionRule(enemy, deltaMs);
+  sampleFamilyMemory(enemy, player, deltaMs);
+  if (!enemy.familyAbilityEnabled) return;
+
+  const aggression = threat.modifiers.enemyAggression;
+  if (enemy.familyTelegraphs.length > 0) {
+    if (!advanceTelegraphGroup(enemy, enemy.familyTelegraphs, deltaMs * aggression)) return;
+    setHostileVisualState(enemy, 'attack');
+    fireFamilyVolley(enemy, enemyProjectiles, rule);
+    enemy.familyTelegraphs = [];
+    enemy.familyCooldownMs = rule.cooldownMs;
+    return;
+  }
+
+  if (enemy.telegraph) return;
+  enemy.familyCooldownMs -= getFamilyChargeDelta(enemy, deltaMs, aggression, timeState);
+  if (enemy.familyCooldownMs > 0) return;
+
+  enemy.familyTelegraphs = createFamilyTelegraphs(enemy, player, rule);
+  const chargeMs = Math.max(...enemy.familyTelegraphs.map((telegraph) => telegraph.chargeMs));
+  enemy.fireCooldownMs = Math.max(enemy.fireCooldownMs, chargeMs + 300);
+  enemy.specialCooldownMs = Math.max(enemy.specialCooldownMs, chargeMs + 300);
+  setHostileVisualState(enemy, 'windup', { durationMs: chargeMs });
+}
+
+function getFamilySpeedMultiplier(enemy, timeState) {
+  if (enemy.familyMechanic === 'pressure_vines') {
+    return 1 + Math.min(0.4, (timeState.pressure ?? 0) * 0.07);
+  }
+  if (enemy.familyMechanic === 'entropy_overload') {
+    const missingHealth = 1 - enemy.health / Math.max(1, enemy.maxHealth);
+    return 1 + missingHealth * 0.65;
+  }
+  if (enemy.familyMechanic === 'protocol_collapse') {
+    return 1 + ((enemy.familyCycle ?? 0) % 3) * 0.06;
+  }
+  if (enemy.familyMechanic === 'null_regent') return 1.08;
+  return 1;
+}
+
+function getFamilyChargeDelta(enemy, deltaMs, aggression, timeState) {
+  let charge = deltaMs * aggression;
+  if (enemy.familyMechanic === 'pressure_vines') {
+    charge += (timeState.pressure ?? 0) * deltaMs * 0.18;
+  } else if (enemy.familyMechanic === 'heat_debt') {
+    charge += (timeState.movementDistance ?? 0) * 7 + (timeState.actionPulseMs ?? 0) * 0.7;
+  } else if (enemy.familyMechanic === 'entropy_overload') {
+    charge += deltaMs * (1 - enemy.health / Math.max(1, enemy.maxHealth)) * 0.8;
+  } else if (enemy.familyMechanic === 'null_regent') {
+    charge += (timeState.actionPulseMs ?? 0) * 0.35;
+  }
+  return charge;
+}
+
+function updateFamilyPositionRule(enemy, deltaMs) {
+  if (enemy.familyMechanic === 'gravity_split') {
+    const pole = enemy.ecosystemRole === 'assault' ? 0.2 : enemy.ecosystemRole === 'control' ? 0.8 : 0.5;
+    const targetY = WORLD.height * pole - enemy.height / 2;
+    enemy.y += (targetY - enemy.y) * Math.min(0.12, deltaMs / 1400);
+  } else if (enemy.familyMechanic === 'gravity_gate') {
+    const lane = { assault: 130, control: 300, support: 470 }[enemy.ecosystemRole] ?? 300;
+    enemy.y += (lane - enemy.y) * Math.min(0.14, deltaMs / 1100);
+  }
+}
+
+function sampleFamilyMemory(enemy, player, deltaMs) {
+  if (!['life_afterimage', 'memory_barrage'].includes(enemy.familyMechanic)) return;
+  enemy.familyMemorySampleMs = Math.max(0, (enemy.familyMemorySampleMs ?? 0) - deltaMs);
+  if (enemy.familyMemorySampleMs > 0) return;
+  enemy.familyMemory.push(getEntityCenter(player));
+  enemy.familyMemory = enemy.familyMemory.slice(-4);
+  enemy.familyMemorySampleMs = 520;
+}
+
+function createFamilyTelegraphs(enemy, player, rule) {
+  const common = {
+    kind: enemy.familyMechanic,
+    color: enemy.familyAccent,
+    chargeMs: rule.chargeMs,
+    width: 4
+  };
+
+  if (rule.mode === 'spread') {
+    return createSpreadTelegraphs(enemy, player, {
+      ...common,
+      count: rule.count,
+      spread: enemy.familyMechanic === 'solar_sniper_lines' ? Math.PI / 6 : Math.PI / 2.4
+    });
+  }
+  if (rule.mode === 'radial' || rule.mode === 'entropy') {
+    const missingHealth = 1 - enemy.health / Math.max(1, enemy.maxHealth);
+    return createRadialTelegraphs(enemy, {
+      ...common,
+      count: rule.count + (rule.mode === 'entropy' ? Math.floor(missingHealth * 3) : 0)
+    });
+  }
+  if (rule.mode === 'afterimage' || rule.mode === 'memory') {
+    const current = getEntityCenter(player);
+    const remembered = enemy.familyMemory.length > 0 ? enemy.familyMemory : [current];
+    const targets = rule.mode === 'afterimage'
+      ? [remembered[0], current]
+      : [...remembered.slice(-rule.count), current].slice(-rule.count);
+    return targets.map((target, index) => createAimedTelegraph(enemy, pointTarget(target), {
+      ...common,
+      color: index === targets.length - 1 ? enemy.familySecondary : enemy.familyAccent,
+      width: index === targets.length - 1 ? 5 : 3
+    }));
+  }
+  if (rule.mode === 'anchor') {
+    return createSpreadTelegraphs(enemy, player, {
+      ...common,
+      count: rule.count,
+      spread: Math.PI / 3
+    });
+  }
+  if (rule.mode === 'split') {
+    return createOffsetTelegraphs(enemy, player, [-0.82, -0.46, 0.46, 0.82], common);
+  }
+  if (rule.mode === 'gate') {
+    return [125, 300, 475].map((y) => createAimedTelegraph(enemy, pointTarget({ x: -120, y }), common));
+  }
+  if (rule.mode === 'protocol') {
+    const cycle = enemy.familyCycle ?? 0;
+    enemy.familyCycle = cycle + 1;
+    if (cycle % 3 === 0) return createSpreadTelegraphs(enemy, player, { ...common, count: 3, spread: Math.PI / 3 });
+    if (cycle % 3 === 1) return createRadialTelegraphs(enemy, { ...common, count: 5 });
+    return [createAimedTelegraph(enemy, player, { ...common, width: 6 })];
+  }
+  if (rule.mode === 'null') {
+    return [
+      ...createRadialTelegraphs(enemy, { ...common, count: rule.count - 1 }),
+      createAimedTelegraph(enemy, player, { ...common, color: enemy.familySecondary, width: 6 })
+    ];
+  }
+  return [createAimedTelegraph(enemy, player, common)];
+}
+
+function createOffsetTelegraphs(enemy, player, offsets, options) {
+  const source = getEntityCenter(enemy);
+  const target = getEntityCenter(player);
+  const baseAngle = Math.atan2(target.y - source.y, target.x - source.x);
+  return offsets.map((offset, index) => {
+    const angle = baseAngle + offset;
+    return createAimedTelegraph(enemy, pointTarget({
+      x: source.x + Math.cos(angle) * 900,
+      y: source.y + Math.sin(angle) * 900
+    }), {
+      ...options,
+      color: index < offsets.length / 2 ? enemy.familyAccent : enemy.familySecondary
+    });
+  });
+}
+
+function fireFamilyVolley(enemy, enemyProjectiles, rule) {
+  enemy.familyTelegraphs.forEach((telegraph, index) => {
+    const direction = normalize({ x: telegraph.x2 - telegraph.x1, y: telegraph.y2 - telegraph.y1 });
+    pushFamilyProjectile(enemy, enemyProjectiles, direction, rule.speed, {
+      familyIndex: index,
+      gravityPole: enemy.familyMechanic === 'gravity_split' ? (index < 2 ? 'north' : 'south') : undefined,
+      protocolMode: enemy.familyMechanic === 'protocol_collapse' ? (enemy.familyCycle - 1) % 3 : undefined
+    });
+    if (enemy.familyMechanic === 'anchor_echo') {
+      pushFamilyProjectile(enemy, enemyProjectiles, direction, rule.speed * 0.58, {
+        familyIndex: index,
+        echo: true,
+        color: enemy.familySecondary
+      });
+    }
+  });
+}
+
+function pushFamilyProjectile(enemy, enemyProjectiles, direction, speed, metadata = {}) {
+  const center = getEntityCenter(enemy);
+  enemyProjectiles.push({
+    owner: 'enemy',
+    x: center.x,
+    y: center.y,
+    width: metadata.echo ? 7 : 9,
+    height: metadata.echo ? 7 : 9,
+    vx: direction.x * speed,
+    vy: direction.y * speed,
+    damage: Math.max(3, Math.round(enemy.damage * 0.62)),
+    color: metadata.color ?? enemy.familyAccent,
+    lifeMs: 3400,
+    ageMs: 0,
+    familyMechanic: enemy.familyMechanic,
+    sourceEcosystemId: enemy.ecosystemId,
+    ...metadata
+  });
+}
+
+function pointTarget(point) {
+  return { x: point.x, y: point.y, width: 0, height: 0 };
 }
 
 function updateHeatDebtBoss(options) {

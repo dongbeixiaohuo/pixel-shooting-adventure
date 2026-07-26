@@ -136,6 +136,7 @@ function isGameKey(code) {
     'KeyQ',
     'KeyE',
     'KeyR',
+    'KeyC',
     'KeyU',
     'KeyI',
     'Tab',

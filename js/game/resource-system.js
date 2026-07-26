@@ -66,22 +66,23 @@ export function addGems(gems, reward) {
 export function getEnemyGemDrops(enemy, random = Math.random) {
   const drops = [];
   const rareRoll = random();
+  const behaviorType = enemy.behaviorType ?? enemy.type;
 
   if (enemy.rank === 'elite' && rareRoll < 0.04) {
     drops.push('relic');
-  } else if ((enemy.type === 'time_warper' || enemy.type === 'splitter') && rareRoll < 0.025) {
+  } else if ((behaviorType === 'time_warper' || behaviorType === 'splitter') && rareRoll < 0.025) {
     drops.push('relic');
   }
 
   if (enemy.rank === 'elite') {
-    drops.push(random() < 0.35 ? 'ultimate' : 'normal');
+    drops.push(random() < 0.33 ? 'ultimate' : 'normal');
   } else if (enemy.rank === 'support' || enemy.rank === 'hazard') {
     drops.push(random() < 0.2 ? 'advanced' : 'normal');
   } else if (random() < 0.32768) {
     drops.push('normal');
   }
 
-  if ((enemy.type === 'hazard' || enemy.type === 'time_warper') && random() < 0.25) {
+  if ((behaviorType === 'hazard' || behaviorType === 'time_warper') && random() < 0.25) {
     drops.push('shield');
   }
 
@@ -95,7 +96,9 @@ export function getBossGemDrops(level = 5) {
   return [
     { type: 'advanced', offsetX: 0, offsetY: 0 },
     { type: 'ultimate', offsetX: 24, offsetY: 12 },
+    ...(level === 5 ? [{ type: 'ultimate', offsetX: 32, offsetY: -14 }] : []),
     { type: 'shield', offsetX: 42, offsetY: 24 },
+    { type: 'shield', offsetX: 52, offsetY: -12 },
     { type: 'weapon', weaponId, offsetX: 64, offsetY: 8 }
   ];
 }

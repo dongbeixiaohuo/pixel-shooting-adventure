@@ -28,7 +28,7 @@ export const WEAPONS = {
     branchName: '奥术系',
     branchColor: '#ffcd54',
     unlockHint: '精英或第 5 关 Boss 有概率掉落。',
-    lore: '棱面会折射行动时间，把短促点射切成密集节拍。',
+    lore: '前方弧斩会切碎敌弹；每折射一枚弹体，本次近战伤害都会提高。',
     baseDamage: 7.68,
     baseCooldownMs: 180,
     baseProjectileSpeed: 1000,
@@ -36,8 +36,8 @@ export const WEAPONS = {
     color: '#d9e2f1',
     catalyst: 'speed_core',
     evolutions: [
-      { id: 'silver_tempest', name: '棱镜风暴', path: 'tempo', color: '#f3f7ff', summary: '提高弹幕密度，闪避后更适合反打。' },
-      { id: 'mirror_executioner', name: '镜刑刃', path: 'crit', color: '#ffd95a', summary: '反杀窗口内暴击更高，适合极限擦弹。' }
+      { id: 'silver_tempest', name: '棱镜风暴', path: 'tempo', color: '#f3f7ff', summary: '双重宽弧高速清弹，覆盖更广但单刃威力降低。' },
+      { id: 'mirror_executioner', name: '镜刑刃', path: 'crit', color: '#ffd95a', summary: '弧面收窄，每枚折射敌弹提供更高处决增幅。' }
     ]
   },
   pierce_lance: {
@@ -839,10 +839,18 @@ function createSummonProjectiles(stats, options, origins) {
 }
 
 function createCombatKnifeProjectiles(stats, options, direction, origins) {
-  const radius = 48 + stats.projectileSize * 2;
-  const angleOffset = (options.attackOrdinal ?? 0) % 2 === 0 ? 0.18 : -0.18;
-  const angle = Math.atan2(direction.y, direction.x) + angleOffset;
-  return origins.map((originOffset) => {
+  const radius = 58 + stats.projectileSize * 2;
+  const swingOffset = (options.attackOrdinal ?? 0) % 2 === 0 ? 0.16 : -0.16;
+  const projectileCount = Math.max(1, stats.projectileCount ?? 1);
+  const route = stats.evolutionPath;
+  const arcWidth = (route === 'tempo' ? 150 : route === 'crit' ? 118 : 132) * Math.PI / 180;
+  const parryDamageBonus = route === 'crit' ? 0.4 : route === 'tempo' ? 0.15 : 0.25;
+  const parryDamageCap = route === 'crit' ? 1.2 : route === 'tempo' ? 0.45 : 0.75;
+  const fanStep = projectileCount > 1 ? 0.32 : 0;
+  return origins.flatMap((originOffset) => Array.from({ length: projectileCount }, (_, index) => {
+    const fanOffset = (index - (projectileCount - 1) / 2) * fanStep;
+    const angleOffset = swingOffset + fanOffset;
+    const angle = Math.atan2(direction.y, direction.x) + angleOffset;
     const centerX = options.origin.x;
     const centerY = options.origin.y + originOffset;
     return {
@@ -866,16 +874,19 @@ function createCombatKnifeProjectiles(stats, options, direction, origins) {
       centerX,
       centerY,
       arcRadius: radius,
-      arcWidth: 110 * Math.PI / 180,
+      arcWidth,
       angle,
       angleOffset,
+      parriesProjectiles: true,
+      parryDamageBonus,
+      parryDamageCap,
       hitIntervalMs: Infinity,
       hitTimes: new Map(),
       evolutionPath: stats.evolutionPath,
       ageMs: 0,
       ...createAttackMetadata(stats, options, 90)
     };
-  });
+  }));
 }
 
 function createPierceLanceProjectiles(stats, options, direction, origins) {

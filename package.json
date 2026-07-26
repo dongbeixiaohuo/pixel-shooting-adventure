@@ -5,8 +5,10 @@
   "type": "module",
   "scripts": {
     "assets:visual": "node scripts/generate-visual-assets.mjs",
+    "assets:backgrounds": "node scripts/build-battlefield-backgrounds.mjs",
     "assets:characters": "node scripts/build-character-atlases.mjs",
     "assets:character-sheet": "node scripts/render-character-contact-sheet.mjs",
+    "assets:ecosystem-sheet": "node scripts/render-boss-ecosystem-sheet.mjs",
     "assets:signatures": "node scripts/render-weapon-signatures.mjs",
     "assets:audio": "node scripts/generate-audio-assets.mjs",
     "assets:verify": "node scripts/verify-asset-pack.mjs",

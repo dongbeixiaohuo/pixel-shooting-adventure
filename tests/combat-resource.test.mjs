@@ -96,6 +96,10 @@ test('boss drops rotate weapon branch gems by boss tier', () => {
 
   assert.equal(firstBossDrops.find((drop) => drop.type === 'weapon')?.weaponId, 'combat_knife');
   assert.equal(secondBossDrops.find((drop) => drop.type === 'weapon')?.weaponId, 'pierce_lance');
+  assert.equal(firstBossDrops.filter((drop) => drop.type === 'ultimate').length, 2);
+  assert.equal(secondBossDrops.filter((drop) => drop.type === 'ultimate').length, 1);
+  assert.equal(firstBossDrops.filter((drop) => drop.type === 'shield').length, 2);
+  assert.equal(secondBossDrops.filter((drop) => drop.type === 'shield').length, 2);
 });
 
 test('enemy gem drop policy is deterministic when random is injected', () => {

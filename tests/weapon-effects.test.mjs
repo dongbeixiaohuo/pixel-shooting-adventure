@@ -211,6 +211,65 @@ test('physical and gun builders create six distinct attack geometries', () => {
   assert.equal(Math.sign(swingA.angleOffset), -Math.sign(swingB.angleOffset));
 });
 
+test('combat knife cuts hostile bullets and converts the parry into close-range damage', () => {
+  const blade = createProjectiles({
+    weaponId: 'combat_knife',
+    level: 1,
+    origin: { x: 100, y: 100 },
+    direction: { x: 1, y: 0 },
+    targetPoint: { x: 180, y: 100 },
+    attackId: 'knife:parry',
+    attackOrdinal: 2
+  })[0];
+  const baseDamage = blade.damage;
+  const engine = Object.create(GameEngine.prototype);
+  Object.assign(engine, {
+    player: { x: 82, y: 82, width: 36, height: 36 },
+    playerProjectiles: [blade],
+    enemyProjectiles: [
+      { x: 146, y: 96, width: 8, height: 8, damage: 8 },
+      { x: 12, y: 96, width: 8, height: 8, damage: 8 }
+    ],
+    enemies: [],
+    boss: null,
+    worldTimeMs: 0,
+    fireClockMs: 0,
+    weaponTriggers: { recordHit() {}, drain: () => [] },
+    weaponEffects: { emit() {} },
+    particles: { burst() {}, shockwave() {}, text() {} },
+    audio: { playWeaponSpecial() {} },
+    screenImpact: { intensity: 0, remainingMs: 0, durationMs: 0, color: '#fff' }
+  });
+
+  engine.handlePlayerProjectiles();
+
+  assert.equal(blade.parriesProjectiles, true);
+  assert.equal(engine.enemyProjectiles.length, 1);
+  assert.equal(engine.enemyProjectiles[0].x, 12);
+  assert.ok(blade.damage > baseDamage);
+});
+
+test('combat knife routes trade storm coverage for execution parry power', () => {
+  const make = (evolutionRouteId) => createProjectiles({
+    weaponId: 'combat_knife',
+    level: 5,
+    origin: { x: 100, y: 100 },
+    direction: { x: 1, y: 0 },
+    targetPoint: { x: 180, y: 100 },
+    attackId: `knife:${evolutionRouteId ?? 'base'}`,
+    attackOrdinal: 2,
+    modifiers: { evolutionRouteId }
+  });
+  const base = make(null);
+  const storm = make('silver_tempest');
+  const executioner = make('mirror_executioner');
+
+  assert.equal(base[0].parriesProjectiles, true);
+  assert.equal(storm.length, 2);
+  assert.ok(storm[0].arcWidth > executioner[0].arcWidth);
+  assert.ok(executioner[0].parryDamageBonus > base[0].parryDamageBonus);
+});
+
 test('rune mirror return bite and pulse marks emit one scheduled finisher', () => {
   const triggers = new WeaponTriggerSystem();
   const target = { x: 100, y: 100, width: 20, height: 20, health: 100 };

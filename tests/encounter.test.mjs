@@ -19,8 +19,9 @@ test('normal levels generate enemies without a boss', () => {
   assert.equal(encounter.theme.protocol, '生命协议');
   assert.equal(encounter.boss, null);
   assert.ok(encounter.enemies.length >= 5);
-  assert.equal(encounter.recipeId, 'sniper_intro');
-  assert.ok(encounter.enemies.some((enemy) => enemy.type === 'sniper'));
+  assert.equal(encounter.recipeId, 'thorn_court_stage_4');
+  assert.equal(encounter.ecosystemId, 'thorn_court');
+  assert.ok(encounter.enemies.some((enemy) => enemy.type === 'spore_chanter'));
   assert.ok(encounter.message.includes('第 4 关'));
 });
 
@@ -32,7 +33,8 @@ test('the fifth level generates the greenwood mid boss', () => {
   assert.equal(encounter.boss.name, '藤冠猎手');
   assert.equal(encounter.boss.archetype, 'rhythm_gatekeeper');
   assert.equal(encounter.boss.visualId, 'rhythm_gatekeeper');
-  assert.equal(encounter.recipeId, 'rhythm_gatekeeper');
+  assert.equal(encounter.recipeId, 'thorn_court_boss');
+  assert.equal(encounter.ecosystemId, 'thorn_court');
   assert.ok(encounter.enemies.length >= 4);
   assert.ok(encounter.message.includes('出现'));
   assert.equal(encounter.boss.facingX, -1);
@@ -55,22 +57,20 @@ test('the tenth level generates the greenwood chapter boss', () => {
   assert.equal(encounter.boss.visualId, 'forest_guardian');
 });
 
-test('priority lanes combine support and shield enemies before time warpers', () => {
+test('verdant core combines all three family forms before its boss', () => {
   const encounter = buildEncounter({ level: 8, mode: 'normal' });
   const types = new Set(encounter.enemies.map((enemy) => enemy.type));
 
-  assert.equal(encounter.recipeId, 'priority_lanes');
-  assert.ok(types.has('support'));
-  assert.ok(types.has('shield_guard'));
+  assert.equal(encounter.recipeId, 'verdant_core_stage_3');
+  assert.deepEqual(types, new Set(['bark_colossus', 'rebirth_pod', 'sap_caretaker']));
 });
 
-test('time pollution intro combines time warpers with speed pressure', () => {
+test('boss rehearsal keeps the family roster and matching boss mechanic', () => {
   const encounter = buildEncounter({ level: 9, mode: 'normal' });
-  const types = new Set(encounter.enemies.map((enemy) => enemy.type));
 
-  assert.equal(encounter.recipeId, 'time_pollution_intro');
-  assert.ok(types.has('time_warper'));
-  assert.ok(types.has('speedster'));
+  assert.equal(encounter.recipeId, 'verdant_core_stage_4');
+  assert.equal(encounter.environmentRule, 'life_afterimage');
+  assert.ok(encounter.enemies.every((enemy) => enemy.familyMechanic === 'life_afterimage'));
 });
 
 test('survival encounters scale enemy count faster than normal mode', () => {
@@ -132,18 +132,18 @@ test('levels 16 through 55 use authored encounter recipes instead of one fallbac
 
   assert.ok(encounters.every((encounter) => encounter.recipeId !== 'late_cycle'));
   assert.ok(encounters.every((encounter) => typeof encounter.environmentRule === 'string'));
-  assert.ok(recipeIds.size >= 16, `expected at least 16 authored late-game recipes, received ${recipeIds.size}`);
-  assert.equal(encounters.find((encounter) => encounter.boss?.timeRule === 'heat_debt').recipeId, 'heat_debt_trial');
-  assert.equal(encounters.at(-1).recipeId, 'null_regent_trial');
+  assert.equal(recipeIds.size, 40);
+  assert.equal(encounters.find((encounter) => encounter.boss?.timeRule === 'heat_debt').recipeId, 'heat_ledger_boss');
+  assert.equal(encounters.at(-1).recipeId, 'null_court_boss');
 });
 
 test('late chapter environment rules change enemy combat properties', () => {
   const solar = buildEncounter({ level: 18, mode: 'normal' });
   const gravity = buildEncounter({ level: 38, mode: 'normal' });
 
-  assert.equal(solar.environmentRule, 'heat_lanes');
-  assert.equal(gravity.environmentRule, 'gravity_lanes');
-  assert.ok(solar.enemies.every((enemy) => enemy.encounterRule === 'heat_lanes'));
-  assert.ok(gravity.enemies.every((enemy) => enemy.encounterRule === 'gravity_lanes'));
+  assert.equal(solar.environmentRule, 'heat_debt');
+  assert.equal(gravity.environmentRule, 'gravity_gate');
+  assert.ok(solar.enemies.every((enemy) => enemy.encounterRule === 'heat_debt'));
+  assert.ok(gravity.enemies.every((enemy) => enemy.encounterRule === 'gravity_gate'));
   assert.notEqual(solar.enemies[0].fireCooldownMs, gravity.enemies[0].fireCooldownMs);
 });

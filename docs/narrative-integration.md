@@ -49,6 +49,17 @@
 - 敌人名称可以先服务第一章，但能力标签必须保持系统含义，例如 `shield`、`split`、`time_warp`，不要把设定名当作逻辑分支条件。
 - 宝石显示名不写在 `GEM_META`，由 `GEM_LABELS` 解决；`GEM_META` 只处理可视化。
 
+### battlefield background
+
+战场背景层由 `js/game/battlefield-background-data.js`、`js/game/battlefield-background-renderer.js` 和 `scripts/build-battlefield-backgrounds.mjs` 组成。它把 Boss 生态与五关递进转成底图、环境动画和 Boss 竞技场反馈。
+
+- `getBattlefieldBackground(level)` 只按 `boss-ecosystem-data` 的生态和阶段寻址，不重新定义关卡归属。
+- 每套生态固定按抵达、结构加入、系统启动、Boss 侵染、专属竞技场五个阶段推进。
+- 环境动画只消费 `worldTimeMs`；世界冻结时保持当前位置，不能改用真实时间继续漂移，也不能在冻结瞬间隐藏。
+- Boss 阶段只增强第五关的场地反馈，不改变碰撞、伤害或安全区规则。
+- 当前完成第 1-5 关藤冠狩庭；第 6-55 关继续使用 `Renderer.drawBackground` 的章节主题兜底，直到对应资产整套完成。
+- 场景中央战斗带保持低对比度，边缘构件不能伪装成可碰撞墙体；敌弹、预警、宝石和角色始终高于背景层。
+
 ### encounter
 
 遭遇层包括 `js/game/encounter-grammar.js` 和 `js/game/encounter-system.js`。它负责把关卡号、模式、章节主题转换为敌人组合、Boss 和关卡消息。
@@ -94,7 +105,7 @@ UI 层包括 `index.html`、`style.css`、`js/game/ui-controller.js`，以及 `g
 - 消息行展示关卡引导、Boss 出现、Boss 死亡台词、记忆碎片解锁、宝石/武器升级反馈。
 - 升级面板展示宝石叙事名称、持有/需求/缺口、掉落来源、当前与下一等级数值、流派、协议密钥、进化路线和不可逆最终专精。
 - 游戏快照包含 `chapter`、`latestMemory`、`weapon`、`impact`、`upgradeReadiness` 等字段，供 UI 消费。
-- 首次拾取新武器继承当前武器等级减一且最低为 Lv.1；15 张揭晓图负责入手展示，15 把武器各有独立六状态玩家图集。当前 26 张高精度角色图集、553 个动画帧覆盖全部玩家武器、10 类普通敌人和藤冠猎手，原有 75 个换装帧只作为加载后备。
+- 首次拾取新武器继承当前武器等级减一且最低为 Lv.1；15 张揭晓图负责入手展示，15 把武器各有独立六状态玩家图集。当前 69 张高精度角色图集、1411 个动画帧覆盖全部玩家武器、10 个底层敌人原型、33 个 Boss 专属小怪和 11 场 Boss，原有 75 个换装帧只作为加载后备。
 - 69 条 WAV 通过武器、命中、UI、事件四类总线播放；持续伤害只在脉冲边界发声，避免逐帧叠音。
 
 边界要求：
@@ -152,7 +163,7 @@ npm test
 - `getChapterTheme` 输出渲染所需字段：章节名、区域、协议、颜色、Boss。
 - `getBossSpecForLevel` 输出 Boss 名称、原型、时间规则；`enemy-ai-system` 必须消费时间规则并生成对应攻击模式。
 - `GEM_LABELS` 与 `getGemName` 返回一致。
-- 1-55 关遭遇配方存在且 Boss 关返回 Boss，16-55 关不得退回单一后期循环。
+- 1-55 关遭遇配方存在且 Boss 关返回 Boss；每 5 关只能使用当前 Boss 生态的 3 种专属小怪，并依次完成单类引入、双类制约、三类补齐、组合演练和 Boss 会考。
 - 资源掉落不会产生未知宝石类型，武器棱核必须携带有效 `weaponId`。
 
 ### 浏览器烟测

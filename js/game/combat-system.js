@@ -171,6 +171,52 @@ export function resolvePlayerProjectileHits(options) {
   return { bossDefeated };
 }
 
+export function resolveProjectileParries({
+  playerProjectiles = [],
+  enemyProjectiles = [],
+  onParry
+} = {}) {
+  let parriedCount = 0;
+  let empoweredBlades = 0;
+
+  for (const blade of playerProjectiles) {
+    if (!blade.parriesProjectiles || blade.collides === false) {
+      continue;
+    }
+
+    let bladeParries = 0;
+    for (let index = enemyProjectiles.length - 1; index >= 0; index -= 1) {
+      const hostileProjectile = enemyProjectiles[index];
+      if (hostileProjectile.parryable === false || hostileProjectile.collides === false) {
+        continue;
+      }
+      if (!projectileIntersectsTarget(blade, hostileProjectile)) {
+        continue;
+      }
+
+      enemyProjectiles.splice(index, 1);
+      bladeParries += 1;
+      parriedCount += 1;
+      onParry?.({ blade, hostileProjectile });
+    }
+
+    if (bladeParries <= 0) {
+      continue;
+    }
+
+    blade.parryBaseDamage ??= blade.damage;
+    blade.parriedProjectileCount = (blade.parriedProjectileCount ?? 0) + bladeParries;
+    const damageBonus = Math.min(
+      blade.parryDamageCap ?? 0.75,
+      blade.parriedProjectileCount * (blade.parryDamageBonus ?? 0.25)
+    );
+    blade.damage = Math.ceil(blade.parryBaseDamage * (1 + damageBonus));
+    empoweredBlades += 1;
+  }
+
+  return { parriedCount, empoweredBlades };
+}
+
 export function getProjectileDamageAgainstEnemy(enemy, damage) {
   const cursedDamage = (enemy.curseMs ?? 0) > 0
     ? Math.ceil(damage * (enemy.damageTakenMultiplier ?? 1))
@@ -506,7 +552,7 @@ export function createSplitChildren(enemy) {
       maxHealth: childHealth,
       speed: enemy.speed * 1.28,
       damage: Math.max(4, Math.round(enemy.damage * 0.62)),
-      color: '#66faff',
+      color: enemy.familySecondary ?? '#66faff',
       splitChildren: 0,
       splitGeneration: generation + 1,
       visualScale: 0.62,
@@ -514,6 +560,10 @@ export function createSplitChildren(enemy) {
       shieldDamageReduction: 0,
       fireCooldownMs: 1400 + index * 160,
       specialCooldownMs: 2200,
+      familyCooldownMs: 2400 + index * 180,
+      familyAbilityEnabled: false,
+      familyTelegraphs: [],
+      familyMemory: [],
       phase: enemy.phase + index * 0.7,
       facingX,
       visual: createHostileVisual(x, y, facingX)

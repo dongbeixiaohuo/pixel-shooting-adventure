@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-07-26T13:49:00.249Z",
+  "generatedAt": "2026-07-26T16:35:05.221Z",
   "methodology": "production attack state machine + projectile motion/collision + weapon triggers + enemy AI/incoming damage + production encounter drops/upgrades",
   "summary": {
     "converged": 108,
     "total": 108,
     "progress": 1,
-    "durationMs": 791
+    "durationMs": 857
   },
   "metrics": [
     {
@@ -1737,7 +1737,7 @@
     },
     {
       "id": "B.level29KiteDamageTaken",
-      "value": 53.125,
+      "value": 43.375,
       "target": [
         25,
         160
@@ -1746,15 +1746,15 @@
       "converged": true,
       "deviation": 0,
       "details": {
-        "mean": 53.125,
-        "p50": 56,
-        "min": 28,
-        "max": 85
+        "mean": 43.375,
+        "p50": 37,
+        "min": 21,
+        "max": 73
       }
     },
     {
       "id": "B.level29FirstHitSeconds",
-      "value": 2.2,
+      "value": 2.24,
       "target": [
         2,
         8
@@ -1763,15 +1763,15 @@
       "converged": true,
       "deviation": 0,
       "details": {
-        "mean": 2.2,
-        "p50": 2.15,
-        "min": 1.934,
-        "max": 2.434
+        "mean": 2.24,
+        "p50": 2.134,
+        "min": 2.067,
+        "max": 2.45
       }
     },
     {
       "id": "B.level49PeakThreatBodies",
-      "value": 20.844,
+      "value": 22.938,
       "target": [
         16,
         30
@@ -1780,15 +1780,15 @@
       "converged": true,
       "deviation": 0,
       "details": {
-        "mean": 20.844,
-        "p50": 20.75,
-        "min": 20.5,
-        "max": 21.75
+        "mean": 22.938,
+        "p50": 23,
+        "min": 21.25,
+        "max": 24
       }
     },
     {
       "id": "C.speedMaxLevel",
-      "value": 6,
+      "value": 5,
       "target": [
         4,
         12
@@ -1797,8 +1797,8 @@
       "converged": true,
       "deviation": 0,
       "details": {
-        "mean": 5.89,
-        "p50": 6,
+        "mean": 5.025,
+        "p50": 5,
         "p90": 6,
         "min": 4,
         "max": 7
@@ -1806,7 +1806,7 @@
     },
     {
       "id": "C.bulletSizeMaxLevel",
-      "value": 5,
+      "value": 4,
       "target": [
         3,
         10
@@ -1815,16 +1815,16 @@
       "converged": true,
       "deviation": 0,
       "details": {
-        "mean": 5.228,
-        "p50": 5,
+        "mean": 4.283,
+        "p50": 4,
         "p90": 6,
-        "min": 4,
+        "min": 3,
         "max": 7
       }
     },
     {
       "id": "C.weaponMaxLevel",
-      "value": 10,
+      "value": 9,
       "target": [
         6,
         14
@@ -1833,16 +1833,16 @@
       "converged": true,
       "deviation": 0,
       "details": {
-        "mean": 10.258,
-        "p50": 10,
-        "p90": 12,
+        "mean": 8.768,
+        "p50": 9,
+        "p90": 10,
         "min": 7,
-        "max": 14
+        "max": 12
       }
     },
     {
       "id": "C.shootingSpeedMaxLevel",
-      "value": 12,
+      "value": 11,
       "target": [
         10,
         22
@@ -1851,11 +1851,11 @@
       "converged": true,
       "deviation": 0,
       "details": {
-        "mean": 12.193,
-        "p50": 12,
-        "p90": 14,
-        "min": 10,
-        "max": 16
+        "mean": 11.118,
+        "p50": 11,
+        "p90": 13,
+        "min": 8,
+        "max": 17
       }
     },
     {
@@ -1869,16 +1869,16 @@
       "converged": true,
       "deviation": 0,
       "details": {
-        "mean": 9.278,
+        "mean": 10.275,
         "p50": 9,
-        "p90": 11,
+        "p90": 14,
         "min": 7,
-        "max": 13
+        "max": 25
       }
     },
     {
       "id": "C.shieldMaxLevel",
-      "value": 12,
+      "value": 14,
       "target": [
         5,
         15
@@ -1887,16 +1887,16 @@
       "converged": true,
       "deviation": 0,
       "details": {
-        "mean": 12.038,
-        "p50": 12,
-        "p90": 14,
-        "min": 10,
-        "max": 16
+        "mean": 14.385,
+        "p50": 14,
+        "p90": 15,
+        "min": 13,
+        "max": 15
       }
     },
     {
       "id": "C.evolutionReadyLevel",
-      "value": 10,
+      "value": 9,
       "target": [
         6,
         14
@@ -1905,11 +1905,11 @@
       "converged": true,
       "deviation": 0,
       "details": {
-        "mean": 10.258,
-        "p50": 10,
-        "p90": 12,
+        "mean": 8.768,
+        "p50": 9,
+        "p90": 10,
         "min": 7,
-        "max": 14
+        "max": 12
       }
     },
     {
@@ -1923,7 +1923,7 @@
       "converged": true,
       "deviation": 0,
       "details": {
-        "mean": 7.618,
+        "mean": 7.79,
         "p50": 8,
         "p90": 8,
         "min": 6,
@@ -1932,7 +1932,7 @@
     },
     {
       "id": "C.ultimatePortfolioMaxLevel",
-      "value": 16,
+      "value": 17,
       "target": [
         14,
         25
@@ -1941,16 +1941,16 @@
       "converged": true,
       "deviation": 0,
       "details": {
-        "mean": 15.813,
-        "p50": 16,
-        "p90": 18,
-        "min": 13,
-        "max": 23
+        "mean": 16.688,
+        "p50": 17,
+        "p90": 20,
+        "min": 11,
+        "max": 24
       }
     },
     {
       "id": "C.masteryBuildReadyLevel",
-      "value": 11,
+      "value": 14,
       "target": [
         8,
         18
@@ -1959,16 +1959,16 @@
       "converged": true,
       "deviation": 0,
       "details": {
-        "mean": 10.538,
-        "p50": 11,
-        "p90": 12,
-        "min": 7,
-        "max": 14
+        "mean": 13.108,
+        "p50": 14,
+        "p90": 19,
+        "min": 8,
+        "max": 26
       }
     },
     {
       "id": "C.weaponShortfallAtLevel5",
-      "value": 5.653,
+      "value": 6,
       "target": [
         1,
         6
@@ -1977,15 +1977,15 @@
       "converged": true,
       "deviation": 0,
       "details": {
-        "mean": 5.653,
+        "mean": 6,
         "p50": 6,
-        "min": 3,
-        "max": 7
+        "min": 6,
+        "max": 6
       }
     },
     {
       "id": "D.rewardRatio",
-      "value": 0.964,
+      "value": 0.978,
       "target": [
         0.6,
         1.1
@@ -1997,7 +1997,7 @@
     },
     {
       "id": "D.riskRatio",
-      "value": 5.895,
+      "value": 2.404,
       "target": [
         1.2,
         8
@@ -2009,7 +2009,7 @@
     },
     {
       "id": "D.utilityRatio",
-      "value": 0.277,
+      "value": 0.595,
       "target": [
         0.15,
         0.75
@@ -2019,18 +2019,18 @@
       "deviation": 0,
       "details": {
         "stationary": {
-          "reward": 20.026,
-          "damageTaken": 303.6,
-          "kills": 18,
-          "damageDealt": 845.95,
-          "worldSeconds": 23.396
+          "reward": 14.67,
+          "damageTaken": 101.7,
+          "kills": 13.6,
+          "damageDealt": 1072.68,
+          "worldSeconds": 23.382
         },
         "kite": {
-          "reward": 20.784,
-          "damageTaken": 51.5,
-          "kills": 19.7,
-          "damageDealt": 909.73,
-          "worldSeconds": 25.432
+          "reward": 15,
+          "damageTaken": 42.3,
+          "kills": 14,
+          "damageDealt": 1095,
+          "worldSeconds": 26.077
         }
       }
     }

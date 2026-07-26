@@ -1817,9 +1817,10 @@ test('stationary held fire can keep shooting on the weapon rhythm clock', () => 
   assert.ok(engine.playerProjectiles.length >= 2);
 });
 
-test('cinematic mode toggles a low-noise presentation state for recording clips', () => {
+test('cinematic mode requires a deliberate shortcut so combat input cannot hide the HUD', () => {
   const engine = Object.create(GameEngine.prototype);
   let message = '';
+  let shiftDown = false;
   engine.state = 'playing';
   engine.paused = false;
   engine.upgradeOpen = false;
@@ -1827,7 +1828,7 @@ test('cinematic mode toggles a low-noise presentation state for recording clips'
   engine.presentationMode = false;
   engine.input = {
     consume: (code) => code === 'KeyC',
-    isAnyDown: () => false
+    isAnyDown: () => shiftDown
   };
   engine.ui = {};
   engine.setMessage = (next) => {
@@ -1836,8 +1837,23 @@ test('cinematic mode toggles a low-noise presentation state for recording clips'
 
   engine.handleGlobalInput();
 
+  assert.equal(engine.presentationMode, false);
+
+  shiftDown = true;
+  engine.handleGlobalInput();
+
   assert.equal(engine.presentationMode, true);
   assert.match(message, /传播模式/);
+});
+
+test('recording mode control stays outside the live combat HUD', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const hud = html.match(/<section class="hud"[\s\S]*?<\/section>/)?.[0] ?? '';
+  const pauseMenu = html.match(/<section id="pauseMenu"[\s\S]*?<\/section>/)?.[0] ?? '';
+
+  assert.doesNotMatch(hud, /id="toggleCinematicBtn"/);
+  assert.match(pauseMenu, /id="toggleCinematicBtn"/);
+  assert.match(html, /Shift\+C：录屏净屏/);
 });
 
 test('perfect dodge counter window empowers the next shot instead of only showing text', () => {

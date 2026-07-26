@@ -142,6 +142,55 @@ export function animateBossConcept(source, options) {
   return output;
 }
 
+export function styleEnemyVariantAtlas(source, options) {
+  const output = new PNG({ width: source.width, height: source.height });
+  const accent = hexToRgb(options.accent);
+  const secondary = hexToRgb(options.secondary);
+  const dark = [6, 16, 25];
+
+  for (let index = 0; index < source.data.length; index += 4) {
+    const alpha = source.data[index + 3];
+    if (alpha === 0) continue;
+    const sourceColor = [source.data[index], source.data[index + 1], source.data[index + 2]];
+    const luminance = sourceColor[0] * 0.21 + sourceColor[1] * 0.72 + sourceColor[2] * 0.07;
+    const target = luminance > 155 ? secondary : luminance < 48 ? dark : accent;
+    const amount = luminance > 155 ? 0.52 : luminance < 48 ? 0.2 : 0.4;
+    const color = blendColor(sourceColor, target, amount);
+    output.data[index] = color[0];
+    output.data[index + 1] = color[1];
+    output.data[index + 2] = color[2];
+    output.data[index + 3] = alpha;
+  }
+
+  for (const [stateName, state] of Object.entries(options.spec.states)) {
+    state.frames.forEach((column, frameIndex) => {
+      const frame = {
+        left: column * options.spec.frameWidth,
+        top: state.row * options.spec.frameHeight,
+        width: options.spec.frameWidth,
+        height: options.spec.frameHeight
+      };
+      const bounds = findOpaqueBounds(output, {
+        left: frame.left,
+        right: frame.left + frame.width - 1,
+        top: frame.top,
+        bottom: frame.top + frame.height - 1
+      }, 1);
+      drawEnemyVariantMotif(output, frame, bounds, {
+        motif: options.motif,
+        slot: options.slot,
+        stateName,
+        frameIndex,
+        accent,
+        secondary,
+        dark
+      });
+    });
+  }
+
+  return output;
+}
+
 export function buildAtlasMetadata(spec) {
   const frames = {};
   for (const [stateName, state] of Object.entries(spec.states)) {
@@ -452,6 +501,115 @@ function drawBossStateEffects(output, frame, spec, stateName, index, pose, accen
         fragment % 2 ? secondary : accent
       );
     }
+  }
+}
+
+function drawEnemyVariantMotif(output, frame, bounds, options) {
+  const centerX = Math.round((bounds.left + bounds.right) / 2);
+  const top = bounds.top;
+  const bottom = bounds.bottom;
+  const left = bounds.left;
+  const right = bounds.right;
+  const unit = frame.width >= 40 ? 2 : 1;
+  const pulse = options.frameIndex % 2 === 0 ? options.accent : options.secondary;
+  const line = (x1, y1, x2, y2, color = pulse, width = unit) => {
+    drawPixelLine(output, frame, x1, y1, x2, y2, width + 2, options.dark);
+    drawPixelLine(output, frame, x1, y1, x2, y2, width, color);
+  };
+  const mark = (x, y, color = pulse, size = unit + 1) => {
+    plotBlock(output, frame, x, y, size + 2, options.dark);
+    plotBlock(output, frame, x, y, size, color);
+  };
+
+  if (options.motif === 'thorns') {
+    line(left + 3, top + 5, left - 3 - options.slot, top - 4 - options.slot);
+    line(right - 3, top + 5, right + 3 + options.slot, top - 5 + options.slot);
+    line(centerX, top + 3, centerX + options.slot - 1, top - 6, options.secondary);
+  } else if (options.motif === 'crown') {
+    line(centerX - 7, top + 1, centerX + 7, top + 1, options.accent);
+    for (const offset of [-6, 0, 6]) {
+      line(centerX + offset, top + 1, centerX + offset + (offset === 0 ? options.slot - 1 : Math.sign(offset)), top - 6 - (offset === 0 ? 2 : 0), options.secondary);
+    }
+  } else if (options.motif === 'solar_fins') {
+    line(left + 2, top + 8, left - 7 - options.slot, top + 3, options.secondary);
+    line(right - 2, top + 8, right + 7 + options.slot, top + 3, options.secondary);
+    line(centerX, top + 3, centerX, top - 7 - options.slot, options.accent);
+    mark(centerX, Math.round((top + bottom) / 2), options.secondary);
+  } else if (options.motif === 'furnace') {
+    line(left + 4, top + 7, left + 2, top - 5 - options.slot, options.secondary, unit + 1);
+    line(right - 4, top + 7, right - 2, top - 5 + options.slot, options.secondary, unit + 1);
+    mark(centerX, Math.round(top + bounds.height * 0.55), options.accent, unit + 2);
+  } else if (options.motif === 'anchor') {
+    drawPixelRing(output, frame, centerX, top - 3, 4 + options.slot, options.dark, unit + 2);
+    drawPixelRing(output, frame, centerX, top - 3, 4 + options.slot, options.secondary, unit);
+    line(centerX, top + 1, centerX, bottom - 1, options.accent);
+    line(centerX, bottom - 2, centerX - 6, bottom - 7, options.secondary);
+    line(centerX, bottom - 2, centerX + 6, bottom - 7, options.secondary);
+  } else if (options.motif === 'memory_fins') {
+    line(left + 3, top + 8, left - 8 - options.slot, top + 2, options.secondary);
+    line(left + 3, top + 9, left - 7, top + 14 + options.slot, options.accent);
+    line(right - 2, bottom - 8, right + 7 + options.slot, bottom - 2, options.secondary);
+  } else if (options.motif === 'twin_poles') {
+    line(left + 4, top + 5, left + 1 - options.slot, top - 7, options.accent);
+    line(right - 4, bottom - 5, right + 1 + options.slot, bottom + 6, options.secondary);
+    mark(centerX - 3, top + 5, options.accent);
+    mark(centerX + 3, top + 5, options.secondary);
+  } else if (options.motif === 'gate_plates') {
+    drawPlate(output, frame, left - 5 - options.slot, top + 6, bottom - 4, options.dark, options.accent, unit);
+    drawPlate(output, frame, right + 5 + options.slot, top + 6, bottom - 4, options.dark, options.secondary, unit);
+    line(centerX - 5, top - 4, centerX + 5, top - 4, options.secondary, unit + 1);
+  } else if (options.motif === 'entropy_spikes') {
+    const anchors = [left + 3, centerX - 4, centerX + 3, right - 3];
+    anchors.forEach((x, index) => line(
+      x,
+      top + 5,
+      x + (index % 2 ? 3 : -3) + options.slot,
+      top - 5 - (index % 3),
+      index % 2 ? options.secondary : options.accent
+    ));
+    line(right - 2, Math.round((top + bottom) / 2), right + 7, Math.round((top + bottom) / 2) - 3, options.secondary);
+  } else if (options.motif === 'protocol_mask') {
+    line(left + 2, top + 5, left - 4 - options.slot, top - 5, options.secondary);
+    line(centerX - 6, top + 7, centerX + 6, top + 7, options.accent, unit + 1);
+    mark(centerX + (options.slot - 1) * 3, top + 7, options.secondary, unit + 1);
+  } else if (options.motif === 'null_crown') {
+    drawPixelRing(output, frame, centerX, top - 4 - options.slot, 7, options.dark, unit + 2);
+    drawPixelRing(output, frame, centerX, top - 4 - options.slot, 7, options.secondary, unit);
+    line(left + 2, bottom - 7, left - 5, bottom + 3, options.accent);
+    line(right - 2, bottom - 7, right + 5, bottom + 3, options.accent);
+  }
+
+  if (options.stateName === 'windup') {
+    drawPixelRing(output, frame, centerX, Math.round((top + bottom) / 2), 7 + options.frameIndex * 2, pulse, unit);
+  } else if (options.stateName === 'attack') {
+    line(right - 1, Math.round((top + bottom) / 2), right + 4 + options.frameIndex * 2, Math.round((top + bottom) / 2), options.secondary);
+  } else if (options.stateName === 'hurt') {
+    mark(centerX - 4 + options.frameIndex * 8, top + 3, [255, 111, 92]);
+  } else if (options.stateName === 'death' && options.frameIndex > 0) {
+    mark(centerX + (options.frameIndex % 3 - 1) * 5, top - options.frameIndex, options.secondary);
+  }
+}
+
+function drawPlate(output, frame, centerX, top, bottom, outline, fill, unit) {
+  const width = unit + 4;
+  for (let y = top; y <= bottom; y += unit + 1) {
+    plotBlock(output, frame, centerX, y, width + 2, outline);
+    plotBlock(output, frame, centerX, y, width, fill);
+  }
+}
+
+function drawPixelRing(output, frame, centerX, centerY, radius, color, size) {
+  const points = Math.max(12, Math.round(radius * 5));
+  for (let index = 0; index < points; index += 1) {
+    const angle = index / points * Math.PI * 2;
+    plotBlock(
+      output,
+      frame,
+      Math.round(centerX + Math.cos(angle) * radius),
+      Math.round(centerY + Math.sin(angle) * radius * 0.62),
+      size,
+      color
+    );
   }
 }
 

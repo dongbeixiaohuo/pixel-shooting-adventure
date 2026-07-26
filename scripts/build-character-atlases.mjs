@@ -8,7 +8,8 @@ import {
   animateBossConcept,
   buildAtlasMetadata,
   normalizeAtlas,
-  normalizePackedAtlas
+  normalizePackedAtlas,
+  styleEnemyVariantAtlas
 } from './lib/character-atlas-tools.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -34,9 +35,11 @@ for (const job of CHARACTER_ATLAS_JOBS) {
     rowSources,
     ...(job.conceptAnimation ?? {})
   };
-  const atlas = job.conceptAnimation
-    ? animateBossConcept(source, atlasOptions)
-    : (job.packedRows ? normalizePackedAtlas : normalizeAtlas)(source, atlasOptions);
+  const atlas = job.variantStyle
+    ? styleEnemyVariantAtlas(source, { ...atlasOptions, ...job.variantStyle })
+    : job.conceptAnimation
+      ? animateBossConcept(source, atlasOptions)
+      : (job.packedRows ? normalizePackedAtlas : normalizeAtlas)(source, atlasOptions);
   const outputPath = resolve(ROOT, job.output);
   const metadataPath = resolve(ROOT, job.metadata);
   await mkdir(dirname(outputPath), { recursive: true });
