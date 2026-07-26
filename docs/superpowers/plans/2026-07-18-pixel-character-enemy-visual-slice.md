@@ -1,6 +1,6 @@
 # 像素角色与敌人视觉垂直切片 Implementation Plan
 
-> **执行状态（2026-07-26）：原始范围已完成并合入 `main`。** 原始五对象切片由 `f2ce127` 至 `9c69181` 完成，后续在 `4584251` 扩展到全部 10 类普通敌人，并进一步补齐全部 15 把玩家武器。运行时现有 26 张高精度角色图集、553 个动画帧，完整自动测试基线为 259 项通过。下方未勾选框保留原始执行配方，不再作为当前进度跟踪器；当前权威状态见 [`../../implementation-progress.md`](../../implementation-progress.md)。
+> **执行状态（2026-07-26）：原始范围已完成并合入 `main`。** 原始五对象切片由 `f2ce127` 至 `9c69181` 完成，后续在 `4584251` 扩展到全部 10 类普通敌人，并进一步补齐全部 15 把玩家武器和普通敌人分层实机尺寸。运行时现有 26 张高精度角色图集、553 个动画帧，完整自动测试基线为 264 项通过。下方未勾选框保留原始执行配方，不再作为当前进度跟踪器；当前权威状态见 [`../../implementation-progress.md`](../../implementation-progress.md)。
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -1895,5 +1895,6 @@ Expected: 无输出；`output/character-visual-slice.png` 和轮廓图因 `outpu
 - 原始目标的玩家符文投射刃、裂根兽、日冕观测者、树甲守卫和藤冠猎手均已制作并接入。
 - 后续补齐闪叶猎手、绿焰幼体、灵蜂祭司、晶盾矿卫、裂隙胃囊、回声复制体和旧秒术士，10 类普通敌人达到全覆盖。
 - 后续又完成其余 14 把玩家武器的独立六状态动画；当前资产验证结果为 26 张高精度角色图集、553 个动画帧、75 个后备武器换装帧、15 个图标、15 张揭晓图和 69 条音效。
+- 10 类普通敌人后续按职责改为 48–76px 分层绘制尺寸，并同步修正脚底锚点、血条与盾面；18–32px 逻辑碰撞盒保持不变。
 - 分裂子体按实际实体尺寸缩放，普通敌人死亡状态进入真实更新循环；全武器有限弹道、前摇目标中心和静止命中均有回归测试。
 - 原计划中的 “5 atlases / 5 subjects” 是历史阶段验收值，不再代表当前主分支状态。

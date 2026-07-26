@@ -146,6 +146,35 @@ test('renderer sends slice enemies and boss to authored atlas renderer', () => {
   ]);
 });
 
+test('enemy health bars clear the enlarged authored silhouette', () => {
+  const calls = [];
+  const renderer = new Renderer({
+    width: 800,
+    height: 600,
+    getContext: () => makeContext(calls)
+  });
+  renderer.characterSprites.draw = () => true;
+  renderer.characterSprites.measure = () => ({
+    drawWidth: 72,
+    drawHeight: 72,
+    anchorX: 36,
+    anchorY: 65
+  });
+
+  renderer.drawEnemies([{
+    ...makeEnemy('shield_guard'),
+    width: 30,
+    height: 30,
+    shieldActive: true
+  }]);
+
+  const healthBar = calls.find((call) => call.name === 'fillRect');
+  assert.deepEqual(healthBar.args, [-26, -58, 52, 4]);
+  const shieldArc = calls.find((call) => call.name === 'arc');
+  assert.equal(shieldArc.args[1], -14);
+  assert.ok(shieldArc.args[2] >= 30);
+});
+
 test('renderer skips hidden players before routing or drawing overlays', () => {
   const calls = [];
   const subjects = [];

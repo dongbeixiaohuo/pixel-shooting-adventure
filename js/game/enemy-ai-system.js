@@ -18,6 +18,10 @@ export function updateEnemies(options) {
       x: playerCenter.x - enemyCenter.x,
       y: playerCenter.y - enemyCenter.y
     });
+    if (Math.abs(toPlayer.x) > 0.01) {
+      enemy.facingX = Math.sign(toPlayer.x);
+      if (enemy.visual) enemy.visual.facingX = enemy.facingX;
+    }
 
     if (enemy.type === 'sniper') {
       enemy.x -= speed * 0.35 * aggression * deltaMs / 1000;

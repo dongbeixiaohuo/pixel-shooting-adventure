@@ -2,8 +2,8 @@
   "image": "speedster.png",
   "frameWidth": 32,
   "frameHeight": 32,
-  "drawWidth": 32,
-  "drawHeight": 32,
+  "drawWidth": 48,
+  "drawHeight": 48,
   "anchor": {
     "x": 16,
     "y": 29

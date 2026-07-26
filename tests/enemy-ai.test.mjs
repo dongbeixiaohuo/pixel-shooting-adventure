@@ -19,6 +19,45 @@ test('enemy shot is aimed from source center toward player center', () => {
   assert.equal(Math.round(shot.vy), 0);
 });
 
+test('enemies face the player instead of flying backward', () => {
+  const enemy = {
+    type: 'dodger',
+    x: 400,
+    y: 100,
+    width: 20,
+    height: 20,
+    speed: 120,
+    damage: 10,
+    phase: 0,
+    facingX: 1,
+    visual: { facingX: 1 }
+  };
+  const player = { x: 100, y: 100, width: 20, height: 20 };
+
+  updateEnemies({
+    enemies: [enemy],
+    player,
+    threat,
+    deltaMs: 16,
+    enemyProjectiles: []
+  });
+
+  assert.equal(enemy.facingX, -1);
+  assert.equal(enemy.visual.facingX, -1);
+
+  player.x = 500;
+  updateEnemies({
+    enemies: [enemy],
+    player,
+    threat,
+    deltaMs: 16,
+    enemyProjectiles: []
+  });
+
+  assert.equal(enemy.facingX, 1);
+  assert.equal(enemy.visual.facingX, 1);
+});
+
 test('support healing affects nearby enemies and caps at max health', () => {
   const source = { x: 0, y: 0 };
   const nearby = { x: 30, y: 0, health: 95, maxHealth: 100 };

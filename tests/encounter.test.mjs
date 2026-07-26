@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { CHARACTER_ANIMATION_SPECS } from '../js/game/character-animation-data.js';
 import { buildEncounter, createEnemy, getThemeForLevel } from '../js/game/encounter-system.js';
+import { ENEMY_TYPES } from '../js/game/world-data.js';
 
 test('theme changes every ten levels in a stable order', () => {
   assert.equal(getThemeForLevel(1).name, '绿焰森林');
@@ -75,6 +77,18 @@ test('enemy factory scales health by level while preserving role metadata', () =
   assert.equal(low.rank, 'basic');
   assert.ok(high.maxHealth > low.maxHealth);
   assert.equal(high.health, high.maxHealth);
+});
+
+test('role-specific visual sizes do not change enemy collision boxes', () => {
+  for (const [typeId, base] of Object.entries(ENEMY_TYPES)) {
+    const enemy = createEnemy(typeId, { level: 12, index: 0, theme: getThemeForLevel(12) });
+    const visual = CHARACTER_ANIMATION_SPECS[`enemy:${typeId}`];
+
+    assert.equal(enemy.width, base.size, `${typeId} width`);
+    assert.equal(enemy.height, base.size, `${typeId} height`);
+    assert.ok(visual.drawWidth >= 48, `${typeId} visual width`);
+    assert.ok(visual.drawWidth > enemy.width, `${typeId} visual/collision separation`);
+  }
 });
 
 test('enemy factory preserves migrated ability metadata', () => {

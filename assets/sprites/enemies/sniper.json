@@ -2,8 +2,8 @@
   "image": "sniper.png",
   "frameWidth": 32,
   "frameHeight": 32,
-  "drawWidth": 32,
-  "drawHeight": 32,
+  "drawWidth": 56,
+  "drawHeight": 56,
   "anchor": {
     "x": 16,
     "y": 29

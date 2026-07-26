@@ -22,70 +22,70 @@ const expectedSpecs = {
   'enemy:charger': {
     size: [32, 32],
     grid: [4, 6],
-    draw: [32, 32],
+    draw: [58, 58],
     anchor: { x: 16, y: 29 },
     states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
   },
   'enemy:dodger': {
     size: [32, 32],
     grid: [4, 6],
-    draw: [32, 32],
+    draw: [52, 52],
     anchor: { x: 16, y: 29 },
     states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
   },
   'enemy:sniper': {
     size: [32, 32],
     grid: [4, 6],
-    draw: [32, 32],
+    draw: [56, 56],
     anchor: { x: 16, y: 29 },
     states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
   },
   'enemy:tank': {
     size: [48, 48],
     grid: [4, 6],
-    draw: [48, 48],
+    draw: [76, 76],
     anchor: { x: 24, y: 43 },
     states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
   },
   'enemy:speedster': {
     size: [32, 32],
     grid: [4, 6],
-    draw: [32, 32],
+    draw: [48, 48],
     anchor: { x: 16, y: 29 },
     states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
   },
   'enemy:support': {
     size: [40, 40],
     grid: [4, 6],
-    draw: [40, 40],
+    draw: [58, 58],
     anchor: { x: 20, y: 36 },
     states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
   },
   'enemy:shield_guard': {
     size: [48, 48],
     grid: [4, 6],
-    draw: [48, 48],
+    draw: [72, 72],
     anchor: { x: 24, y: 43 },
     states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
   },
   'enemy:hazard': {
     size: [40, 40],
     grid: [4, 6],
-    draw: [40, 40],
+    draw: [62, 62],
     anchor: { x: 20, y: 36 },
     states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
   },
   'enemy:splitter': {
     size: [40, 40],
     grid: [4, 6],
-    draw: [40, 40],
+    draw: [58, 58],
     anchor: { x: 20, y: 36 },
     states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
   },
   'enemy:time_warper': {
     size: [40, 40],
     grid: [4, 6],
-    draw: [40, 40],
+    draw: [62, 62],
     anchor: { x: 20, y: 36 },
     states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
   },
@@ -182,4 +182,20 @@ test('the full weapon and enemy rosters resolve while unknown subjects return nu
   assert.equal(resolveCharacterAnimationFrame({ kind: 'player', weaponId: 'missing' }), null);
   assert.equal(getCharacterAnimationDuration({ kind: 'enemy', id: 'charger' }, 'death'), 360);
   assert.equal(getCharacterAnimationDuration({ kind: 'enemy', id: 'charger' }, 'missing'), 0);
+});
+
+test('enemy roles form a readable visual size hierarchy around the player', () => {
+  const drawSize = (id) => CHARACTER_ANIMATION_SPECS[`enemy:${id}`].drawHeight;
+  const enemyDrawSizes = Object.values(CHARACTER_ANIMATION_SPECS)
+    .filter((spec) => spec.kind === 'enemy')
+    .map((spec) => spec.drawHeight);
+
+  assert.ok(drawSize('speedster') >= CHARACTER_ANIMATION_SPECS['player:basic_knife'].drawHeight);
+  assert.ok(drawSize('dodger') > drawSize('speedster'));
+  assert.ok(drawSize('charger') > drawSize('dodger'));
+  assert.ok(drawSize('hazard') > drawSize('charger'));
+  assert.ok(drawSize('shield_guard') > drawSize('hazard'));
+  assert.ok(drawSize('tank') > drawSize('shield_guard'));
+  assert.ok(CHARACTER_ANIMATION_SPECS['boss:rhythm_gatekeeper'].drawHeight > drawSize('tank'));
+  assert.ok(new Set(enemyDrawSizes).size >= 7);
 });

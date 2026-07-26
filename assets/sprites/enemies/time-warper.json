@@ -2,8 +2,8 @@
   "image": "time-warper.png",
   "frameWidth": 40,
   "frameHeight": 40,
-  "drawWidth": 40,
-  "drawHeight": 40,
+  "drawWidth": 62,
+  "drawHeight": 62,
   "anchor": {
     "x": 20,
     "y": 36

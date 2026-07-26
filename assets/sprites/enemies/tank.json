@@ -2,8 +2,8 @@
   "image": "tank.png",
   "frameWidth": 48,
   "frameHeight": 48,
-  "drawWidth": 48,
-  "drawHeight": 48,
+  "drawWidth": 76,
+  "drawHeight": 76,
   "anchor": {
     "x": 24,
     "y": 43

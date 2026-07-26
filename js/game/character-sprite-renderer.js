@@ -17,6 +17,19 @@ export class CharacterSpriteRenderer {
     this.warned = new Set();
   }
 
+  measure(subject) {
+    const spec = getCharacterAnimationSpec(subject);
+    if (!spec) return null;
+
+    return resolveDrawMetrics({
+      sourceWidth: spec.frameWidth,
+      sourceHeight: spec.frameHeight,
+      drawWidth: spec.drawWidth,
+      drawHeight: spec.drawHeight,
+      anchor: spec.anchor
+    }, subject.scale);
+  }
+
   draw(ctx, entity, subject) {
     const spec = getCharacterAnimationSpec(subject);
     if (!spec) return false;
@@ -40,11 +53,7 @@ export class CharacterSpriteRenderer {
     const anchorX = Math.round(entity.x + entity.width / 2);
     const anchorY = Math.round(entity.y + entity.height);
     const facingX = entity.visual?.facingX ?? entity.facingX ?? 1;
-    const scale = Number.isFinite(subject.scale) && subject.scale > 0 ? subject.scale : 1;
-    const drawWidth = Math.max(1, Math.round(frame.drawWidth * scale));
-    const drawHeight = Math.max(1, Math.round(frame.drawHeight * scale));
-    const drawX = -Math.round(frame.anchor.x * scale);
-    const drawY = -Math.round(frame.anchor.y * scale);
+    const metrics = resolveDrawMetrics(frame, subject.scale);
 
     ctx.save();
     try {
@@ -56,16 +65,29 @@ export class CharacterSpriteRenderer {
         frame.sourceY,
         frame.sourceWidth,
         frame.sourceHeight,
-        drawX,
-        drawY,
-        drawWidth,
-        drawHeight
+        -metrics.anchorX,
+        -metrics.anchorY,
+        metrics.drawWidth,
+        metrics.drawHeight
       );
     } finally {
       ctx.restore();
     }
     return true;
   }
+}
+
+function resolveDrawMetrics(frame, requestedScale) {
+  const scale = Number.isFinite(requestedScale) && requestedScale > 0 ? requestedScale : 1;
+  const drawWidth = Math.max(1, Math.round(frame.drawWidth * scale));
+  const drawHeight = Math.max(1, Math.round(frame.drawHeight * scale));
+
+  return {
+    drawWidth,
+    drawHeight,
+    anchorX: Math.round((frame.anchor.x / frame.sourceWidth) * drawWidth),
+    anchorY: Math.round((frame.anchor.y / frame.sourceHeight) * drawHeight)
+  };
 }
 
 function createImage(source) {

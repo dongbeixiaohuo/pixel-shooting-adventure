@@ -2,8 +2,8 @@
   "image": "shield-guard.png",
   "frameWidth": 48,
   "frameHeight": 48,
-  "drawWidth": 48,
-  "drawHeight": 48,
+  "drawWidth": 72,
+  "drawHeight": 72,
   "anchor": {
     "x": 24,
     "y": 43

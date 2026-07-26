@@ -297,34 +297,52 @@ export class Renderer {
     const { ctx } = this;
     for (const enemy of enemies) {
       const sprite = getEnemySprite(enemy.type);
-      const authored = this.characterSprites.draw(ctx, enemy, {
+      const subject = {
         kind: 'enemy',
         id: enemy.type,
         ...(enemy.visualScale ? { scale: enemy.visualScale } : {})
-      });
+      };
+      const metrics = this.characterSprites.measure(subject);
+      const authored = this.characterSprites.draw(ctx, enemy, subject);
+      const layout = resolveCharacterLayout(enemy, metrics);
 
       ctx.save();
       ctx.translate(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2);
       if (!authored) {
         ctx.shadowBlur = enemy.rank === 'elite' ? 18 : 8;
         ctx.shadowColor = sprite.glow ?? enemy.color;
-        drawPixelSprite(ctx, sprite, Math.max(enemy.width, enemy.height) + 8);
+        ctx.save();
+        ctx.translate(0, layout.centerY);
+        drawPixelSprite(ctx, sprite, Math.max(layout.width, layout.height));
+        ctx.restore();
       }
 
       ctx.shadowBlur = 0;
       if (enemy.shieldActive) {
+        const shieldRadius = Math.max(
+          enemy.width / 2 + 3,
+          Math.round(Math.max(layout.width, layout.height) * 0.4)
+        );
         ctx.strokeStyle = '#eafff8';
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.arc(0, 0, enemy.width / 2 + 7, -Math.PI * 0.78, Math.PI * 0.78);
+        ctx.arc(0, layout.centerY, shieldRadius + 4, -Math.PI * 0.78, Math.PI * 0.78);
         ctx.stroke();
         ctx.strokeStyle = '#5ee7ff';
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.arc(0, 0, enemy.width / 2 + 3, -Math.PI * 0.68, Math.PI * 0.68);
+        ctx.arc(0, layout.centerY, shieldRadius, -Math.PI * 0.68, Math.PI * 0.68);
         ctx.stroke();
       }
-      drawHealthBar(ctx, -enemy.width / 2, -enemy.height / 2 - 8, enemy.width, enemy.health / enemy.maxHealth);
+      const measuredBarWidth = Math.max(enemy.width, Math.round(layout.width * 0.72));
+      const healthBarWidth = measuredBarWidth + measuredBarWidth % 2;
+      drawHealthBar(
+        ctx,
+        -healthBarWidth / 2,
+        Math.round(layout.top) - 8,
+        healthBarWidth,
+        enemy.health / enemy.maxHealth
+      );
       ctx.restore();
     }
   }
@@ -544,4 +562,19 @@ function drawHealthBar(ctx, x, y, width, ratio, color = '#00ff88') {
   ctx.fillStyle = color;
   ctx.fillRect(x, y, width * clamp(ratio, 0, 1), 4);
   ctx.restore();
+}
+
+function resolveCharacterLayout(entity, metrics) {
+  if (!metrics) {
+    const size = Math.max(entity.width, entity.height) + 8;
+    return { width: size, height: size, top: -size / 2, centerY: 0 };
+  }
+
+  const top = entity.height / 2 - metrics.anchorY;
+  return {
+    width: metrics.drawWidth,
+    height: metrics.drawHeight,
+    top,
+    centerY: Math.round(top + metrics.drawHeight / 2)
+  };
 }

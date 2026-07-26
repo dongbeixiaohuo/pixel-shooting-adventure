@@ -86,8 +86,32 @@ test('scales authored splitter children while keeping integer destination geomet
 
   assert.equal(drawn, true);
   const drawImage = findCall(calls, 'drawImage');
-  assert.deepEqual(drawImage.args.slice(5), [-12, -22, 25, 25]);
+  assert.deepEqual(drawImage.args.slice(5), [-18, -32, 36, 36]);
   assert.equal(drawImage.args.slice(5).every(Number.isInteger), true);
+});
+
+test('measures role-specific visuals independently from entity collision size', () => {
+  const renderer = new CharacterSpriteRenderer(() => null);
+
+  assert.deepEqual(renderer.measure({ kind: 'enemy', id: 'speedster' }), {
+    drawWidth: 48,
+    drawHeight: 48,
+    anchorX: 24,
+    anchorY: 44
+  });
+  assert.deepEqual(renderer.measure({ kind: 'enemy', id: 'tank' }), {
+    drawWidth: 76,
+    drawHeight: 76,
+    anchorX: 38,
+    anchorY: 68
+  });
+  assert.deepEqual(renderer.measure({ kind: 'enemy', id: 'splitter', scale: 0.62 }), {
+    drawWidth: 36,
+    drawHeight: 36,
+    anchorX: 18,
+    anchorY: 32
+  });
+  assert.equal(renderer.measure({ kind: 'enemy', id: 'missing' }), null);
 });
 
 test('returns false without drawing while a known image is incomplete', () => {

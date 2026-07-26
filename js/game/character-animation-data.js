@@ -51,7 +51,7 @@ const definePlayerSpec = (weaponId) => {
   });
 };
 
-const defineNormalEnemySpec = (id, frameSize, anchorY) => {
+const defineNormalEnemySpec = (id, frameSize, drawSize, anchorY) => {
   const fileStem = id.replaceAll('_', '-');
   return defineSpec({
     key: `enemy:${id}`,
@@ -63,8 +63,8 @@ const defineNormalEnemySpec = (id, frameSize, anchorY) => {
     frameHeight: frameSize,
     columns: 4,
     rows: 6,
-    drawWidth: frameSize,
-    drawHeight: frameSize,
+    drawWidth: drawSize,
+    drawHeight: drawSize,
     anchor: { x: frameSize / 2, y: anchorY },
     states: normalEnemyStates()
   });
@@ -75,16 +75,16 @@ export const CHARACTER_ANIMATION_SPECS = Object.freeze({
     `player:${weaponId}`,
     definePlayerSpec(weaponId)
   ])),
-  'enemy:charger': defineNormalEnemySpec('charger', 32, 29),
-  'enemy:dodger': defineNormalEnemySpec('dodger', 32, 29),
-  'enemy:sniper': defineNormalEnemySpec('sniper', 32, 29),
-  'enemy:tank': defineNormalEnemySpec('tank', 48, 43),
-  'enemy:speedster': defineNormalEnemySpec('speedster', 32, 29),
-  'enemy:support': defineNormalEnemySpec('support', 40, 36),
-  'enemy:shield_guard': defineNormalEnemySpec('shield_guard', 48, 43),
-  'enemy:hazard': defineNormalEnemySpec('hazard', 40, 36),
-  'enemy:splitter': defineNormalEnemySpec('splitter', 40, 36),
-  'enemy:time_warper': defineNormalEnemySpec('time_warper', 40, 36),
+  'enemy:charger': defineNormalEnemySpec('charger', 32, 58, 29),
+  'enemy:dodger': defineNormalEnemySpec('dodger', 32, 52, 29),
+  'enemy:sniper': defineNormalEnemySpec('sniper', 32, 56, 29),
+  'enemy:tank': defineNormalEnemySpec('tank', 48, 76, 43),
+  'enemy:speedster': defineNormalEnemySpec('speedster', 32, 48, 29),
+  'enemy:support': defineNormalEnemySpec('support', 40, 58, 36),
+  'enemy:shield_guard': defineNormalEnemySpec('shield_guard', 48, 72, 43),
+  'enemy:hazard': defineNormalEnemySpec('hazard', 40, 62, 36),
+  'enemy:splitter': defineNormalEnemySpec('splitter', 40, 58, 36),
+  'enemy:time_warper': defineNormalEnemySpec('time_warper', 40, 62, 36),
   'boss:rhythm_gatekeeper': defineSpec({
     key: 'boss:rhythm_gatekeeper',
     kind: 'boss',
