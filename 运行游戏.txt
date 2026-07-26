@@ -1,0 +1,3 @@
+cd "D:\OneDrive - 上海蓝盟网络技术有限公司\projects\移动时间"
+$env:PORT=5174
+npm run serve

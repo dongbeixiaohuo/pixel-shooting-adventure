@@ -2180,6 +2180,43 @@ test('every weapon projectile carries its declared visual and bounded trail', ()
   }
 });
 
+test('engine target acquisition launches finite projectiles for every weapon', () => {
+  for (const weaponId of WEAPON_ORDER) {
+    const engine = makeAttackEngine(weaponId);
+    engine.enemies = [{ x: 320, y: 100, width: 24, height: 24, health: 100 }];
+    engine.fireClockMs = 1000;
+
+    engine.tryShoot();
+
+    assert.ok(engine.playerProjectiles.length > 0, `${weaponId} should launch a projectile`);
+    for (const projectile of engine.playerProjectiles) {
+      for (const value of [projectile.x, projectile.y, projectile.vx, projectile.vy, projectile.damage]) {
+        assert.ok(Number.isFinite(value), `${weaponId} projectile values should stay finite`);
+      }
+    }
+  }
+});
+
+test('windup marker uses the finite center of its acquired target', () => {
+  const engine = makeAttackEngine('pierce_lance');
+  engine.enemies = [{ x: 320, y: 100, width: 24, height: 24, health: 100 }];
+  let marker = null;
+  engine.weaponEffects = {
+    emit(effect) {
+      marker = effect;
+    }
+  };
+
+  engine.handleAttackCommand({
+    type: 'windup-start',
+    attackToken: 'pierce_lance:1',
+    durationMs: 70
+  }, engine.getActiveWeaponStats());
+
+  assert.equal(marker.x, 332);
+  assert.equal(marker.y, 112);
+});
+
 test('upgrade menu can be toggled closed with U while it is open', () => {
   const engine = Object.create(GameEngine.prototype);
   let visible = true;
@@ -2223,6 +2260,77 @@ test('resetting a run clears shot cooldown so restarted games can fire immediate
   engine.tryShoot();
 
   assert.ok(engine.playerProjectiles.length > 0);
+});
+
+test('new run initial rune blade acquires a spawned target and survives its first moving frame', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
+  const target = engine.enemies[0];
+  Object.assign(target, {
+    x: 320,
+    y: 288,
+    health: 100,
+    maxHealth: 100,
+    speed: 0,
+    fireCooldownMs: 999999,
+    specialCooldownMs: 999999
+  });
+  engine.enemies = [target];
+  let firing = true;
+  engine.input = {
+    getMovementVector: () => ({ x: 1, y: 0 }),
+    getShootSignal: () => ({ down: firing, pressed: firing, released: false }),
+    isAnyDown: () => false
+  };
+
+  engine.update(16.67);
+  firing = false;
+
+  assert.equal(engine.activeWeaponId, 'basic_knife');
+  assert.equal(engine.playerProjectiles.length, 1);
+  const [projectile] = engine.playerProjectiles;
+  assert.equal(projectile.visualType, 'rune_blade');
+  for (const value of [projectile.x, projectile.y, projectile.vx, projectile.vy]) {
+    assert.ok(Number.isFinite(value));
+  }
+
+  for (let frame = 0; frame < 30 && target.health === 100; frame += 1) {
+    engine.update(16.67);
+  }
+  assert.ok(target.health < 100);
+});
+
+test('new run initial rune blade fires and hits while world time stays frozen', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
+  const target = engine.enemies[0];
+  Object.assign(target, {
+    x: 320,
+    y: 288,
+    health: 100,
+    maxHealth: 100,
+    speed: 0,
+    fireCooldownMs: 999999,
+    specialCooldownMs: 999999
+  });
+  engine.enemies = [target];
+  let firing = true;
+  engine.input = {
+    getMovementVector: () => ({ x: 0, y: 0 }),
+    getShootSignal: () => ({ down: firing, pressed: firing, released: false }),
+    isAnyDown: () => false
+  };
+
+  engine.update(16.67);
+  firing = false;
+
+  assert.equal(engine.playerProjectiles.length, 1);
+  for (let frame = 0; frame < 30 && target.health === 100; frame += 1) {
+    engine.update(16.67);
+  }
+
+  assert.ok(target.health < 100);
+  assert.equal(engine.worldTimeMs, 0);
 });
 
 test('combo tracker grants milestone rewards and resets after the combo window', () => {
