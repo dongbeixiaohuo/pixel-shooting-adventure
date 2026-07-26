@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 
 import { CHARACTER_ATLAS_JOBS } from '../scripts/character-atlas-config.mjs';
+import { WEAPON_ORDER } from '../js/core/weapon-system.js';
 import {
   alphaSignature,
   buildAtlasMetadata,
@@ -16,6 +17,20 @@ import {
 } from '../scripts/lib/character-atlas-tools.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
+
+test('every collectible weapon has one complete character atlas build job', () => {
+  const playerJobs = CHARACTER_ATLAS_JOBS.filter((job) => job.key.startsWith('player:'));
+
+  assert.deepEqual(playerJobs.map((job) => job.spec.weaponId), WEAPON_ORDER);
+  assert.equal(new Set(playerJobs.map((job) => job.output)).size, WEAPON_ORDER.length);
+  for (const job of playerJobs) {
+    assert.equal(job.source, `assets/source/characters/hunter-${job.spec.weaponId.replaceAll('_', '-')}-source.png`);
+    assert.equal('overlayWeaponId' in job, false);
+    assert.deepEqual(Object.keys(job.spec.states), [
+      'idle', 'move', 'windup', 'attack', 'hurt', 'death'
+    ]);
+  }
+});
 
 test('normalizer splits cells quantizes colors and preserves distinct frames', () => {
   const source = new PNG({ width: 8, height: 4 });
@@ -255,6 +270,26 @@ test('the full enemy roster has distinct silhouettes and boss mass exceeds tank 
     bossJob.spec.frameHeight
   );
   assert.ok(bossInk > tankInk * 1.6);
+});
+
+test('every player weapon keeps distinct idle and attack silhouettes', () => {
+  const playerJobs = CHARACTER_ATLAS_JOBS.filter((job) => job.key.startsWith('player:'));
+  const signaturesFor = (stateName) => playerJobs.map((job) => {
+    const png = PNG.sync.read(readFileSync(resolve(ROOT, job.output)));
+    const state = job.spec.states[stateName];
+    const column = state.frames[Math.min(1, state.frames.length - 1)];
+    return alphaSignature(
+      png,
+      column * job.spec.frameWidth,
+      state.row * job.spec.frameHeight,
+      job.spec.frameWidth,
+      job.spec.frameHeight
+    );
+  });
+
+  assert.equal(playerJobs.length, WEAPON_ORDER.length);
+  assert.equal(new Set(signaturesFor('idle')).size, WEAPON_ORDER.length);
+  assert.equal(new Set(signaturesFor('attack')).size, WEAPON_ORDER.length);
 });
 
 function fill(png, x, y, width, height, color) {

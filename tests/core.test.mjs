@@ -95,20 +95,23 @@ test('shooting while stationary does not create an action time pulse', () => {
   assert.equal(engine.time.worldTimeMs, 0);
 });
 
-test('basic knife release enters authored attack state without changing the player collision box', () => {
-  const engine = makeShootingEngine();
-  engine.fireClockMs = 1000;
-  const collisionSize = { width: engine.player.width, height: engine.player.height };
+test('every weapon release enters authored attack state without changing the player collision box', () => {
+  for (const weaponId of WEAPON_ORDER) {
+    const engine = makeAttackEngine(weaponId);
+    engine.fireClockMs = 1000;
+    const collisionSize = { width: engine.player.width, height: engine.player.height };
 
-  engine.tryShoot();
+    engine.tryShoot();
 
-  assert.equal(engine.player.visual.state, 'attack');
-  assert.equal(engine.player.visual.elapsedMs, 0);
-  assert.equal(engine.player.visual.lockMs, 280);
-  assert.deepEqual(
-    { width: engine.player.width, height: engine.player.height },
-    collisionSize
-  );
+    assert.equal(engine.player.visual.state, 'attack', weaponId);
+    assert.equal(engine.player.visual.elapsedMs, 0, weaponId);
+    assert.equal(engine.player.visual.lockMs, 280, weaponId);
+    assert.deepEqual(
+      { width: engine.player.width, height: engine.player.height },
+      collisionSize,
+      weaponId
+    );
+  }
 });
 
 test('shooting backward keeps the authored player facing the projectile target', () => {
@@ -1872,6 +1875,27 @@ test('player death visuals queue once and hide only the live player', () => {
   assert.equal(engine.deathVisuals[0].id, 'hunter');
   assert.equal(engine.queuePlayerDeathVisual(), false);
   assert.equal(engine.deathVisuals.length, 1);
+});
+
+test('player death visuals retain every active weapon animation identity', () => {
+  for (const weaponId of WEAPON_ORDER) {
+    const engine = Object.create(GameEngine.prototype);
+    engine.activeWeaponId = weaponId;
+    engine.deathVisuals = [];
+    engine.player = {
+      x: 96,
+      y: 290,
+      width: 20,
+      height: 20,
+      color: '#00ff88',
+      hidden: false,
+      visual: createCharacterVisual('hurt', 96, 290)
+    };
+
+    assert.equal(engine.queuePlayerDeathVisual(), true, weaponId);
+    assert.equal(engine.deathVisuals[0].weaponId, weaponId);
+    assert.equal(engine.deathVisuals[0].durationMs, 600);
+  }
 });
 
 test('frames advance death visuals after game over but not while paused', () => {

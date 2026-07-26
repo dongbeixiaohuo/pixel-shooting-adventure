@@ -2,6 +2,8 @@
 
 基于 HTML5 Canvas 的像素射击游戏。当前版本已重建为单一入口和 ES Module 模块结构，核心玩法是“玩家移动时世界才会推进”。
 
+当前已完成范围、验证数字和剩余缺口见 [`docs/implementation-progress.md`](docs/implementation-progress.md)。
+
 ## 运行环境
 
 - Node.js 18+，当前开发环境已验证 Node.js v24.11.1 可运行测试。
@@ -29,6 +31,8 @@ http://localhost:5173
 ```powershell
 npm test
 ```
+
+当前 `main` 验证基线为 259 项测试全部通过。
 
 测试覆盖当前规则层和遭遇生成：
 
@@ -62,6 +66,8 @@ npm test
 - 极限闪避反杀窗口
 - 投射物运动、回旋弹、宝石磁吸
 - 敌人射击和支援治疗行为
+- 静止时玩家弹道仍按实时反馈时钟移动并命中，世界时间保持冻结
+- 角色完整状态图集、敌人死亡动画、分裂子体缩放和资源回退路径
 
 ## 当前结构
 
@@ -72,9 +78,9 @@ npm test
 ├── package.json
 ├── server.mjs             # 静态服务与共享 Top10 API
 ├── docs/
+│   ├── implementation-progress.md  # 当前实施状态权威快照
 │   └── legacy/            # 旧 PRD、演示和历史文档归档
-├── tests/
-│   └── core.test.mjs
+├── tests/                 # Node 自动测试套件
 └── js/
     ├── main.js
     ├── core/
@@ -145,7 +151,7 @@ npm test
 本轮传播优化重点是把短视频第一眼从“系统信息”转向“战斗爆点”：
 
 - C 键或 HUD 按钮可切换录屏净屏模式，隐藏资源、章节、威胁面板等信息噪音。
-- 玩家轮廓在不扩大碰撞盒的前提下放大；15 把武器各自拥有待机、移动两帧、攻击两帧，共 75 帧持械造型，并根据朝向水平翻转。
+- 玩家轮廓在不扩大碰撞盒的前提下放大；15 把武器各自拥有完整六状态高精度角色图集，原有 75 帧五姿势换装图集保留为加载失败后备，并根据朝向水平翻转。
 - 射击、技能、击杀、清场、Boss 死亡和稀有武器命中特性会触发粒子、冲击环、屏幕闪光与短促震屏。
 - 项目内包含 69 条原创 WAV：45 条武器射击/命中/特殊音效和 24 条战斗、成长、Boss、揭晓与 UI 音效；Web Audio 通过四个总线、动态压缩和重触发限制播放，加载失败时回退程序化提示音。
 
@@ -160,7 +166,9 @@ npm run assets:verify
 npm run assets:signatures
 ```
 
-角色视觉垂直切片包含符文投射刃猎手、冲锋兵、狙击手、坦克和藤冠猎手五张原创 PNG 动画图集。未覆盖武器与敌人继续使用旧图集或字符精灵；角色图集只替换主体绘制，不改变碰撞箱、AI 或战斗数值。
+高精度角色动画现覆盖全部 15 把玩家武器、10 类普通敌人和藤冠猎手，共 26 张原创 PNG 图集、553 个声明帧。每把武器都有独立的待机、移动、前摇、攻击、受击和死亡动作；后续 Boss 仍走旧精灵回退。角色图集只替换主体绘制，不改变碰撞箱、AI 或战斗数值。
+
+`assets/source/characters/hunter-weaponless-source.png` 保留统一人体比例和六状态排布，作为后续新增武器的原创美术母版；运行时不会加载该模板。
 
 `npm run assets:character-sheet` 生成 `output/character-visual-slice.png` 与 `output/character-visual-slice-silhouettes.png`，用于检查逐帧动作和纯黑轮廓。这两张本地验收图位于已忽略的 `output/`，不进入版本库。
 

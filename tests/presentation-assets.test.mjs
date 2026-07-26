@@ -102,23 +102,25 @@ test('renderer draws the selected weapon atlas frame and mirrors left-facing pla
   assert.ok(calls.some((call) => call.name === 'drawImage'));
 });
 
-test('renderer prefers authored basic knife animation but keeps old atlas for other weapons', () => {
+test('renderer prefers authored animation for every weapon and keeps the old atlas as load fallback', () => {
   const calls = [];
   const renderer = new Renderer({
     width: 800,
     height: 600,
     getContext: () => makeContext(calls)
   });
-  renderer.characterSprites.draw = (_ctx, _entity, subject) => subject.weaponId === 'basic_knife';
+  renderer.characterSprites.draw = () => true;
   renderer.playerWeaponAtlas = { complete: true, naturalWidth: 160 };
 
-  renderer.drawPlayer(makePlayer('basic_knife'));
+  for (const weaponId of WEAPON_ORDER) {
+    calls.length = 0;
+    renderer.drawPlayer(makePlayer(weaponId));
+    assert.equal(calls.some((call) => call.name === 'drawImage'), false, weaponId);
+  }
 
-  assert.equal(calls.some((call) => call.name === 'drawImage'), false);
-
+  renderer.characterSprites.draw = () => false;
   calls.length = 0;
   renderer.drawPlayer(makePlayer('pulse_rifle'));
-
   assert.equal(calls.some((call) => call.name === 'drawImage'), true);
 });
 

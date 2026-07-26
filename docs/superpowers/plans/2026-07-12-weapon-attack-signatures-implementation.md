@@ -1,10 +1,12 @@
 # Weapon Attack Signatures Implementation Plan
 
+> **Execution status (2026-07-26): completed and merged into `main`.** All 15 attack signatures are active. A later runtime correction keeps enemies and world rules frozen while player projectiles update and hit on the real-time feedback clock; checkboxes below are historical. Current status is tracked in [`../../implementation-progress.md`](../../implementation-progress.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Rebuild all 15 weapons so each attack has a recognizable input rhythm, geometry, travel language, real hit/finisher behavior, layered sound, and a deterministic visual proof sheet while preserving the frozen-world rule and existing progression economy.
 
-**Architecture:** Add one immutable attack-signature registry under `js/core`, one real-time player attack state machine, one bounded transient-effect store, and one hit-trigger state machine. `GameEngine` converts attack commands into projectiles, `combat-system` remains the authority for real damage, and rendering dispatches by `visualType` rather than weapon ID. Charge timing uses real frame time, while projectiles, enemies, damage fields, and delayed damage continue to use world time, so standing still never advances combat.
+**Architecture:** Add one immutable attack-signature registry under `js/core`, one real-time player attack state machine, one bounded transient-effect store, and one hit-trigger state machine. `GameEngine` converts attack commands into projectiles, `combat-system` remains the authority for real damage, and rendering dispatches by `visualType` rather than weapon ID. Charge timing and player projectiles use the real-time feedback clock; enemies, enemy projectiles, encounter rules and world hazards use world time, so standing still does not wake the world while an already-fired player attack remains responsive.
 
 **Tech Stack:** Vanilla JavaScript ES modules, Canvas 2D, Web Audio API, Node.js built-ins (`fs`, `path`, `zlib`), Node test runner, deterministic PNG generation.
 

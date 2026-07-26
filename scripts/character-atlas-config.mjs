@@ -1,6 +1,29 @@
 import { CHARACTER_ANIMATION_SPECS } from '../js/game/character-animation-data.js';
+import { WEAPON_ORDER } from '../js/core/weapon-system.js';
 
 const COMMON = ['#061019', '#132b35', '#f1fff8', '#f0b889'];
+const HUNTER = Object.freeze([
+  ...COMMON,
+  '#1d4960', '#3183a8', '#49a7ff', '#5ee7ff', '#00ff88', '#74ffd6',
+  '#8d7cff', '#ff58d2', '#ff6f5c', '#ffb84a', '#ffcd54'
+]);
+const PLAYER_SOURCE_BY_WEAPON = Object.freeze({
+  basic_knife: 'assets/source/characters/hunter-basic-knife-source.png',
+  combat_knife: 'assets/source/characters/hunter-combat-knife-source.png',
+  pierce_lance: 'assets/source/characters/hunter-pierce-lance-source.png',
+  orbit_blade: 'assets/source/characters/hunter-orbit-blade-source.png',
+  scatter_fang: 'assets/source/characters/hunter-scatter-fang-source.png',
+  pulse_rifle: 'assets/source/characters/hunter-pulse-rifle-source.png',
+  void_repeater: 'assets/source/characters/hunter-void-repeater-source.png',
+  thunder_bow: 'assets/source/characters/hunter-thunder-bow-source.png',
+  chrono_cannon: 'assets/source/characters/hunter-chrono-cannon-source.png',
+  singularity_lotus: 'assets/source/characters/hunter-singularity-lotus-source.png',
+  starfall_staff: 'assets/source/characters/hunter-starfall-staff-source.png',
+  prism_beam: 'assets/source/characters/hunter-prism-beam-source.png',
+  rune_codex: 'assets/source/characters/hunter-rune-codex-source.png',
+  spirit_bell: 'assets/source/characters/hunter-spirit-bell-source.png',
+  corrosive_hex: 'assets/source/characters/hunter-corrosive-hex-source.png'
+});
 const BOSS_FRAME_REGIONS = Object.freeze([
   packedRow(72, 172, [[74, 151], [270, 354], [465, 549], [643, 727]]),
   packedRow(263, 356, [[58, 164], [264, 368], [459, 558], [643, 746]]),
@@ -19,9 +42,11 @@ const BOSS_FRAME_REGIONS = Object.freeze([
 ]);
 
 export const CHARACTER_ATLAS_JOBS = Object.freeze([
-  job('player:basic_knife', 'assets/source/characters/hunter-basic-knife-source.png', [
-    ...COMMON, '#1d4960', '#3183a8', '#5ee7ff', '#00ff88', '#ffcd54', '#8d7cff'
-  ]),
+  ...WEAPON_ORDER.map((weaponId) => job(
+    `player:${weaponId}`,
+    PLAYER_SOURCE_BY_WEAPON[weaponId],
+    HUNTER
+  )),
   job('enemy:charger', 'assets/source/characters/charger-source.png', [
     ...COMMON, '#173b26', '#28683f', '#31d17f', '#7dff9b', '#ff6f5c', '#ffb84a'
   ]),

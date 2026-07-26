@@ -1,5 +1,7 @@
 # Complete Weapon Assets and Upgrade Flow Implementation Plan
 
+> **Execution status (2026-07-26): completed and merged into `main`.** The upgrade readiness flow, inherited weapon level, 75 weapon outfit frames, 15 reveals, and 69 routed WAV assets are active. Checkboxes below preserve the original execution recipe; current status is tracked in [`../../implementation-progress.md`](../../implementation-progress.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Remove forced upgrade interruptions, inherit new-weapon levels, give all 15 weapons distinct five-frame player presentations, and ship a complete routed sound-effect asset pack.

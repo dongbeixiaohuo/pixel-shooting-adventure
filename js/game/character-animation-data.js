@@ -1,3 +1,5 @@
+import { WEAPON_ORDER } from '../core/weapon-system.js';
+
 const defineState = (row, frames, frameMs, loop = true) => Object.freeze({
   row,
   frames: Object.freeze(frames),
@@ -20,6 +22,35 @@ const normalEnemyStates = () => ({
   death: defineState(5, [0, 1, 2, 3], 90, false)
 });
 
+const playerStates = () => ({
+  idle: defineState(0, [0, 1, 2, 3], 160),
+  move: defineState(1, [0, 1, 2, 3, 4, 5], 80),
+  windup: defineState(2, [0, 1], 90, false),
+  attack: defineState(3, [0, 1, 2, 3], 70, false),
+  hurt: defineState(4, [0, 1], 80, false),
+  death: defineState(5, [0, 1, 2, 3, 4, 5], 100, false)
+});
+
+const definePlayerSpec = (weaponId) => {
+  const fileStem = weaponId.replaceAll('_', '-');
+  return defineSpec({
+    key: `player:${weaponId}`,
+    kind: 'player',
+    id: 'hunter',
+    weaponId,
+    image: `assets/sprites/characters/hunter-${fileStem}.png`,
+    metadata: `assets/sprites/characters/hunter-${fileStem}.json`,
+    frameWidth: 48,
+    frameHeight: 48,
+    columns: 6,
+    rows: 6,
+    drawWidth: 48,
+    drawHeight: 48,
+    anchor: { x: 24, y: 43 },
+    states: playerStates()
+  });
+};
+
 const defineNormalEnemySpec = (id, frameSize, anchorY) => {
   const fileStem = id.replaceAll('_', '-');
   return defineSpec({
@@ -40,29 +71,10 @@ const defineNormalEnemySpec = (id, frameSize, anchorY) => {
 };
 
 export const CHARACTER_ANIMATION_SPECS = Object.freeze({
-  'player:basic_knife': defineSpec({
-    key: 'player:basic_knife',
-    kind: 'player',
-    id: 'hunter',
-    weaponId: 'basic_knife',
-    image: 'assets/sprites/characters/hunter-basic-knife.png',
-    metadata: 'assets/sprites/characters/hunter-basic-knife.json',
-    frameWidth: 48,
-    frameHeight: 48,
-    columns: 6,
-    rows: 6,
-    drawWidth: 48,
-    drawHeight: 48,
-    anchor: { x: 24, y: 43 },
-    states: {
-      idle: defineState(0, [0, 1, 2, 3], 160),
-      move: defineState(1, [0, 1, 2, 3, 4, 5], 80),
-      windup: defineState(2, [0, 1], 90, false),
-      attack: defineState(3, [0, 1, 2, 3], 70, false),
-      hurt: defineState(4, [0, 1], 80, false),
-      death: defineState(5, [0, 1, 2, 3, 4, 5], 100, false)
-    }
-  }),
+  ...Object.fromEntries(WEAPON_ORDER.map((weaponId) => [
+    `player:${weaponId}`,
+    definePlayerSpec(weaponId)
+  ])),
   'enemy:charger': defineNormalEnemySpec('charger', 32, 29),
   'enemy:dodger': defineNormalEnemySpec('dodger', 32, 29),
   'enemy:sniper': defineNormalEnemySpec('sniper', 32, 29),

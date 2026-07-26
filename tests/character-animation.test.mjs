@@ -7,15 +7,18 @@ import {
   getCharacterAnimationSpec,
   resolveCharacterAnimationFrame
 } from '../js/game/character-animation-data.js';
+import { WEAPON_ORDER } from '../js/core/weapon-system.js';
+
+const playerSpec = () => ({
+  size: [48, 48],
+  grid: [6, 6],
+  draw: [48, 48],
+  anchor: { x: 24, y: 43 },
+  states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
+});
 
 const expectedSpecs = {
-  'player:basic_knife': {
-    size: [48, 48],
-    grid: [6, 6],
-    draw: [48, 48],
-    anchor: { x: 24, y: 43 },
-    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
-  },
+  ...Object.fromEntries(WEAPON_ORDER.map((weaponId) => [`player:${weaponId}`, playerSpec()])),
   'enemy:charger': {
     size: [32, 32],
     grid: [4, 6],
@@ -167,10 +170,16 @@ test('animation resolver clamps death on its final source position', () => {
   );
 });
 
-test('the full enemy roster resolves while unknown subjects return null', () => {
+test('the full weapon and enemy rosters resolve while unknown subjects return null', () => {
+  for (const weaponId of WEAPON_ORDER) {
+    const spec = getCharacterAnimationSpec({ kind: 'player', weaponId });
+    assert.equal(spec.weaponId, weaponId);
+    assert.equal(spec.image, `assets/sprites/characters/hunter-${weaponId.replaceAll('_', '-')}.png`);
+    assert.ok(resolveCharacterAnimationFrame({ kind: 'player', weaponId, state: 'attack' }));
+  }
   assert.equal(getCharacterAnimationSpec({ kind: 'enemy', id: 'dodger' }).id, 'dodger');
   assert.equal(getCharacterAnimationSpec({ kind: 'enemy', id: 'missing' }), null);
-  assert.equal(resolveCharacterAnimationFrame({ kind: 'player', weaponId: 'pulse_rifle' }), null);
+  assert.equal(resolveCharacterAnimationFrame({ kind: 'player', weaponId: 'missing' }), null);
   assert.equal(getCharacterAnimationDuration({ kind: 'enemy', id: 'charger' }, 'death'), 360);
   assert.equal(getCharacterAnimationDuration({ kind: 'enemy', id: 'charger' }, 'missing'), 0);
 });
