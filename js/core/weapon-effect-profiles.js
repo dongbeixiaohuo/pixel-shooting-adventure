@@ -42,7 +42,7 @@ const rows = {
     { baseDamageScale: 0.94, expectedDamageScale: 1, baselineDamageScale: 1, highRate: true, intensity: 2.5 }),
   thunder_bow: signature('charge', 'thunder_arrow', 'electric_thread', 8, 'lightning_hit',
     { type: 'lightning_mark', trigger: 'full_charge_last_chain', damageScale: 0, radius: 38 },
-    { charge: { minMs: 120, maxMs: 900, autoReleaseDelayMs: 180, thresholds: [0.35, 0.7, 1], movePenalty: 0.08 }, intensity: 5.4 }),
+    { charge: { minMs: 120, maxMs: 720, autoReleaseDelayMs: 180, thresholds: [0.35, 0.7, 1], movePenalty: 0.08 }, intensity: 5.4 }),
   chrono_cannon: signature('charge', 'chrono_shell', 'time_blocks', 10, 'chrono_impact',
     { type: 'rewind_echo', trigger: 'charge_at_least', ratio: 0.35, delayMs: 180, damageScale: 0.3, fullDamageScale: 0.5, radius: 42 },
     { charge: { minMs: 120, maxMs: 900, autoReleaseDelayMs: 180, thresholds: [0.35, 0.7, 1], movePenalty: 0.14 }, intensity: 8.5 }),

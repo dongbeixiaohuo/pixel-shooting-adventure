@@ -77,7 +77,7 @@ export function getEnemyGemDrops(enemy, random = Math.random) {
     drops.push(random() < 0.35 ? 'ultimate' : 'normal');
   } else if (enemy.rank === 'support' || enemy.rank === 'hazard') {
     drops.push(random() < 0.2 ? 'advanced' : 'normal');
-  } else if (random() < 0.64) {
+  } else if (random() < 0.32768) {
     drops.push('normal');
   }
 

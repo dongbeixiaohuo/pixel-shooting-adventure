@@ -95,6 +95,36 @@ test('shooting while stationary does not create an action time pulse', () => {
   assert.equal(engine.time.worldTimeMs, 0);
 });
 
+test('sustained stationary fire applies backlash through the game engine without advancing world time', () => {
+  const engine = makeShootingEngine();
+  Object.assign(engine.player, { health: 10, maxHealth: 10, invulnerableMs: 0 });
+  engine.progression.shields = 0;
+  engine.fireClockMs = 1000;
+  engine.level = 1;
+  engine.messagePriorityMs = 0;
+  engine.attackState = createPlayerAttackState();
+  engine.processAttackInput = () => {};
+  engine.input = {
+    getMovementVector: () => ({ x: 0, y: 0 }),
+    isAnyDown: () => false
+  };
+  engine.time = new TimeController({
+    stillnessGraceMs: 100,
+    stationaryBacklashIntervalMs: 200,
+    stationaryBacklashDamage: 2
+  });
+  engine.weaponEffects = { update() {}, emit() {} };
+
+  for (let frame = 0; frame < 30; frame += 1) {
+    engine.tryShoot();
+    engine.update(20);
+  }
+
+  assert.ok(engine.player.health < engine.player.maxHealth);
+  assert.equal(engine.time.worldTimeMs, 0);
+  assert.equal(engine.timeState.worldDeltaMs, 0);
+});
+
 test('every weapon release enters authored attack state without changing the player collision box', () => {
   for (const weaponId of WEAPON_ORDER) {
     const engine = makeAttackEngine(weaponId);

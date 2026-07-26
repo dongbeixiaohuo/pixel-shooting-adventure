@@ -1,0 +1,2038 @@
+{
+  "generatedAt": "2026-07-26T13:12:07.752Z",
+  "methodology": "production attack state machine + projectile motion/collision + weapon triggers + enemy AI/incoming damage + production encounter drops/upgrades",
+  "summary": {
+    "converged": 108,
+    "total": 108,
+    "progress": 1,
+    "durationMs": 840
+  },
+  "metrics": [
+    {
+      "id": "A.basic_knife.L1.normal",
+      "value": 1.667,
+      "target": [
+        0.45,
+        2.4
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.667,
+        "min": 1.667,
+        "max": 1.667,
+        "censored": 0,
+        "meanHits": 8,
+        "meanAttacks": 9
+      }
+    },
+    {
+      "id": "A.basic_knife.L1.elite",
+      "value": 3.067,
+      "target": [
+        1.5,
+        6
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 3.067,
+        "min": 3.067,
+        "max": 3.067,
+        "censored": 0,
+        "meanHits": 15,
+        "meanAttacks": 16
+      }
+    },
+    {
+      "id": "A.basic_knife.L3.normal",
+      "value": 1.284,
+      "target": [
+        0.4,
+        2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.284,
+        "min": 1.284,
+        "max": 1.284,
+        "censored": 0,
+        "meanHits": 6,
+        "meanAttacks": 7
+      }
+    },
+    {
+      "id": "A.basic_knife.L3.elite",
+      "value": 2.651,
+      "target": [
+        1.2,
+        5
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 2.651,
+        "min": 2.651,
+        "max": 2.651,
+        "censored": 0,
+        "meanHits": 13,
+        "meanAttacks": 14
+      }
+    },
+    {
+      "id": "A.basic_knife.L5.normal",
+      "value": 1.267,
+      "target": [
+        0.35,
+        1.7
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.267,
+        "min": 1.267,
+        "max": 1.267,
+        "censored": 0,
+        "meanHits": 7,
+        "meanAttacks": 8
+      }
+    },
+    {
+      "id": "A.basic_knife.L5.elite",
+      "value": 2.417,
+      "target": [
+        1,
+        4.2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 2.417,
+        "min": 2.417,
+        "max": 2.417,
+        "censored": 0,
+        "meanHits": 14,
+        "meanAttacks": 15
+      }
+    },
+    {
+      "id": "A.combat_knife.L1.normal",
+      "value": 0.75,
+      "target": [
+        0.45,
+        2.4
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 0.75,
+        "min": 0.75,
+        "max": 0.75,
+        "censored": 0,
+        "meanHits": 7,
+        "meanAttacks": 5
+      }
+    },
+    {
+      "id": "A.combat_knife.L1.elite",
+      "value": 1.667,
+      "target": [
+        1.5,
+        6
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.667,
+        "min": 1.667,
+        "max": 1.667,
+        "censored": 0,
+        "meanHits": 14,
+        "meanAttacks": 10
+      }
+    },
+    {
+      "id": "A.combat_knife.L3.normal",
+      "value": 0.683,
+      "target": [
+        0.4,
+        2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 0.683,
+        "min": 0.683,
+        "max": 0.683,
+        "censored": 0,
+        "meanHits": 6,
+        "meanAttacks": 4
+      }
+    },
+    {
+      "id": "A.combat_knife.L3.elite",
+      "value": 1.484,
+      "target": [
+        1.2,
+        5
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.484,
+        "min": 1.484,
+        "max": 1.484,
+        "censored": 0,
+        "meanHits": 13,
+        "meanAttacks": 9
+      }
+    },
+    {
+      "id": "A.combat_knife.L5.normal",
+      "value": 0.617,
+      "target": [
+        0.35,
+        1.7
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 0.617,
+        "min": 0.617,
+        "max": 0.617,
+        "censored": 0,
+        "meanHits": 7,
+        "meanAttacks": 5
+      }
+    },
+    {
+      "id": "A.combat_knife.L5.elite",
+      "value": 1.334,
+      "target": [
+        1,
+        4.2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.334,
+        "min": 1.334,
+        "max": 1.334,
+        "censored": 0,
+        "meanHits": 15,
+        "meanAttacks": 10
+      }
+    },
+    {
+      "id": "A.pierce_lance.L1.normal",
+      "value": 1.3,
+      "target": [
+        0.45,
+        2.4
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.3,
+        "min": 1.3,
+        "max": 1.3,
+        "censored": 0,
+        "meanHits": 3,
+        "meanAttacks": 4
+      }
+    },
+    {
+      "id": "A.pierce_lance.L1.elite",
+      "value": 2.501,
+      "target": [
+        1.5,
+        6
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 2.501,
+        "min": 2.501,
+        "max": 2.501,
+        "censored": 0,
+        "meanHits": 7,
+        "meanAttacks": 7
+      }
+    },
+    {
+      "id": "A.pierce_lance.L3.normal",
+      "value": 0.9,
+      "target": [
+        0.4,
+        2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 0.9,
+        "min": 0.9,
+        "max": 0.9,
+        "censored": 0,
+        "meanHits": 3,
+        "meanAttacks": 3
+      }
+    },
+    {
+      "id": "A.pierce_lance.L3.elite",
+      "value": 2.1,
+      "target": [
+        1.2,
+        5
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 2.1,
+        "min": 2.1,
+        "max": 2.1,
+        "censored": 0,
+        "meanHits": 6,
+        "meanAttacks": 6
+      }
+    },
+    {
+      "id": "A.pierce_lance.L5.normal",
+      "value": 0.8,
+      "target": [
+        0.35,
+        1.7
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 0.8,
+        "min": 0.8,
+        "max": 0.8,
+        "censored": 0,
+        "meanHits": 2,
+        "meanAttacks": 3
+      }
+    },
+    {
+      "id": "A.pierce_lance.L5.elite",
+      "value": 1.5,
+      "target": [
+        1,
+        4.2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.5,
+        "min": 1.5,
+        "max": 1.5,
+        "censored": 0,
+        "meanHits": 5,
+        "meanAttacks": 5
+      }
+    },
+    {
+      "id": "A.orbit_blade.L1.normal",
+      "value": 2.317,
+      "target": [
+        0.45,
+        2.4
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 2.317,
+        "min": 2.317,
+        "max": 2.317,
+        "censored": 0,
+        "meanHits": 6,
+        "meanAttacks": 6
+      }
+    },
+    {
+      "id": "A.orbit_blade.L1.elite",
+      "value": 3.551,
+      "target": [
+        1.5,
+        6
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 3.551,
+        "min": 3.551,
+        "max": 3.551,
+        "censored": 0,
+        "meanHits": 15,
+        "meanAttacks": 9
+      }
+    },
+    {
+      "id": "A.orbit_blade.L3.normal",
+      "value": 1.75,
+      "target": [
+        0.4,
+        2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.75,
+        "min": 1.75,
+        "max": 1.75,
+        "censored": 0,
+        "meanHits": 5,
+        "meanAttacks": 5
+      }
+    },
+    {
+      "id": "A.orbit_blade.L3.elite",
+      "value": 3.067,
+      "target": [
+        1.2,
+        5
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 3.067,
+        "min": 3.067,
+        "max": 3.067,
+        "censored": 0,
+        "meanHits": 12,
+        "meanAttacks": 8
+      }
+    },
+    {
+      "id": "A.orbit_blade.L5.normal",
+      "value": 1.484,
+      "target": [
+        0.35,
+        1.7
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.484,
+        "min": 1.484,
+        "max": 1.484,
+        "censored": 0,
+        "meanHits": 5,
+        "meanAttacks": 5
+      }
+    },
+    {
+      "id": "A.orbit_blade.L5.elite",
+      "value": 2.734,
+      "target": [
+        1,
+        4.2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 2.734,
+        "min": 2.734,
+        "max": 2.734,
+        "censored": 0,
+        "meanHits": 11,
+        "meanAttacks": 9
+      }
+    },
+    {
+      "id": "A.scatter_fang.L1.normal",
+      "value": 2.024,
+      "target": [
+        0.45,
+        2.4
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.917,
+        "min": 1.917,
+        "max": 2.184,
+        "censored": 0,
+        "meanHits": 36.6,
+        "meanAttacks": 8.4
+      }
+    },
+    {
+      "id": "A.scatter_fang.L1.elite",
+      "value": 4.051,
+      "target": [
+        1.5,
+        6
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 4.051,
+        "min": 4.051,
+        "max": 4.051,
+        "censored": 0,
+        "meanHits": 76,
+        "meanAttacks": 16
+      }
+    },
+    {
+      "id": "A.scatter_fang.L3.normal",
+      "value": 1.874,
+      "target": [
+        0.4,
+        2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.667,
+        "min": 1.667,
+        "max": 2.184,
+        "censored": 0,
+        "meanHits": 34.6,
+        "meanAttacks": 7.8
+      }
+    },
+    {
+      "id": "A.scatter_fang.L3.elite",
+      "value": 3.567,
+      "target": [
+        1.2,
+        5
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 3.567,
+        "min": 3.567,
+        "max": 3.567,
+        "censored": 0,
+        "meanHits": 75,
+        "meanAttacks": 15
+      }
+    },
+    {
+      "id": "A.scatter_fang.L5.normal",
+      "value": 1.534,
+      "target": [
+        0.35,
+        1.7
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.367,
+        "min": 1.367,
+        "max": 1.784,
+        "censored": 0,
+        "meanHits": 34.6,
+        "meanAttacks": 7.8
+      }
+    },
+    {
+      "id": "A.scatter_fang.L5.elite",
+      "value": 3.084,
+      "target": [
+        1,
+        4.2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 3.084,
+        "min": 3.084,
+        "max": 3.084,
+        "censored": 0,
+        "meanHits": 74,
+        "meanAttacks": 15
+      }
+    },
+    {
+      "id": "A.pulse_rifle.L1.normal",
+      "value": 0.867,
+      "target": [
+        0.45,
+        2.4
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 0.867,
+        "min": 0.867,
+        "max": 0.867,
+        "censored": 0,
+        "meanHits": 12,
+        "meanAttacks": 5
+      }
+    },
+    {
+      "id": "A.pulse_rifle.L1.elite",
+      "value": 1.717,
+      "target": [
+        1.5,
+        6
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.717,
+        "min": 1.717,
+        "max": 1.717,
+        "censored": 0,
+        "meanHits": 26,
+        "meanAttacks": 10
+      }
+    },
+    {
+      "id": "A.pulse_rifle.L3.normal",
+      "value": 0.683,
+      "target": [
+        0.4,
+        2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 0.683,
+        "min": 0.683,
+        "max": 0.683,
+        "censored": 0,
+        "meanHits": 11,
+        "meanAttacks": 5
+      }
+    },
+    {
+      "id": "A.pulse_rifle.L3.elite",
+      "value": 1.284,
+      "target": [
+        1.2,
+        5
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.284,
+        "min": 1.284,
+        "max": 1.284,
+        "censored": 0,
+        "meanHits": 23,
+        "meanAttacks": 9
+      }
+    },
+    {
+      "id": "A.pulse_rifle.L5.normal",
+      "value": 0.667,
+      "target": [
+        0.35,
+        1.7
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 0.667,
+        "min": 0.667,
+        "max": 0.667,
+        "censored": 0,
+        "meanHits": 12,
+        "meanAttacks": 5
+      }
+    },
+    {
+      "id": "A.pulse_rifle.L5.elite",
+      "value": 1.2,
+      "target": [
+        1,
+        4.2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.2,
+        "min": 1.2,
+        "max": 1.2,
+        "censored": 0,
+        "meanHits": 24,
+        "meanAttacks": 9
+      }
+    },
+    {
+      "id": "A.void_repeater.L1.normal",
+      "value": 0.934,
+      "target": [
+        0.45,
+        2.4
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 0.934,
+        "min": 0.934,
+        "max": 0.934,
+        "censored": 0,
+        "meanHits": 7,
+        "meanAttacks": 8
+      }
+    },
+    {
+      "id": "A.void_repeater.L1.elite",
+      "value": 1.634,
+      "target": [
+        1.5,
+        6
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.634,
+        "min": 1.634,
+        "max": 1.634,
+        "censored": 0,
+        "meanHits": 13,
+        "meanAttacks": 14
+      }
+    },
+    {
+      "id": "A.void_repeater.L3.normal",
+      "value": 0.717,
+      "target": [
+        0.4,
+        2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 0.717,
+        "min": 0.717,
+        "max": 0.717,
+        "censored": 0,
+        "meanHits": 6,
+        "meanAttacks": 8
+      }
+    },
+    {
+      "id": "A.void_repeater.L3.elite",
+      "value": 1.317,
+      "target": [
+        1.2,
+        5
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.317,
+        "min": 1.317,
+        "max": 1.317,
+        "censored": 0,
+        "meanHits": 12,
+        "meanAttacks": 14
+      }
+    },
+    {
+      "id": "A.void_repeater.L5.normal",
+      "value": 0.65,
+      "target": [
+        0.35,
+        1.7
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 0.65,
+        "min": 0.65,
+        "max": 0.65,
+        "censored": 0,
+        "meanHits": 6,
+        "meanAttacks": 8
+      }
+    },
+    {
+      "id": "A.void_repeater.L5.elite",
+      "value": 1.15,
+      "target": [
+        1,
+        4.2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.15,
+        "min": 1.15,
+        "max": 1.15,
+        "censored": 0,
+        "meanHits": 12,
+        "meanAttacks": 14
+      }
+    },
+    {
+      "id": "A.thunder_bow.L1.normal",
+      "value": 2.334,
+      "target": [
+        0.45,
+        2.4
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 2.334,
+        "min": 2.334,
+        "max": 2.334,
+        "censored": 0,
+        "meanHits": 5,
+        "meanAttacks": 2
+      }
+    },
+    {
+      "id": "A.thunder_bow.L1.elite",
+      "value": 3.567,
+      "target": [
+        1.5,
+        6
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 3.567,
+        "min": 3.567,
+        "max": 3.567,
+        "censored": 0,
+        "meanHits": 10,
+        "meanAttacks": 3
+      }
+    },
+    {
+      "id": "A.thunder_bow.L3.normal",
+      "value": 1.067,
+      "target": [
+        0.4,
+        2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.067,
+        "min": 1.067,
+        "max": 1.067,
+        "censored": 0,
+        "meanHits": 4,
+        "meanAttacks": 1
+      }
+    },
+    {
+      "id": "A.thunder_bow.L3.elite",
+      "value": 2.317,
+      "target": [
+        1.2,
+        5
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 2.317,
+        "min": 2.317,
+        "max": 2.317,
+        "censored": 0,
+        "meanHits": 8,
+        "meanAttacks": 2
+      }
+    },
+    {
+      "id": "A.thunder_bow.L5.normal",
+      "value": 1.067,
+      "target": [
+        0.35,
+        1.7
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.067,
+        "min": 1.067,
+        "max": 1.067,
+        "censored": 0,
+        "meanHits": 4,
+        "meanAttacks": 1
+      }
+    },
+    {
+      "id": "A.thunder_bow.L5.elite",
+      "value": 2.25,
+      "target": [
+        1,
+        4.2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 2.25,
+        "min": 2.25,
+        "max": 2.25,
+        "censored": 0,
+        "meanHits": 7,
+        "meanAttacks": 2
+      }
+    },
+    {
+      "id": "A.chrono_cannon.L1.normal",
+      "value": 1.367,
+      "target": [
+        0.45,
+        2.4
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.367,
+        "min": 1.367,
+        "max": 1.367,
+        "censored": 0,
+        "meanHits": 1,
+        "meanAttacks": 1
+      }
+    },
+    {
+      "id": "A.chrono_cannon.L1.elite",
+      "value": 3.151,
+      "target": [
+        1.5,
+        6
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 3.151,
+        "min": 3.151,
+        "max": 3.151,
+        "censored": 0,
+        "meanHits": 2,
+        "meanAttacks": 2
+      }
+    },
+    {
+      "id": "A.chrono_cannon.L3.normal",
+      "value": 1.367,
+      "target": [
+        0.4,
+        2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.367,
+        "min": 1.367,
+        "max": 1.367,
+        "censored": 0,
+        "meanHits": 1,
+        "meanAttacks": 1
+      }
+    },
+    {
+      "id": "A.chrono_cannon.L3.elite",
+      "value": 3.134,
+      "target": [
+        1.2,
+        5
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 3.134,
+        "min": 3.134,
+        "max": 3.134,
+        "censored": 0,
+        "meanHits": 2,
+        "meanAttacks": 2
+      }
+    },
+    {
+      "id": "A.chrono_cannon.L5.normal",
+      "value": 1.35,
+      "target": [
+        0.35,
+        1.7
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.35,
+        "min": 1.35,
+        "max": 1.35,
+        "censored": 0,
+        "meanHits": 1,
+        "meanAttacks": 1
+      }
+    },
+    {
+      "id": "A.chrono_cannon.L5.elite",
+      "value": 1.55,
+      "target": [
+        1,
+        4.2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.55,
+        "min": 1.55,
+        "max": 1.55,
+        "censored": 0,
+        "meanHits": 1,
+        "meanAttacks": 1
+      }
+    },
+    {
+      "id": "A.singularity_lotus.L1.normal",
+      "value": 1.25,
+      "target": [
+        0.45,
+        2.4
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.25,
+        "min": 1.25,
+        "max": 1.25,
+        "censored": 0,
+        "meanHits": 8,
+        "meanAttacks": 3
+      }
+    },
+    {
+      "id": "A.singularity_lotus.L1.elite",
+      "value": 2.134,
+      "target": [
+        1.5,
+        6
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 2.134,
+        "min": 2.134,
+        "max": 2.134,
+        "censored": 0,
+        "meanHits": 20,
+        "meanAttacks": 5
+      }
+    },
+    {
+      "id": "A.singularity_lotus.L3.normal",
+      "value": 1.2,
+      "target": [
+        0.4,
+        2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.2,
+        "min": 1.2,
+        "max": 1.2,
+        "censored": 0,
+        "meanHits": 9,
+        "meanAttacks": 3
+      }
+    },
+    {
+      "id": "A.singularity_lotus.L3.elite",
+      "value": 2.117,
+      "target": [
+        1.2,
+        5
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 2.117,
+        "min": 2.117,
+        "max": 2.117,
+        "censored": 0,
+        "meanHits": 16,
+        "meanAttacks": 5
+      }
+    },
+    {
+      "id": "A.singularity_lotus.L5.normal",
+      "value": 1.034,
+      "target": [
+        0.35,
+        1.7
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.034,
+        "min": 1.034,
+        "max": 1.034,
+        "censored": 0,
+        "meanHits": 12,
+        "meanAttacks": 3
+      }
+    },
+    {
+      "id": "A.singularity_lotus.L5.elite",
+      "value": 1.8,
+      "target": [
+        1,
+        4.2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.8,
+        "min": 1.8,
+        "max": 1.8,
+        "censored": 0,
+        "meanHits": 23,
+        "meanAttacks": 5
+      }
+    },
+    {
+      "id": "A.starfall_staff.L1.normal",
+      "value": 2.064,
+      "target": [
+        0.45,
+        2.4
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 2.067,
+        "min": 2.05,
+        "max": 2.067,
+        "censored": 0,
+        "meanHits": 12,
+        "meanAttacks": 5
+      }
+    },
+    {
+      "id": "A.starfall_staff.L1.elite",
+      "value": 3.82,
+      "target": [
+        1.5,
+        6
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 3.817,
+        "min": 3.817,
+        "max": 3.834,
+        "censored": 0,
+        "meanHits": 23,
+        "meanAttacks": 9
+      }
+    },
+    {
+      "id": "A.starfall_staff.L3.normal",
+      "value": 2,
+      "target": [
+        0.4,
+        2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 2,
+        "min": 2,
+        "max": 2,
+        "censored": 0,
+        "meanHits": 13,
+        "meanAttacks": 5
+      }
+    },
+    {
+      "id": "A.starfall_staff.L3.elite",
+      "value": 3.304,
+      "target": [
+        1.2,
+        5
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 3.301,
+        "min": 3.301,
+        "max": 3.317,
+        "censored": 0,
+        "meanHits": 27,
+        "meanAttacks": 8
+      }
+    },
+    {
+      "id": "A.starfall_staff.L5.normal",
+      "value": 1.55,
+      "target": [
+        0.35,
+        1.7
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.55,
+        "min": 1.55,
+        "max": 1.55,
+        "censored": 0,
+        "meanHits": 12,
+        "meanAttacks": 4
+      }
+    },
+    {
+      "id": "A.starfall_staff.L5.elite",
+      "value": 2.62,
+      "target": [
+        1,
+        4.2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 2.617,
+        "min": 2.617,
+        "max": 2.634,
+        "censored": 0,
+        "meanHits": 23,
+        "meanAttacks": 7
+      }
+    },
+    {
+      "id": "A.prism_beam.L1.normal",
+      "value": 1.15,
+      "target": [
+        0.45,
+        2.4
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.15,
+        "min": 1.15,
+        "max": 1.15,
+        "censored": 0,
+        "meanHits": 9,
+        "meanAttacks": 3
+      }
+    },
+    {
+      "id": "A.prism_beam.L1.elite",
+      "value": 2.217,
+      "target": [
+        1.5,
+        6
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 2.217,
+        "min": 2.217,
+        "max": 2.217,
+        "censored": 0,
+        "meanHits": 19,
+        "meanAttacks": 5
+      }
+    },
+    {
+      "id": "A.prism_beam.L3.normal",
+      "value": 0.667,
+      "target": [
+        0.4,
+        2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 0.667,
+        "min": 0.667,
+        "max": 0.667,
+        "censored": 0,
+        "meanHits": 7,
+        "meanAttacks": 2
+      }
+    },
+    {
+      "id": "A.prism_beam.L3.elite",
+      "value": 1.317,
+      "target": [
+        1.2,
+        5
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.317,
+        "min": 1.317,
+        "max": 1.317,
+        "censored": 0,
+        "meanHits": 15,
+        "meanAttacks": 3
+      }
+    },
+    {
+      "id": "A.prism_beam.L5.normal",
+      "value": 0.55,
+      "target": [
+        0.35,
+        1.7
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 0.55,
+        "min": 0.55,
+        "max": 0.55,
+        "censored": 0,
+        "meanHits": 7,
+        "meanAttacks": 2
+      }
+    },
+    {
+      "id": "A.prism_beam.L5.elite",
+      "value": 1.084,
+      "target": [
+        1,
+        4.2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.084,
+        "min": 1.084,
+        "max": 1.084,
+        "censored": 0,
+        "meanHits": 15,
+        "meanAttacks": 3
+      }
+    },
+    {
+      "id": "A.rune_codex.L1.normal",
+      "value": 1.45,
+      "target": [
+        0.45,
+        2.4
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.45,
+        "min": 1.45,
+        "max": 1.45,
+        "censored": 0,
+        "meanHits": 0,
+        "meanAttacks": 3
+      }
+    },
+    {
+      "id": "A.rune_codex.L1.elite",
+      "value": 2.1,
+      "target": [
+        1.5,
+        6
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 2.1,
+        "min": 2.1,
+        "max": 2.1,
+        "censored": 0,
+        "meanHits": 0,
+        "meanAttacks": 4
+      }
+    },
+    {
+      "id": "A.rune_codex.L3.normal",
+      "value": 1.35,
+      "target": [
+        0.4,
+        2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.35,
+        "min": 1.35,
+        "max": 1.35,
+        "censored": 0,
+        "meanHits": 0,
+        "meanAttacks": 2
+      }
+    },
+    {
+      "id": "A.rune_codex.L3.elite",
+      "value": 2.05,
+      "target": [
+        1.2,
+        5
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 2.05,
+        "min": 2.05,
+        "max": 2.05,
+        "censored": 0,
+        "meanHits": 0,
+        "meanAttacks": 4
+      }
+    },
+    {
+      "id": "A.rune_codex.L5.normal",
+      "value": 1.05,
+      "target": [
+        0.35,
+        1.7
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.05,
+        "min": 1.05,
+        "max": 1.05,
+        "censored": 0,
+        "meanHits": 0,
+        "meanAttacks": 2
+      }
+    },
+    {
+      "id": "A.rune_codex.L5.elite",
+      "value": 1.65,
+      "target": [
+        1,
+        4.2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.65,
+        "min": 1.65,
+        "max": 1.65,
+        "censored": 0,
+        "meanHits": 0,
+        "meanAttacks": 3
+      }
+    },
+    {
+      "id": "A.spirit_bell.L1.normal",
+      "value": 1.484,
+      "target": [
+        0.45,
+        2.4
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.484,
+        "min": 1.484,
+        "max": 1.484,
+        "censored": 0,
+        "meanHits": 7,
+        "meanAttacks": 2
+      }
+    },
+    {
+      "id": "A.spirit_bell.L1.elite",
+      "value": 2.067,
+      "target": [
+        1.5,
+        6
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 2.067,
+        "min": 2.067,
+        "max": 2.067,
+        "censored": 0,
+        "meanHits": 14,
+        "meanAttacks": 3
+      }
+    },
+    {
+      "id": "A.spirit_bell.L3.normal",
+      "value": 0.867,
+      "target": [
+        0.4,
+        2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 0.867,
+        "min": 0.867,
+        "max": 0.867,
+        "censored": 0,
+        "meanHits": 6,
+        "meanAttacks": 1
+      }
+    },
+    {
+      "id": "A.spirit_bell.L3.elite",
+      "value": 1.484,
+      "target": [
+        1.2,
+        5
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.484,
+        "min": 1.484,
+        "max": 1.484,
+        "censored": 0,
+        "meanHits": 13,
+        "meanAttacks": 2
+      }
+    },
+    {
+      "id": "A.spirit_bell.L5.normal",
+      "value": 0.6,
+      "target": [
+        0.35,
+        1.7
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 0.6,
+        "min": 0.6,
+        "max": 0.6,
+        "censored": 0,
+        "meanHits": 8,
+        "meanAttacks": 1
+      }
+    },
+    {
+      "id": "A.spirit_bell.L5.elite",
+      "value": 1,
+      "target": [
+        1,
+        4.2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1,
+        "min": 1,
+        "max": 1,
+        "censored": 0,
+        "meanHits": 16,
+        "meanAttacks": 2
+      }
+    },
+    {
+      "id": "A.corrosive_hex.L1.normal",
+      "value": 1.317,
+      "target": [
+        0.45,
+        2.4
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.317,
+        "min": 1.317,
+        "max": 1.317,
+        "censored": 0,
+        "meanHits": 4,
+        "meanAttacks": 4
+      }
+    },
+    {
+      "id": "A.corrosive_hex.L1.elite",
+      "value": 2.601,
+      "target": [
+        1.5,
+        6
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 2.601,
+        "min": 2.601,
+        "max": 2.601,
+        "censored": 0,
+        "meanHits": 8,
+        "meanAttacks": 8
+      }
+    },
+    {
+      "id": "A.corrosive_hex.L3.normal",
+      "value": 1.267,
+      "target": [
+        0.4,
+        2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.267,
+        "min": 1.267,
+        "max": 1.267,
+        "censored": 0,
+        "meanHits": 4,
+        "meanAttacks": 4
+      }
+    },
+    {
+      "id": "A.corrosive_hex.L3.elite",
+      "value": 2.267,
+      "target": [
+        1.2,
+        5
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 2.267,
+        "min": 2.267,
+        "max": 2.267,
+        "censored": 0,
+        "meanHits": 7,
+        "meanAttacks": 7
+      }
+    },
+    {
+      "id": "A.corrosive_hex.L5.normal",
+      "value": 1.067,
+      "target": [
+        0.35,
+        1.7
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.067,
+        "min": 1.067,
+        "max": 1.067,
+        "censored": 0,
+        "meanHits": 4,
+        "meanAttacks": 4
+      }
+    },
+    {
+      "id": "A.corrosive_hex.L5.elite",
+      "value": 1.867,
+      "target": [
+        1,
+        4.2
+      ],
+      "samples": 5,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "p50": 1.867,
+        "min": 1.867,
+        "max": 1.867,
+        "censored": 0,
+        "meanHits": 7,
+        "meanAttacks": 7
+      }
+    },
+    {
+      "id": "B.lateTankTtkSeconds",
+      "value": 2.284,
+      "target": [
+        1.2,
+        3.2
+      ],
+      "samples": 8,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "mean": 2.284,
+        "p50": 2.284,
+        "min": 2.284,
+        "max": 2.284
+      }
+    },
+    {
+      "id": "B.level29KiteDamageTaken",
+      "value": 49.5,
+      "target": [
+        25,
+        160
+      ],
+      "samples": 8,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "mean": 49.5,
+        "p50": 47,
+        "min": 26,
+        "max": 79
+      }
+    },
+    {
+      "id": "B.level29FirstHitSeconds",
+      "value": 2.2,
+      "target": [
+        2,
+        8
+      ],
+      "samples": 8,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "mean": 2.2,
+        "p50": 2.15,
+        "min": 1.934,
+        "max": 2.434
+      }
+    },
+    {
+      "id": "B.level49PeakThreatBodies",
+      "value": 20.719,
+      "target": [
+        16,
+        30
+      ],
+      "samples": 8,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "mean": 20.719,
+        "p50": 20.75,
+        "min": 20.25,
+        "max": 21.25
+      }
+    },
+    {
+      "id": "C.speedMaxLevel",
+      "value": 6,
+      "target": [
+        4,
+        12
+      ],
+      "samples": 400,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "mean": 5.89,
+        "p50": 6,
+        "p90": 6,
+        "min": 4,
+        "max": 7
+      }
+    },
+    {
+      "id": "C.bulletSizeMaxLevel",
+      "value": 5,
+      "target": [
+        3,
+        10
+      ],
+      "samples": 400,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "mean": 5.228,
+        "p50": 5,
+        "p90": 6,
+        "min": 4,
+        "max": 7
+      }
+    },
+    {
+      "id": "C.weaponMaxLevel",
+      "value": 10,
+      "target": [
+        6,
+        14
+      ],
+      "samples": 400,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "mean": 10.258,
+        "p50": 10,
+        "p90": 12,
+        "min": 7,
+        "max": 14
+      }
+    },
+    {
+      "id": "C.shootingSpeedMaxLevel",
+      "value": 12,
+      "target": [
+        10,
+        22
+      ],
+      "samples": 400,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "mean": 12.193,
+        "p50": 12,
+        "p90": 14,
+        "min": 10,
+        "max": 16
+      }
+    },
+    {
+      "id": "C.healthMaxLevel",
+      "value": 9,
+      "target": [
+        6,
+        16
+      ],
+      "samples": 400,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "mean": 9.278,
+        "p50": 9,
+        "p90": 11,
+        "min": 7,
+        "max": 13
+      }
+    },
+    {
+      "id": "C.shieldMaxLevel",
+      "value": 12,
+      "target": [
+        5,
+        15
+      ],
+      "samples": 400,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "mean": 12.038,
+        "p50": 12,
+        "p90": 14,
+        "min": 10,
+        "max": 16
+      }
+    },
+    {
+      "id": "C.evolutionReadyLevel",
+      "value": 10,
+      "target": [
+        6,
+        14
+      ],
+      "samples": 400,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "mean": 10.258,
+        "p50": 10,
+        "p90": 12,
+        "min": 7,
+        "max": 14
+      }
+    },
+    {
+      "id": "C.normalPortfolioMaxLevel",
+      "value": 8,
+      "target": [
+        8,
+        18
+      ],
+      "samples": 400,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "mean": 7.618,
+        "p50": 8,
+        "p90": 8,
+        "min": 6,
+        "max": 9
+      }
+    },
+    {
+      "id": "C.ultimatePortfolioMaxLevel",
+      "value": 16,
+      "target": [
+        14,
+        25
+      ],
+      "samples": 400,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "mean": 15.813,
+        "p50": 16,
+        "p90": 18,
+        "min": 13,
+        "max": 23
+      }
+    },
+    {
+      "id": "C.masteryBuildReadyLevel",
+      "value": 11,
+      "target": [
+        8,
+        18
+      ],
+      "samples": 400,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "mean": 10.538,
+        "p50": 11,
+        "p90": 12,
+        "min": 7,
+        "max": 14
+      }
+    },
+    {
+      "id": "C.weaponShortfallAtLevel5",
+      "value": 5.653,
+      "target": [
+        1,
+        6
+      ],
+      "samples": 400,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "mean": 5.653,
+        "p50": 6,
+        "min": 3,
+        "max": 7
+      }
+    },
+    {
+      "id": "D.rewardRatio",
+      "value": 0.764,
+      "target": [
+        0.45,
+        0.9
+      ],
+      "samples": 10,
+      "converged": true,
+      "deviation": 0,
+      "details": {}
+    },
+    {
+      "id": "D.riskRatio",
+      "value": 0.686,
+      "target": [
+        0.2,
+        1.1
+      ],
+      "samples": 10,
+      "converged": true,
+      "deviation": 0,
+      "details": {}
+    },
+    {
+      "id": "D.utilityRatio",
+      "value": 0.898,
+      "target": [
+        0.45,
+        0.9
+      ],
+      "samples": 10,
+      "converged": true,
+      "deviation": 0,
+      "details": {
+        "stationary": {
+          "reward": 16.054,
+          "damageTaken": 31,
+          "kills": 11.8,
+          "damageDealt": 480.9,
+          "worldSeconds": 3.126
+        },
+        "kite": {
+          "reward": 21,
+          "damageTaken": 45.2,
+          "kills": 20,
+          "damageDealt": 919,
+          "worldSeconds": 23.135
+        }
+      }
+    }
+  ]
+}

@@ -29,7 +29,7 @@ export const WEAPONS = {
     branchColor: '#ffcd54',
     unlockHint: '精英或第 5 关 Boss 有概率掉落。',
     lore: '棱面会折射行动时间，把短促点射切成密集节拍。',
-    baseDamage: 12,
+    baseDamage: 7.68,
     baseCooldownMs: 180,
     baseProjectileSpeed: 1000,
     baseSize: 5,
@@ -68,9 +68,9 @@ export const WEAPONS = {
     branchColor: '#8d7cff',
     unlockHint: '回声复制体、时间扭曲者和第 15 关 Boss 概率掉落。',
     lore: '投出后回旋归来，适合边退边把敌人拉进同一条轨迹。',
-    baseDamage: 7,
+    baseDamage: 13.91,
     baseCooldownMs: 420,
-    baseProjectileSpeed: 620,
+    baseProjectileSpeed: 500,
     baseSize: 7,
     color: '#67ff7a',
     returns: true,
@@ -88,7 +88,7 @@ export const WEAPONS = {
     branchColor: '#ff6f5c',
     unlockHint: '普通敌群和连击奖励中低概率掉落。',
     lore: '用宽角度弹幕换取贴脸爆发，清理小怪时反馈最直接。',
-    baseDamage: 4,
+    baseDamage: 4.6,
     baseCooldownMs: 260,
     baseProjectileSpeed: 760,
     baseSize: 4,
@@ -109,7 +109,7 @@ export const WEAPONS = {
     unlockHint: '狙击手、时间扭曲者或第 10 关后精英掉落。',
     lore: '稳定高速的中距离武器，适合在移动窗口中精确收割。',
     baseDamage: 9,
-    baseCooldownMs: 150,
+    baseCooldownMs: 176,
     baseProjectileSpeed: 1120,
     baseSize: 4,
     color: '#49a7ff',
@@ -239,7 +239,7 @@ export const WEAPONS = {
     branchColor: '#f7fbff',
     unlockHint: '隐藏通道开启后，Boss 武器池和高连击奖励中概率出现。',
     lore: '短促而刺眼的持续光束，开火瞬间像把屏幕切出一条白线。',
-    baseDamage: 13,
+    baseDamage: 4.352,
     baseCooldownMs: 410,
     baseProjectileSpeed: 0,
     baseSize: 6,
@@ -342,7 +342,7 @@ const WEAPON_LEVEL_CURVES = {
     { damageMultiplier: 1.33, sizeMultiplier: 1.2 },
     { damageMultiplier: 1.67, sizeMultiplier: 1.5, pierceBonus: 1 },
     { damageMultiplier: 2, cooldownMultiplier: 0.9, sizeMultiplier: 1.75, pierceBonus: 1 },
-    { damageMultiplier: 2.5, cooldownMultiplier: 0.8, sizeMultiplier: 2.1, pierceBonus: 2 }
+    { damageMultiplier: 2, cooldownMultiplier: 0.8, sizeMultiplier: 2.1, pierceBonus: 2 }
   ],
   pierce_lance: [
     {},
@@ -363,7 +363,7 @@ const WEAPON_LEVEL_CURVES = {
     { damageMultiplier: 1.2, projectileCountBonus: 1 },
     { damageMultiplier: 1.45, projectileCountBonus: 2 },
     { damageMultiplier: 1.7, cooldownMultiplier: 0.92, projectileCountBonus: 3 },
-    { damageMultiplier: 2, cooldownMultiplier: 0.85, projectileCountBonus: 4 }
+    { damageMultiplier: 2.07, cooldownMultiplier: 0.85, projectileCountBonus: 4 }
   ],
   pulse_rifle: [
     {},
@@ -405,7 +405,7 @@ const WEAPON_LEVEL_CURVES = {
     { damageMultiplier: 1.3, homingStrengthBonus: 0.8, homingRangeBonus: 40 },
     { damageMultiplier: 1.6, homingStrengthBonus: 1.6, homingRangeBonus: 80, projectileCountBonus: 1 },
     { damageMultiplier: 1.95, cooldownMultiplier: 0.9, homingStrengthBonus: 2.4, homingRangeBonus: 120 },
-    { damageMultiplier: 2.3, cooldownMultiplier: 0.82, homingStrengthBonus: 3.2, homingRangeBonus: 160, projectileCountBonus: 1 }
+    { damageMultiplier: 2.645, cooldownMultiplier: 0.82, homingStrengthBonus: 3.2, homingRangeBonus: 160, projectileCountBonus: 1 }
   ],
   prism_beam: [
     {},
@@ -426,7 +426,7 @@ const WEAPON_LEVEL_CURVES = {
     { damageMultiplier: 1.2, summonFireCooldownMultiplier: 0.9 },
     { damageMultiplier: 1.45, summonCountBonus: 1, summonFireCooldownMultiplier: 0.82 },
     { damageMultiplier: 1.75, summonFireCooldownMultiplier: 0.72, projectileSpeedMultiplier: 1.15 },
-    { damageMultiplier: 2.05, summonCountBonus: 2, summonFireCooldownMultiplier: 0.62, projectileSpeedMultiplier: 1.3 }
+    { damageMultiplier: 1.64, summonCountBonus: 2, summonFireCooldownMultiplier: 0.62, projectileSpeedMultiplier: 1.3 }
   ],
   corrosive_hex: [
     {},

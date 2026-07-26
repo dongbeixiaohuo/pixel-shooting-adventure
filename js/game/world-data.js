@@ -24,7 +24,7 @@ export const ENEMY_TYPES = {
   dodger: { name: '闪叶猎手', rank: 'basic', health: 20, speed: 120, size: 22, damage: 9, shape: 'diamond', color: '#8d7cff' },
   sniper: { name: '日冕观测者', rank: 'elite', health: 24, speed: 52, size: 26, damage: 16, shape: 'triangle', color: '#ffcd54' },
   tank: { name: '树甲守卫', rank: 'elite', health: 72, speed: 42, size: 32, damage: 18, shape: 'circle', color: '#f05c8a' },
-  speedster: { name: '绿焰幼体', rank: 'basic', health: 16, speed: 170, size: 18, damage: 10, shape: 'diamond', color: '#5ee7ff' },
+  speedster: { name: '绿焰幼体', rank: 'basic', health: 16, speed: 136, size: 18, damage: 10, shape: 'diamond', color: '#5ee7ff' },
   support: { name: '灵蜂祭司', rank: 'support', health: 38, speed: 58, size: 26, damage: 8, shape: 'cross', color: '#7dff9b', abilities: ['heal'] },
   shield_guard: {
     name: '晶盾矿卫',

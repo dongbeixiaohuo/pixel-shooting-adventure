@@ -42,9 +42,10 @@ test('thunder bow releases on key up and auto releases 180ms after full charge',
 
   state = createPlayerAttackState();
   ({ state } = updatePlayerAttack(state, signal(profile, 0, { down: true, pressed: true }, true)));
-  result = updatePlayerAttack(state, signal(profile, 1079, { down: true }, true));
+  const autoReleaseAt = profile.charge.maxMs + profile.charge.autoReleaseDelayMs;
+  result = updatePlayerAttack(state, signal(profile, autoReleaseAt - 1, { down: true }, true));
   assert.equal(result.commands.some((command) => command.type === 'fire'), false);
-  result = updatePlayerAttack(result.state, signal(profile, 1080, { down: true }, true));
+  result = updatePlayerAttack(result.state, signal(profile, autoReleaseAt, { down: true }, true));
   const autoReleased = result.commands.find((command) => command.type === 'fire');
   assert.equal(autoReleased.release.chargeRatio, 1);
 });

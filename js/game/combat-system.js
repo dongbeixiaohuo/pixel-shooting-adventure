@@ -2,8 +2,8 @@ import { clamp, normalize, rectsIntersect } from '../core/math.js';
 import { createHostileVisual } from './hostile-visual-system.js';
 import { WORLD } from './world-data.js';
 
-export function applyPlayerDamage({ player, progression, amount }) {
-  if (player.invulnerableMs > 0) {
+export function applyPlayerDamage({ player, progression, amount, bypassInvulnerability = false }) {
+  if (player.invulnerableMs > 0 && !bypassInvulnerability) {
     return { result: 'ignored' };
   }
 
@@ -15,7 +15,7 @@ export function applyPlayerDamage({ player, progression, amount }) {
   }
 
   player.health = Math.max(0, player.health - amount);
-  player.invulnerableMs = 620;
+  if (!bypassInvulnerability) player.invulnerableMs = 620;
 
   return {
     result: player.health <= 0 ? 'dead' : 'damaged'
