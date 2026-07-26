@@ -352,7 +352,13 @@ export class GameEngine {
 
     const worldDeltaMs = this.timeState.worldDeltaMs;
     this.weaponEffects.update({ realDeltaMs: deltaMs, worldDeltaMs });
+    const playerProjectileDeltaMs = worldDeltaMs > 0 ? worldDeltaMs : deltaMs;
+    updateProjectiles(this.playerProjectiles, playerProjectileDeltaMs, this.player, {
+      targets: this.getCombatTargets(),
+      onExpire: (projectile) => this.handlePlayerProjectileExpire(projectile)
+    });
     if (worldDeltaMs <= 0) {
+      this.handlePlayerProjectiles();
       return;
     }
 
@@ -360,10 +366,6 @@ export class GameEngine {
     advanceDeathVisuals(this.deathVisuals, worldDeltaMs);
     this.updateTimers(worldDeltaMs);
     this.updateSummons(worldDeltaMs);
-    updateProjectiles(this.playerProjectiles, worldDeltaMs, this.player, {
-      targets: this.getCombatTargets(),
-      onExpire: (projectile) => this.handlePlayerProjectileExpire(projectile)
-    });
     updateProjectiles(this.enemyProjectiles, worldDeltaMs, this.player);
     updateEnemyBehaviors({
       enemies: this.enemies,
@@ -501,8 +503,8 @@ export class GameEngine {
       this.weaponEffects?.emit({
         kind: 'windup_marker',
         attackToken: command.attackToken,
-        x: target ? target.x + target.width / 2 : this.player.x + 180,
-        y: target ? target.y + target.height / 2 : this.player.y + this.player.height / 2,
+        x: target?.x ?? this.player.x + 180,
+        y: target?.y ?? this.player.y + this.player.height / 2,
         color: stats.color,
         timeDomain: 'real',
         layer: 'ground',
@@ -567,10 +569,14 @@ export class GameEngine {
     };
     const target = this.getNearestTarget(origin);
     const targetPoint = target
-      ? { x: target.x + target.width / 2, y: target.y + target.height / 2 }
+      ? { x: target.x, y: target.y }
       : { x: origin.x + 220, y: origin.y };
     const direction = normalize({ x: targetPoint.x - origin.x, y: targetPoint.y - origin.y });
-    if (direction.x !== 0) this.player.facingX = Math.sign(direction.x);
+    if (direction.x !== 0) {
+      const facingX = Math.sign(direction.x);
+      this.player.facingX = facingX;
+      this.player.visual.facingX = facingX;
+    }
     const projectiles = createProjectiles({
       weaponId: this.activeWeaponId,
       level,
@@ -623,6 +629,7 @@ export class GameEngine {
       sequenceIndex: command.sequenceIndex ?? 0,
       chargeRatio: command.release?.chargeRatio ?? 0,
       lifeMs: 140,
+      timeDomain: 'real',
       layer: 'combat'
     });
 

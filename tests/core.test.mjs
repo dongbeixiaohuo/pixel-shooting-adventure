@@ -111,6 +111,56 @@ test('basic knife release enters authored attack state without changing the play
   );
 });
 
+test('shooting backward keeps the authored player facing the projectile target', () => {
+  const engine = makeShootingEngine();
+  engine.player.facingX = -1;
+  engine.player.visual.facingX = -1;
+  engine.enemies = [{
+    x: 320,
+    y: 100,
+    width: 20,
+    height: 20,
+    health: 100,
+    maxHealth: 100
+  }];
+  engine.fireClockMs = 1000;
+
+  engine.tryShoot();
+
+  assert.ok(engine.playerProjectiles[0].vx > 0);
+  assert.equal(engine.player.facingX, 1);
+  assert.equal(engine.player.visual.facingX, 1);
+});
+
+test('backpedaling during an attack keeps the authored player facing the target', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
+  const target = engine.enemies[0];
+  Object.assign(target, {
+    x: 320,
+    y: 288,
+    health: 100,
+    maxHealth: 100,
+    speed: 0,
+    fireCooldownMs: 999999,
+    specialCooldownMs: 999999
+  });
+  engine.enemies = [target];
+  engine.input = {
+    getMovementVector: () => ({ x: -1, y: 0 }),
+    getShootSignal: () => ({ down: true, pressed: true, released: false }),
+    isAnyDown: () => false
+  };
+
+  const startX = engine.player.x;
+  engine.update(16.67);
+
+  assert.ok(engine.player.x < startX);
+  assert.ok(engine.playerProjectiles[0].vx > 0);
+  assert.equal(engine.player.visual.state, 'attack');
+  assert.equal(engine.player.visual.facingX, 1);
+});
+
 test('stationary shooting does not advance authored attack elapsed time', () => {
   const engine = makeShootingEngine();
   engine.fireClockMs = 1000;
@@ -133,6 +183,99 @@ test('stationary shooting does not advance authored attack elapsed time', () => 
   assert.equal(engine.player.visual.state, 'attack');
   assert.equal(engine.player.visual.elapsedMs, 0);
   assert.equal(engine.player.visual.lockMs, 280);
+});
+
+test('stationary shooting advances player projectiles without advancing world time', () => {
+  const engine = makeShootingEngine();
+  engine.fireClockMs = 1000;
+  engine.tryShoot();
+  const startX = engine.playerProjectiles[0].x;
+  engine.level = 1;
+  engine.messagePriorityMs = 0;
+  engine.attackState = createPlayerAttackState();
+  engine.processAttackInput = () => {};
+  engine.input = {
+    getMovementVector: () => ({ x: 0, y: 0 }),
+    isAnyDown: () => false
+  };
+  engine.time = new TimeController();
+  engine.weaponEffects = { update() {} };
+
+  engine.update(100);
+
+  assert.ok(engine.playerProjectiles[0].x > startX);
+  assert.equal(engine.timeState.worldDeltaMs, 0);
+  assert.equal(engine.worldTimeMs, 0);
+});
+
+test('stationary shooting can hit a stationary enemy without advancing world time', () => {
+  const engine = makeShootingEngine();
+  engine.fireClockMs = 1000;
+  engine.tryShoot();
+  engine.enemies = [{
+    x: 200,
+    y: 100,
+    width: 20,
+    height: 20,
+    health: 100,
+    maxHealth: 100,
+    shieldActive: false
+  }];
+  engine.level = 1;
+  engine.messagePriorityMs = 0;
+  engine.attackState = createPlayerAttackState();
+  engine.processAttackInput = () => {};
+  engine.input = {
+    getMovementVector: () => ({ x: 0, y: 0 }),
+    isAnyDown: () => false
+  };
+  engine.time = new TimeController();
+  engine.weaponEffects = { update() {}, emit() {} };
+
+  engine.update(100);
+
+  assert.ok(engine.enemies[0].health < engine.enemies[0].maxHealth);
+  assert.equal(engine.timeState.worldDeltaMs, 0);
+  assert.equal(engine.worldTimeMs, 0);
+});
+
+test('new run rune blade acquires a spawned target while stationary', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.start('normal', '测试猎手');
+  const target = engine.enemies[0];
+  Object.assign(target, {
+    x: 320,
+    y: 288,
+    health: 100,
+    maxHealth: 100,
+    speed: 0,
+    fireCooldownMs: 999999,
+    specialCooldownMs: 999999
+  });
+  engine.enemies = [target];
+  let firing = true;
+  engine.input = {
+    getMovementVector: () => ({ x: 0, y: 0 }),
+    getShootSignal: () => ({ down: firing, pressed: firing, released: false }),
+    isAnyDown: () => false
+  };
+
+  engine.update(16.67);
+  firing = false;
+
+  assert.equal(engine.activeWeaponId, 'basic_knife');
+  assert.equal(engine.playerProjectiles.length, 1);
+  const [projectile] = engine.playerProjectiles;
+  assert.equal(projectile.visualType, 'rune_blade');
+  for (const value of [projectile.x, projectile.y, projectile.vx, projectile.vy]) {
+    assert.ok(Number.isFinite(value));
+  }
+
+  for (let frame = 0; frame < 30 && target.health === 100; frame += 1) {
+    engine.update(16.67);
+  }
+  assert.ok(target.health < 100);
+  assert.equal(engine.worldTimeMs, 0);
 });
 
 test('windup commands lock the authored player visual for their command duration', () => {

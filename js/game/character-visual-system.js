@@ -50,14 +50,13 @@ export function advanceCharacterVisual(entity, deltaMs) {
   const dy = entity.y - visual.lastY;
   const moving = Math.hypot(dx, dy) > 0.01;
 
-  if (Math.abs(dx) > 0.01) visual.facingX = Math.sign(dx);
-
   visual.elapsedMs += deltaMs;
   visual.lockMs = Math.max(0, visual.lockMs - deltaMs);
   visual.lastX = entity.x;
   visual.lastY = entity.y;
 
   if (visual.lockMs === 0) {
+    if (Math.abs(dx) > 0.01) visual.facingX = Math.sign(dx);
     const baseState = moving ? 'move' : 'idle';
     if (visual.state !== baseState) visual.elapsedMs = 0;
     visual.state = baseState;
