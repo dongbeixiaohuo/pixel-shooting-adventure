@@ -62,8 +62,32 @@ test('returns false for an unknown subject even when images are ready', () => {
   const { ctx, calls } = makeContextRecorder();
   const entity = { x: 0, y: 0, width: 16, height: 16 };
 
-  assert.equal(renderer.draw(ctx, entity, { kind: 'enemy', id: 'dodger' }), false);
+  assert.equal(renderer.draw(ctx, entity, { kind: 'enemy', id: 'missing' }), false);
   assert.deepEqual(calls, []);
+});
+
+test('scales authored splitter children while keeping integer destination geometry', () => {
+  const renderer = new CharacterSpriteRenderer(
+    () => ({ complete: true, naturalWidth: 160 })
+  );
+  const { ctx, calls } = makeContextRecorder();
+
+  const drawn = renderer.draw(ctx, {
+    x: 100,
+    y: 120,
+    width: 16,
+    height: 16,
+    visual: { state: 'idle', elapsedMs: 0, facingX: 1 }
+  }, {
+    kind: 'enemy',
+    id: 'splitter',
+    scale: 0.62
+  });
+
+  assert.equal(drawn, true);
+  const drawImage = findCall(calls, 'drawImage');
+  assert.deepEqual(drawImage.args.slice(5), [-12, -22, 25, 25]);
+  assert.equal(drawImage.args.slice(5).every(Number.isInteger), true);
 });
 
 test('returns false without drawing while a known image is incomplete', () => {

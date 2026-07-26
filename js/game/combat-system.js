@@ -505,6 +505,7 @@ export function createSplitChildren(enemy) {
       color: '#66faff',
       splitChildren: 0,
       splitGeneration: generation + 1,
+      visualScale: 0.62,
       shieldActive: false,
       shieldDamageReduction: 0,
       fireCooldownMs: 1400 + index * 160,

@@ -346,5 +346,6 @@ test('splitter enemy creates small children when defeated', () => {
   assert.equal(enemies.length, 2);
   assert.ok(enemies.every((enemy) => enemy.splitGeneration === 1));
   assert.ok(enemies.every((enemy) => enemy.splitChildren === 0));
+  assert.ok(enemies.every((enemy) => enemy.visualScale === 0.62));
   assert.ok(enemies.every((enemy) => enemy.health < defeated[0].maxHealth));
 });

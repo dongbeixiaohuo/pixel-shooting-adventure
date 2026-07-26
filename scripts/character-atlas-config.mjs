@@ -25,11 +25,32 @@ export const CHARACTER_ATLAS_JOBS = Object.freeze([
   job('enemy:charger', 'assets/source/characters/charger-source.png', [
     ...COMMON, '#173b26', '#28683f', '#31d17f', '#7dff9b', '#ff6f5c', '#ffb84a'
   ]),
+  job('enemy:dodger', 'assets/source/characters/dodger-source.png', [
+    ...COMMON, '#102a26', '#1f5549', '#4e8d78', '#a8f5d0', '#8d7cff', '#ff6f5c'
+  ]),
   job('enemy:sniper', 'assets/source/characters/sniper-source.png', [
     ...COMMON, '#4c3217', '#8a5c1e', '#ffcd54', '#fff2a8', '#ff6f5c', '#5ee7ff'
   ]),
   job('enemy:tank', 'assets/source/characters/tank-source.png', [
     ...COMMON, '#142f20', '#245438', '#3f7f4f', '#7dff9b', '#b6d58a', '#ff6f5c'
+  ]),
+  job('enemy:speedster', 'assets/source/characters/speedster-source.png', [
+    ...COMMON, '#10271d', '#25462d', '#3f7f4f', '#7dff9b', '#5ee7ff', '#ffb84a'
+  ]),
+  job('enemy:support', 'assets/source/characters/support-source.png', [
+    ...COMMON, '#2f2610', '#70561a', '#ffcd54', '#fff2a8', '#7dff9b', '#5ee7ff'
+  ]),
+  job('enemy:shield_guard', 'assets/source/characters/shield-guard-source.png', [
+    ...COMMON, '#20282e', '#38454d', '#53656c', '#5ee7ff', '#74ffd6', '#f7fbff', '#ffb84a'
+  ]),
+  job('enemy:hazard', 'assets/source/characters/hazard-source.png', [
+    ...COMMON, '#27101f', '#54203d', '#8e2f5e', '#d64f83', '#ff58d2', '#f0d7ad', '#ff8d3e'
+  ]),
+  job('enemy:splitter', 'assets/source/characters/splitter-source.png', [
+    ...COMMON, '#111a2c', '#243b54', '#31647a', '#44f5ff', '#bffcff', '#8d7cff'
+  ]),
+  job('enemy:time_warper', 'assets/source/characters/time-warper-source.png', [
+    ...COMMON, '#241d18', '#4d3927', '#80603a', '#b78a55', '#ffd166', '#f4e2c0', '#5ee7ff'
   ]),
   job('boss:rhythm_gatekeeper', 'assets/source/characters/rhythm-gatekeeper-source.png', [
     ...COMMON, '#10291b', '#225f39', '#31d17f', '#7dff9b', '#ffcd54', '#ff6f5c',

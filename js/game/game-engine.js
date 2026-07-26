@@ -1184,6 +1184,13 @@ export class GameEngine {
   }
 
   defeatEnemy(enemy, projectile = null) {
+    const deathVisual = createDeathVisual(enemy, {
+      kind: 'enemy',
+      id: enemy.type,
+      scale: enemy.visualScale
+    });
+    if (deathVisual) (this.deathVisuals ??= []).push(deathVisual);
+
     this.emitCorrosiveMist(enemy);
     this.score += enemy.rank === 'elite' ? 50 : enemy.rank === 'support' ? 35 : 20;
     this.particles.burst(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, enemy.color, enemy.rank === 'elite' ? 18 : 10);

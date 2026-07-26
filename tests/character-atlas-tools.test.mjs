@@ -220,12 +220,8 @@ test('authored atlases are nonblank bounded state-distinct and clean outside dec
   }
 });
 
-test('combat roles have distinct silhouettes and boss mass exceeds tank mass', () => {
-  const roleJobs = CHARACTER_ATLAS_JOBS.filter((job) => [
-    'enemy:charger',
-    'enemy:sniper',
-    'enemy:tank'
-  ].includes(job.key));
+test('the full enemy roster has distinct silhouettes and boss mass exceeds tank mass', () => {
+  const roleJobs = CHARACTER_ATLAS_JOBS.filter((job) => job.key.startsWith('enemy:'));
   const silhouettes = roleJobs.map((job) => {
     const png = PNG.sync.read(readFileSync(resolve(ROOT, job.output)));
     const idle = job.spec.states.idle;
@@ -237,7 +233,8 @@ test('combat roles have distinct silhouettes and boss mass exceeds tank mass', (
       job.spec.frameHeight
     );
   });
-  assert.equal(new Set(silhouettes).size, 3);
+  assert.equal(roleJobs.length, 10);
+  assert.equal(new Set(silhouettes).size, 10);
 
   const tankJob = CHARACTER_ATLAS_JOBS.find((job) => job.key === 'enemy:tank');
   const bossJob = CHARACTER_ATLAS_JOBS.find((job) => job.key === 'boss:rhythm_gatekeeper');

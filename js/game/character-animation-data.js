@@ -20,6 +20,25 @@ const normalEnemyStates = () => ({
   death: defineState(5, [0, 1, 2, 3], 90, false)
 });
 
+const defineNormalEnemySpec = (id, frameSize, anchorY) => {
+  const fileStem = id.replaceAll('_', '-');
+  return defineSpec({
+    key: `enemy:${id}`,
+    kind: 'enemy',
+    id,
+    image: `assets/sprites/enemies/${fileStem}.png`,
+    metadata: `assets/sprites/enemies/${fileStem}.json`,
+    frameWidth: frameSize,
+    frameHeight: frameSize,
+    columns: 4,
+    rows: 6,
+    drawWidth: frameSize,
+    drawHeight: frameSize,
+    anchor: { x: frameSize / 2, y: anchorY },
+    states: normalEnemyStates()
+  });
+};
+
 export const CHARACTER_ANIMATION_SPECS = Object.freeze({
   'player:basic_knife': defineSpec({
     key: 'player:basic_knife',
@@ -44,51 +63,16 @@ export const CHARACTER_ANIMATION_SPECS = Object.freeze({
       death: defineState(5, [0, 1, 2, 3, 4, 5], 100, false)
     }
   }),
-  'enemy:charger': defineSpec({
-    key: 'enemy:charger',
-    kind: 'enemy',
-    id: 'charger',
-    image: 'assets/sprites/enemies/charger.png',
-    metadata: 'assets/sprites/enemies/charger.json',
-    frameWidth: 32,
-    frameHeight: 32,
-    columns: 4,
-    rows: 6,
-    drawWidth: 32,
-    drawHeight: 32,
-    anchor: { x: 16, y: 29 },
-    states: normalEnemyStates()
-  }),
-  'enemy:sniper': defineSpec({
-    key: 'enemy:sniper',
-    kind: 'enemy',
-    id: 'sniper',
-    image: 'assets/sprites/enemies/sniper.png',
-    metadata: 'assets/sprites/enemies/sniper.json',
-    frameWidth: 32,
-    frameHeight: 32,
-    columns: 4,
-    rows: 6,
-    drawWidth: 32,
-    drawHeight: 32,
-    anchor: { x: 16, y: 29 },
-    states: normalEnemyStates()
-  }),
-  'enemy:tank': defineSpec({
-    key: 'enemy:tank',
-    kind: 'enemy',
-    id: 'tank',
-    image: 'assets/sprites/enemies/tank.png',
-    metadata: 'assets/sprites/enemies/tank.json',
-    frameWidth: 48,
-    frameHeight: 48,
-    columns: 4,
-    rows: 6,
-    drawWidth: 48,
-    drawHeight: 48,
-    anchor: { x: 24, y: 43 },
-    states: normalEnemyStates()
-  }),
+  'enemy:charger': defineNormalEnemySpec('charger', 32, 29),
+  'enemy:dodger': defineNormalEnemySpec('dodger', 32, 29),
+  'enemy:sniper': defineNormalEnemySpec('sniper', 32, 29),
+  'enemy:tank': defineNormalEnemySpec('tank', 48, 43),
+  'enemy:speedster': defineNormalEnemySpec('speedster', 32, 29),
+  'enemy:support': defineNormalEnemySpec('support', 40, 36),
+  'enemy:shield_guard': defineNormalEnemySpec('shield_guard', 48, 43),
+  'enemy:hazard': defineNormalEnemySpec('hazard', 40, 36),
+  'enemy:splitter': defineNormalEnemySpec('splitter', 40, 36),
+  'enemy:time_warper': defineNormalEnemySpec('time_warper', 40, 36),
   'boss:rhythm_gatekeeper': defineSpec({
     key: 'boss:rhythm_gatekeeper',
     kind: 'boss',

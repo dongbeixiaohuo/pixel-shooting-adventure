@@ -297,7 +297,11 @@ export class Renderer {
     const { ctx } = this;
     for (const enemy of enemies) {
       const sprite = getEnemySprite(enemy.type);
-      const authored = this.characterSprites.draw(ctx, enemy, { kind: 'enemy', id: enemy.type });
+      const authored = this.characterSprites.draw(ctx, enemy, {
+        kind: 'enemy',
+        id: enemy.type,
+        ...(enemy.visualScale ? { scale: enemy.visualScale } : {})
+      });
 
       ctx.save();
       ctx.translate(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2);
@@ -349,7 +353,8 @@ export class Renderer {
       this.characterSprites.draw(this.ctx, visual, {
         kind: visual.kind,
         id: visual.id,
-        weaponId: visual.weaponId
+        weaponId: visual.weaponId,
+        ...(visual.scale ? { scale: visual.scale } : {})
       });
     }
   }

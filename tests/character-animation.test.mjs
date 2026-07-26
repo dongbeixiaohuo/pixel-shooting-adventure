@@ -23,6 +23,13 @@ const expectedSpecs = {
     anchor: { x: 16, y: 29 },
     states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
   },
+  'enemy:dodger': {
+    size: [32, 32],
+    grid: [4, 6],
+    draw: [32, 32],
+    anchor: { x: 16, y: 29 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
+  },
   'enemy:sniper': {
     size: [32, 32],
     grid: [4, 6],
@@ -35,6 +42,48 @@ const expectedSpecs = {
     grid: [4, 6],
     draw: [48, 48],
     anchor: { x: 24, y: 43 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
+  },
+  'enemy:speedster': {
+    size: [32, 32],
+    grid: [4, 6],
+    draw: [32, 32],
+    anchor: { x: 16, y: 29 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
+  },
+  'enemy:support': {
+    size: [40, 40],
+    grid: [4, 6],
+    draw: [40, 40],
+    anchor: { x: 20, y: 36 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
+  },
+  'enemy:shield_guard': {
+    size: [48, 48],
+    grid: [4, 6],
+    draw: [48, 48],
+    anchor: { x: 24, y: 43 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
+  },
+  'enemy:hazard': {
+    size: [40, 40],
+    grid: [4, 6],
+    draw: [40, 40],
+    anchor: { x: 20, y: 36 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
+  },
+  'enemy:splitter': {
+    size: [40, 40],
+    grid: [4, 6],
+    draw: [40, 40],
+    anchor: { x: 20, y: 36 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
+  },
+  'enemy:time_warper': {
+    size: [40, 40],
+    grid: [4, 6],
+    draw: [40, 40],
+    anchor: { x: 20, y: 36 },
     states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
   },
   'boss:rhythm_gatekeeper': {
@@ -118,8 +167,9 @@ test('animation resolver clamps death on its final source position', () => {
   );
 });
 
-test('unknown subjects return null and animation duration is deterministic', () => {
-  assert.equal(getCharacterAnimationSpec({ kind: 'enemy', id: 'dodger' }), null);
+test('the full enemy roster resolves while unknown subjects return null', () => {
+  assert.equal(getCharacterAnimationSpec({ kind: 'enemy', id: 'dodger' }).id, 'dodger');
+  assert.equal(getCharacterAnimationSpec({ kind: 'enemy', id: 'missing' }), null);
   assert.equal(resolveCharacterAnimationFrame({ kind: 'player', weaponId: 'pulse_rifle' }), null);
   assert.equal(getCharacterAnimationDuration({ kind: 'enemy', id: 'charger' }, 'death'), 360);
   assert.equal(getCharacterAnimationDuration({ kind: 'enemy', id: 'charger' }, 'missing'), 0);

@@ -40,6 +40,11 @@ export class CharacterSpriteRenderer {
     const anchorX = Math.round(entity.x + entity.width / 2);
     const anchorY = Math.round(entity.y + entity.height);
     const facingX = entity.visual?.facingX ?? entity.facingX ?? 1;
+    const scale = Number.isFinite(subject.scale) && subject.scale > 0 ? subject.scale : 1;
+    const drawWidth = Math.max(1, Math.round(frame.drawWidth * scale));
+    const drawHeight = Math.max(1, Math.round(frame.drawHeight * scale));
+    const drawX = -Math.round(frame.anchor.x * scale);
+    const drawY = -Math.round(frame.anchor.y * scale);
 
     ctx.save();
     try {
@@ -51,10 +56,10 @@ export class CharacterSpriteRenderer {
         frame.sourceY,
         frame.sourceWidth,
         frame.sourceHeight,
-        -frame.anchor.x,
-        -frame.anchor.y,
-        frame.drawWidth,
-        frame.drawHeight
+        drawX,
+        drawY,
+        drawWidth,
+        drawHeight
       );
     } finally {
       ctx.restore();

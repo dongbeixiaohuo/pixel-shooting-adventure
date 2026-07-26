@@ -1759,7 +1759,7 @@ test('shooting emits a weapon-specific release signature without universal parti
   assert.equal(audioCalls.length, 1);
 });
 
-test('defeated enemies emit shatter feedback distinct from ordinary hit sparks', () => {
+test('defeated authored enemies emit shatter feedback and queue their death animation', () => {
   const engine = Object.create(GameEngine.prototype);
   const calls = [];
   engine.score = 0;
@@ -1767,6 +1767,7 @@ test('defeated enemies emit shatter feedback distinct from ordinary hit sparks',
   engine.combo = new ComboTracker();
   engine.gemsOnMap = [];
   engine.gems = { normal: 0, ultimate: 0, advanced: 0, shield: 0, relic: 0 };
+  engine.deathVisuals = [];
   engine.particles = {
     burst() {},
     text() {},
@@ -1782,6 +1783,9 @@ test('defeated enemies emit shatter feedback distinct from ordinary hit sparks',
   assert.equal(calls.length, 1);
   assert.equal(calls[0][2], '#ff6f5c');
   assert.deepEqual(audioCalls, ['kill']);
+  assert.equal(engine.deathVisuals.length, 1);
+  assert.equal(engine.deathVisuals[0].id, 'charger');
+  assert.equal(engine.deathVisuals[0].visual.state, 'death');
 });
 
 test('clearing an arena emits a full-field shockwave, screen impact, and clear cue', () => {
