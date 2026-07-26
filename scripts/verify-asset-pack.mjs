@@ -20,7 +20,9 @@ assertCount('weapon reveals', reveals.length, 15);
 for (const weaponId of WEAPON_PRESENTATION_ORDER) {
   if (!reveals.includes(`${weaponId}.png`)) throw new Error(`missing reveal: ${weaponId}`);
 }
-assertCount('audio cues', Object.keys(audioManifest.cues).length, 69);
+assertCount('audio cues', Object.keys(audioManifest.cues).length, 75);
+const musicEntries = Object.entries(audioManifest.cues).filter(([key]) => key.startsWith('music:'));
+assertCount('music tracks', musicEntries.length, 6);
 for (const [key, entry] of Object.entries(audioManifest.cues)) {
   const bytes = await readFile(join(ROOT, 'assets', 'audio', entry.path));
   if (bytes.toString('ascii', 0, 4) !== 'RIFF' || bytes.toString('ascii', 8, 12) !== 'WAVE') {
@@ -28,6 +30,12 @@ for (const [key, entry] of Object.entries(audioManifest.cues)) {
   }
   if (bytes.readUInt16LE(22) !== 1 || bytes.readUInt32LE(24) !== 44100 || bytes.readUInt16LE(34) !== 16) {
     throw new Error(`invalid WAV format: ${key}`);
+  }
+  if (key.startsWith('music:')) {
+    const durationSeconds = bytes.readUInt32LE(40) / bytes.readUInt32LE(28);
+    if (entry.bus !== 'music' || entry.loop !== true || durationSeconds < 12) {
+      throw new Error(`invalid music track metadata: ${key}`);
+    }
   }
 }
 
@@ -102,6 +110,7 @@ console.log(JSON.stringify({
   icons: Object.keys(iconAtlas.frames).length,
   reveals: reveals.length,
   audioCues: Object.keys(audioManifest.cues).length,
+  musicTracks: musicEntries.length,
   backgroundKits: Object.keys(BATTLEFIELD_BACKGROUND_KITS).length,
   backgroundScenes,
   gptBackgroundMasters,

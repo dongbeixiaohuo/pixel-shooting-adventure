@@ -41,6 +41,8 @@ export class UIController {
       'finalStats',
       'playerNameInput',
       'playerNameError',
+      'menuMusicToggle',
+      'pauseMusicToggle',
       'startLeaderboard',
       'startLeaderboardTitle',
       'startLeaderboardStatus',
@@ -67,6 +69,7 @@ export class UIController {
   }
 
   bind(actions) {
+    this.refs.menu?.addEventListener('pointerdown', actions.activateAudio, { once: true });
     document.getElementById('startNormalBtn').addEventListener('click', () => this.requestStart('normal', actions.start));
     document.getElementById('startSurvivalBtn').addEventListener('click', () => this.requestStart('survival', actions.start));
     document.getElementById('resumeBtn').addEventListener('click', actions.resume);
@@ -78,6 +81,11 @@ export class UIController {
     document.getElementById('closeArmoryBtn').addEventListener('click', actions.closeArmory);
     document.getElementById('openArmoryBtn').addEventListener('click', actions.openArmory);
     document.getElementById('toggleCinematicBtn').addEventListener('click', actions.toggleCinematic);
+    for (const id of ['menuMusicToggle', 'pauseMusicToggle']) {
+      document.getElementById(id)?.addEventListener('change', (event) => {
+        actions.setMusicEnabled?.(event.currentTarget.checked);
+      });
+    }
     document.getElementById('closeLootRevealBtn').addEventListener('click', () => {
       this.dismissLootReveal();
       actions.dismissLootReveal?.();
@@ -126,6 +134,12 @@ export class UIController {
   showGameOver(visible, stats = '') {
     this.refs.gameOverMenu.classList.toggle('hidden', !visible);
     if (stats) this.refs.finalStats.textContent = stats;
+  }
+
+  updateMusicEnabled(enabled) {
+    for (const id of ['menuMusicToggle', 'pauseMusicToggle']) {
+      if (this.refs[id]) this.refs[id].checked = Boolean(enabled);
+    }
   }
 
   showUpgrade(visible) {
@@ -238,6 +252,7 @@ export class UIController {
   }
 
   updateHud(snapshot) {
+    this.updateMusicEnabled(snapshot.audio?.musicEnabled !== false);
     const cinematic = Boolean(snapshot.presentation?.cinematic);
     this.refs.gameShell.dataset.cinematic = cinematic ? 'true' : 'false';
     if (this.refs.toggleCinematicBtn) {

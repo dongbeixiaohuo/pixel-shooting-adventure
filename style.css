@@ -520,6 +520,64 @@ h2 {
   margin: 2px 0 6px;
 }
 
+.music-setting {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  color: #c8ddd6;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.start-console > .music-setting {
+  padding: 8px 0 10px;
+  border-top: 1px solid rgba(151, 255, 214, 0.16);
+}
+
+.music-setting input {
+  appearance: none;
+  width: 42px;
+  height: 22px;
+  flex: 0 0 42px;
+  margin: 0;
+  border: 1px solid rgba(142, 165, 157, 0.62);
+  border-radius: 12px;
+  background: #111a20;
+  position: relative;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+
+.music-setting input::after {
+  content: '';
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  left: 3px;
+  top: 3px;
+  border-radius: 50%;
+  background: #8ea59d;
+  transition: transform 140ms ease, background 140ms ease;
+}
+
+.music-setting input:checked {
+  border-color: rgba(0, 255, 136, 0.82);
+  background: rgba(0, 255, 136, 0.18);
+  box-shadow: 0 0 14px rgba(0, 255, 136, 0.12);
+}
+
+.music-setting input:checked::after {
+  transform: translateX(20px);
+  background: var(--green);
+}
+
+.music-setting input:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
 .start-scoreboard {
   display: grid;
   gap: 10px;

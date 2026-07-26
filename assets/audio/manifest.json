@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "format": {
     "sampleRate": 44100,
     "channels": 1,
@@ -350,6 +350,54 @@
       "path": "ui/deny.wav",
       "bus": "ui",
       "cooldownMs": 45
+    },
+    "music:menu": {
+      "path": "music/anchor-zero.wav",
+      "bus": "music",
+      "loop": true,
+      "gain": 0.78,
+      "bpm": 96,
+      "title": "锚点零号"
+    },
+    "music:battle-verdant": {
+      "path": "music/world-in-motion.wav",
+      "bus": "music",
+      "loop": true,
+      "gain": 0.9,
+      "bpm": 128,
+      "title": "世界重新流动"
+    },
+    "music:battle-abyss": {
+      "path": "music/memory-engine.wav",
+      "bus": "music",
+      "loop": true,
+      "gain": 0.88,
+      "bpm": 112,
+      "title": "记忆潮汐"
+    },
+    "music:battle-null": {
+      "path": "music/null-prism.wav",
+      "bus": "music",
+      "loop": true,
+      "gain": 0.86,
+      "bpm": 132,
+      "title": "零点棱镜"
+    },
+    "music:boss": {
+      "path": "music/protocol-collapse.wav",
+      "bus": "music",
+      "loop": true,
+      "gain": 0.94,
+      "bpm": 150,
+      "title": "协议坍缩"
+    },
+    "music:defeat": {
+      "path": "music/time-still.wav",
+      "bus": "music",
+      "loop": true,
+      "gain": 0.72,
+      "bpm": 72,
+      "title": "时间再次静止"
     }
   }
 }

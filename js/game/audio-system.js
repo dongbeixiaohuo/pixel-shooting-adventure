@@ -36,6 +36,7 @@ export class AudioFeedback {
     this.clock = options.clock ?? (() => globalThis.performance?.now?.() ?? Date.now());
     this.context = null;
     this.enabled = false;
+    this.musicEnabled = options.musicEnabled ?? true;
     this.history = [];
     this.lastPlayedAt = new Map();
   }
@@ -45,6 +46,7 @@ export class AudioFeedback {
     if (assetActive) {
       this.context = this.assetPlayer.context ?? null;
       this.enabled = true;
+      this.assetPlayer?.setMusicEnabled?.(this.musicEnabled);
       return true;
     }
 
@@ -57,6 +59,21 @@ export class AudioFeedback {
     this.enabled = true;
     this.context.resume?.();
     return true;
+  }
+
+  setMusic(key, options = {}) {
+    if (!key) return false;
+    return this.assetPlayer?.setMusic?.(key, options) ?? false;
+  }
+
+  setMusicEnabled(enabled) {
+    this.musicEnabled = Boolean(enabled);
+    this.assetPlayer?.setMusicEnabled?.(this.musicEnabled);
+    return this.musicEnabled;
+  }
+
+  setMusicPaused(paused) {
+    this.assetPlayer?.setMusicPaused?.(Boolean(paused));
   }
 
   playShot(weapon = {}) {
@@ -120,6 +137,7 @@ export class AudioFeedback {
   }
 
   playReveal(weapon = {}) {
+    this.assetPlayer?.duckMusic?.(0.42, 520);
     const rarity = ['mythic', 'legendary'].includes(weapon.rarity)
       ? 'mythic'
       : ['rare', 'epic'].includes(weapon.rarity) ? 'rare' : 'common';
@@ -135,6 +153,7 @@ export class AudioFeedback {
   }
 
   playClear(bossClear = false) {
+    this.assetPlayer?.duckMusic?.(bossClear ? 0.25 : 0.5, bossClear ? 760 : 360);
     const status = this.playAsset(bossClear ? 'event:boss-kill' : 'event:clear', 500, { bus: 'event' });
     if (status !== 'missing') return status === 'played';
     const base = bossClear ? 220 : 520;
@@ -152,7 +171,10 @@ export class AudioFeedback {
   playShieldHit() { return this.playEvent('combat:shield-hit', 80, 820, 'shield:hit'); }
   playPlayerHit() { return this.playEvent('combat:player-hit', 120, 110, 'player:hit'); }
   playPerfectDodge() { return this.playEvent('combat:perfect-dodge', 220, 980, 'dodge:perfect'); }
-  playBossEnter() { return this.playEvent('event:boss-enter', 800, 72, 'boss:enter'); }
+  playBossEnter() {
+    this.assetPlayer?.duckMusic?.(0.2, 900);
+    return this.playEvent('event:boss-enter', 800, 72, 'boss:enter');
+  }
   playEnemyKill() { return this.playEvent('combat:enemy-kill', 45, 180, 'enemy:kill'); }
 
   playEvent(key, cooldownMs, fallbackFrequency, fallbackName) {
@@ -191,7 +213,7 @@ export class AudioFeedback {
   }
 }
 
-class WebAudioAssetPlayer {
+export class WebAudioAssetPlayer {
   constructor(options = {}) {
     this.contextFactory = options.contextFactory ?? createAudioContext;
     this.fetchFn = options.fetchFn ?? globalThis.fetch?.bind(globalThis);
@@ -201,6 +223,10 @@ class WebAudioAssetPlayer {
     this.buses = new Map();
     this.activeVoices = [];
     this.loadPromise = null;
+    this.desiredMusic = null;
+    this.musicVoice = null;
+    this.musicEnabled = true;
+    this.musicPaused = false;
   }
 
   activate() {
@@ -208,7 +234,14 @@ class WebAudioAssetPlayer {
     if (!this.context) return false;
     this.context.resume?.();
     this.createMixGraph();
-    if (!this.loadPromise) this.loadPromise = this.load().catch(() => false);
+    if (!this.loadPromise) {
+      this.loadPromise = this.load()
+        .then((loaded) => {
+          if (loaded) this.syncMusic();
+          return loaded;
+        })
+        .catch(() => false);
+    }
     return true;
   }
 
@@ -222,6 +255,7 @@ class WebAudioAssetPlayer {
       if (!response.ok) return;
       const buffer = await this.context.decodeAudioData(await response.arrayBuffer());
       this.buffers.set(key, buffer);
+      if (this.desiredMusic?.key === key) this.syncMusic();
     }));
     return true;
   }
@@ -247,6 +281,128 @@ class WebAudioAssetPlayer {
     return true;
   }
 
+  setMusic(key, options = {}) {
+    this.desiredMusic = key ? { key, options } : null;
+    if (!this.context) return false;
+    if (!key) {
+      this.fadeOutMusic(options.fadeMs ?? 350);
+      return true;
+    }
+    return this.syncMusic();
+  }
+
+  setMusicEnabled(enabled) {
+    this.musicEnabled = Boolean(enabled);
+    if (this.musicEnabled) this.syncMusic();
+    this.applyMusicLevel(220);
+  }
+
+  setMusicPaused(paused) {
+    this.musicPaused = Boolean(paused);
+    this.applyMusicLevel(180);
+  }
+
+  duckMusic(ratio = 0.45, durationMs = 320) {
+    const voice = this.musicVoice;
+    if (!voice?.gain?.gain || !this.context) return false;
+    const now = this.context.currentTime ?? 0;
+    const parameter = voice.gain.gain;
+    const target = this.getMusicTargetGain(voice.entry);
+    const ducked = target * clamp(Number(ratio) || 0, 0, 1);
+    parameter.cancelScheduledValues?.(now);
+    parameter.setValueAtTime?.(Number.isFinite(parameter.value) ? parameter.value : target, now);
+    parameter.linearRampToValueAtTime?.(ducked, now + 0.045);
+    parameter.linearRampToValueAtTime?.(target, now + Math.max(0.08, durationMs / 1000));
+    return true;
+  }
+
+  syncMusic() {
+    const request = this.desiredMusic;
+    if (!request || !this.context?.createBufferSource || !this.context?.createGain) return false;
+    const buffer = this.buffers.get(request.key);
+    const entry = this.manifest?.cues?.[request.key];
+    if (!buffer || !entry) return false;
+
+    if (this.musicVoice?.key === request.key) {
+      this.applyMusicLevel(request.options.fadeMs ?? 240);
+      return true;
+    }
+
+    const now = this.context.currentTime ?? 0;
+    const fadeSeconds = Math.max(0.04, (request.options.fadeMs ?? 650) / 1000);
+    const source = this.context.createBufferSource();
+    const gain = this.context.createGain();
+    source.buffer = buffer;
+    source.loop = entry.loop !== false;
+    source.playbackRate.value = 1;
+    gain.gain.value = 0;
+    source.connect(gain);
+    gain.connect(this.buses.get('music') ?? this.master);
+
+    const previous = this.musicVoice;
+    const voice = { key: request.key, source, gain, entry };
+    this.musicVoice = voice;
+    source.onended = () => {
+      if (this.musicVoice === voice) this.musicVoice = null;
+    };
+    source.start(now);
+    this.rampMusicGain(gain, this.getMusicTargetGain(entry), fadeSeconds);
+
+    if (previous) {
+      this.rampMusicGain(previous.gain, 0, fadeSeconds);
+      try {
+        previous.source.stop(now + fadeSeconds + 0.03);
+      } catch {
+        // A voice that already ended needs no further cleanup.
+      }
+    }
+    return true;
+  }
+
+  applyMusicLevel(fadeMs = 180) {
+    if (!this.musicVoice) return false;
+    this.rampMusicGain(
+      this.musicVoice.gain,
+      this.getMusicTargetGain(this.musicVoice.entry),
+      Math.max(0.04, fadeMs / 1000)
+    );
+    return true;
+  }
+
+  fadeOutMusic(fadeMs) {
+    const voice = this.musicVoice;
+    if (!voice || !this.context) return false;
+    const fadeSeconds = Math.max(0.04, fadeMs / 1000);
+    this.rampMusicGain(voice.gain, 0, fadeSeconds);
+    try {
+      voice.source.stop((this.context.currentTime ?? 0) + fadeSeconds + 0.03);
+    } catch {
+      // A voice that already ended needs no further cleanup.
+    }
+    this.musicVoice = null;
+    return true;
+  }
+
+  getMusicTargetGain(entry) {
+    if (!this.musicEnabled) return 0;
+    const base = Number.isFinite(entry?.gain) ? entry.gain : 1;
+    return base * (this.musicPaused ? 0.28 : 1);
+  }
+
+  rampMusicGain(gainNode, target, durationSeconds) {
+    const parameter = gainNode?.gain;
+    if (!parameter || !this.context) return;
+    const now = this.context.currentTime ?? 0;
+    const current = Number.isFinite(parameter.value) ? parameter.value : target;
+    parameter.cancelScheduledValues?.(now);
+    if (parameter.setValueAtTime && parameter.linearRampToValueAtTime) {
+      parameter.setValueAtTime(current, now);
+      parameter.linearRampToValueAtTime(target, now + durationSeconds);
+    } else {
+      parameter.value = target;
+    }
+  }
+
   createMixGraph() {
     if (this.master || !this.context?.createGain) return;
     this.master = this.context.createGain();
@@ -264,13 +420,17 @@ class WebAudioAssetPlayer {
       this.master.connect(this.context.destination);
     }
 
-    for (const [name, level] of Object.entries({ weapon: 0.78, impact: 0.72, ui: 0.64, event: 0.82 })) {
+    for (const [name, level] of Object.entries({ weapon: 0.78, impact: 0.72, ui: 0.64, event: 0.82, music: 0.34 })) {
       const bus = this.context.createGain();
       bus.gain.value = level;
       bus.connect(this.master);
       this.buses.set(name, bus);
     }
   }
+}
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
 }
 
 function createAudioContext() {

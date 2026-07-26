@@ -20,6 +20,7 @@ import { Renderer } from './renderer.js';
 import { addGems as addGemReward, collectGems, createGemDrop, createWeaponGemDrop, getBossGemDrops, getEnemyGemDrops, getGemName } from './resource-system.js';
 import { WORLD } from './world-data.js';
 import { AudioFeedback } from './audio-system.js';
+import { getMusicKeyForScene } from './music-data.js';
 import { WeaponEffectSystem } from './weapon-effect-system.js';
 import { WeaponTriggerSystem } from './weapon-trigger-system.js';
 
@@ -58,6 +59,8 @@ export class GameEngine {
     this.profile = readPersistentProfile(this.storage);
     this.random = options.random ?? Math.random;
     this.audio = options.audio ?? new AudioFeedback();
+    this.musicEnabled = this.profile.settings?.musicEnabled !== false;
+    this.audio?.setMusicEnabled?.(this.musicEnabled);
     this.input = new InputManager();
     this.particles = new ParticleSystem();
     this.fps = 0;
@@ -107,8 +110,8 @@ export class GameEngine {
   start(mode = 'normal', playerName = this.currentPlayerName) {
     this.currentPlayerName = sanitizePlayerName(playerName);
     this.resetRun(mode);
-    this.audio?.activate?.();
     this.state = 'playing';
+    this.activateAudio();
     this.paused = false;
     this.upgradeOpen = false;
     this.armoryOpen = false;
@@ -120,12 +123,20 @@ export class GameEngine {
     this.spawnLevel();
   }
 
+  activateAudio() {
+    const active = this.audio?.activate?.() ?? false;
+    this.audio?.setMusicEnabled?.(this.musicEnabled);
+    this.syncMusic({ fadeMs: 520 });
+    return active;
+  }
+
   restart() {
     this.start(this.mode);
   }
 
   resume() {
     this.paused = false;
+    this.audio?.setMusicPaused?.(false);
     this.ui.showPause(false);
   }
 
@@ -133,6 +144,8 @@ export class GameEngine {
     this.cancelAttack();
     this.state = 'menu';
     this.paused = false;
+    this.audio?.setMusicPaused?.(false);
+    this.syncMusic({ fadeMs: 700 });
     this.upgradeOpen = false;
     this.armoryOpen = false;
     this.ui.updateStartLeaderboard?.(this.getLeaderboardEntries(), this.leaderboardSource);
@@ -141,6 +154,28 @@ export class GameEngine {
     this.ui.showGameOver(false);
     this.ui.showUpgrade(false);
     this.ui.showArmory?.(false);
+  }
+
+  setMusicEnabled(enabled) {
+    this.musicEnabled = Boolean(enabled);
+    const profile = this.getPersistentProfile();
+    profile.settings ??= {};
+    profile.settings.musicEnabled = this.musicEnabled;
+    writePersistentProfile(this.storage, profile);
+    this.audio?.setMusicEnabled?.(this.musicEnabled);
+    this.ui.updateMusicEnabled?.(this.musicEnabled);
+    if (this.musicEnabled) this.syncMusic({ fadeMs: 260 });
+    return this.musicEnabled;
+  }
+
+  syncMusic(options = {}) {
+    const key = getMusicKeyForScene({
+      state: this.state,
+      level: this.level,
+      boss: this.boss
+    });
+    this.audio?.setMusic?.(key, options);
+    return key;
   }
 
   closeUpgrade() {
@@ -273,6 +308,7 @@ export class GameEngine {
       } else {
         this.paused = !this.paused;
         if (this.paused) this.cancelAttack();
+        this.audio?.setMusicPaused?.(this.paused);
         this.ui.showPause(this.paused);
       }
     }
@@ -941,6 +977,7 @@ export class GameEngine {
     this.enemies = encounter.enemies;
     this.boss = encounter.boss;
     this.setMessage(this.getLevelMessage(encounter, chapter), 2200);
+    this.syncMusic({ fadeMs: this.boss ? 460 : 680 });
     if (this.boss) this.audio?.playBossEnter?.();
 
     if (this.level === 1) {
@@ -1166,6 +1203,7 @@ export class GameEngine {
     if (outcome.dead) {
       this.cancelAttack();
       this.state = 'gameover';
+      this.syncMusic({ fadeMs: 820 });
       this.recordRunResult();
       this.ui.showGameOver(true, `${this.currentPlayerName} / 等级 ${this.level} / 分数 ${this.score} / 最大连击 ${this.combo.maxCombo}`);
     }
@@ -2106,6 +2144,9 @@ export class GameEngine {
         compactHud: this.presentationMode,
         focusLabel: this.presentationMode ? 'CLIP' : 'PLAY'
       },
+      audio: {
+        musicEnabled: this.musicEnabled
+      },
       lootReveal: this.lootReveals.at(-1) ?? null,
       upgradeReadiness: this.getUpgradeReadiness(),
       message: this.message,
@@ -2165,13 +2206,16 @@ function createScreenImpactState() {
 
 function createPersistentProfile() {
   return {
-    version: 1,
+    version: 2,
     unlockedWeapons: ['basic_knife'],
     resonance: {},
     hiddenRift: createHiddenRiftState(),
     discoveries: [],
     memoryFragments: [],
-    discoveredMasteries: []
+    discoveredMasteries: [],
+    settings: {
+      musicEnabled: true
+    }
   };
 }
 
@@ -2305,6 +2349,7 @@ function readPersistentProfile(storage) {
     profile.discoveredMasteries = Array.isArray(parsed.discoveredMasteries)
       ? [...new Set(parsed.discoveredMasteries.filter((entry) => typeof entry === 'string'))]
       : [];
+    profile.settings.musicEnabled = parsed.settings?.musicEnabled !== false;
     return profile;
   } catch {
     return profile;

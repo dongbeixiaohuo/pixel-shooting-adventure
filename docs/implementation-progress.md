@@ -21,7 +21,7 @@
 | 敌人与遭遇 | 11 套 Boss 生态闭环完成 | 10 种底层行为职责扩展为 33 种 Boss 专属小怪；每 5 关由同一 Boss 体系统领，按单类引入、双类制约、三类补齐、组合演练、Boss 会考推进；55 关均有独立编排指纹 | 继续校准组合密度、预警强度和后期可读性 |
 | 角色与敌人视觉 | 玩家武器、43 个普通敌人身份与 11 场 Boss 遭遇完成 | 15 把武器各有独立玩家六状态图集；33 个战役小怪拥有与 Boss 同源的轮廓、配色和机制预警，10 个底层职责图集保留为行为原型与加载兜底；11 场 Boss 拥有独立七状态图集 | 进入整轮试玩，校准同屏机制密度、特效遮挡、预警时长和实机体量感 |
 | 背景与场景 | 11 套 Boss 生态全部完成 | 11 张 GPT Image 高精度母图切分为第 1-55 关的 55 张独立像素底图；每套按抵达、结构加入、系统启动、Boss 侵染和专属竞技场递进，并使用独立材质、地标及世界时间动态，第五关随 Boss 阶段增强 | 进入整轮试玩，校准背景亮度、动态强度和高密度弹幕可读性 |
-| 音画反馈 | 第一轮完整资产已落地 | 15 把武器高精度玩家动作、15 图标、15 揭晓图、45 条武器音效、24 条共享音效、武器特效和屏幕冲击；旧 75 帧换装仅作后备 | 继续做混音层次、连续射击疲劳控制和实际录屏传播验收 |
+| 音画反馈 | 第一轮完整资产已落地 | 15 把武器高精度玩家动作、15 图标、15 揭晓图、45 条武器音效、24 条共享音效、6 首场景背景音乐、武器特效和屏幕冲击；旧 75 帧换装仅作后备 | 继续做实际录屏传播验收和各设备响度校准 |
 
 ## 当前内容基线
 
@@ -32,9 +32,9 @@
 - 高精度角色动画帧：1411 帧，其中玩家武器动画 360 帧、普通敌人动画 688 帧、Boss 动画 363 帧。
 - 旧武器换装帧：75 帧，仅作为高精度玩家图集加载失败时的后备资源。
 - 武器图标与揭晓图：各 15 张。
-- 原创 WAV：69 条，其中武器音效 45 条、共享反馈音效 24 条。
+- 原创 WAV：75 条，其中武器音效 45 条、共享反馈音效 24 条、循环背景音乐 6 首。
 - 战场背景：11 张 1536x1024 GPT Image 母图、55 张 400x300 递进像素场景、11 类世界时间环境动态。
-- 自动测试：311 项，当前全部通过。
+- 自动测试：318 项，当前全部通过。
 
 ## Boss 发布级视觉进度
 
@@ -99,12 +99,12 @@ npm run balance
 
 最近验证结果：
 
-- `npm test`：311 passed，0 failed。
+- `npm test`：318 passed，0 failed。
 - `assets:backgrounds`：11 kits，55 scenes，单张 400x300；生成全战役五阶段联络图。
 - `assets:characters`：69 atlases built。
 - `assets:character-sheet`：2 sheets，69 subjects。
 - `assets:ecosystem-sheet`：11 rows，33 campaign minions。
-- `assets:verify`：11 GPT background masters，11 background kits，55 background scenes，69 character atlases，1411 character frames，75 legacy weapon frames，15 icons，15 reveals，69 audio cues。
+- `assets:verify`：11 GPT background masters，11 background kits，55 background scenes，69 character atlases，1411 character frames，75 legacy weapon frames，15 icons，15 reveals，75 audio cues（含 6 music tracks）。
 - `balance:measure`：108/108 converged；`balance` 静态供给与武器特征审计通过。
 
 ## 下一阶段优先级

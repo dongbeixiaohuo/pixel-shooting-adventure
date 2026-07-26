@@ -15,6 +15,23 @@ test('npm serve starts the shared leaderboard server', () => {
   assert.match(gitignore, /^\.data\/$/m);
 });
 
+test('game server serves WAV assets with an audio content type', async (t) => {
+  const { createGameServer } = await import(serverModuleUrl);
+  const tempDirectory = mkdtempSync(join(tmpdir(), 'prism-audio-server-'));
+  t.after(() => rmSync(tempDirectory, { recursive: true, force: true }));
+  const server = createGameServer({
+    dataFile: join(tempDirectory, 'leaderboard.json'),
+    rootDir: fileURLToPath(new URL('..', import.meta.url))
+  });
+  const baseUrl = await listen(server);
+  t.after(() => server.close());
+
+  const response = await fetch(`${baseUrl}/assets/audio/music/anchor-zero.wav`);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'audio/wav');
+  assert.ok((await response.arrayBuffer()).byteLength > 44);
+});
+
 test('shared leaderboard accepts multiple players and survives a server restart', async (t) => {
   assert.equal(existsSync(serverModuleUrl), true, 'server.mjs must provide the shared leaderboard API');
   const { createGameServer } = await import(serverModuleUrl);

@@ -9,6 +9,7 @@ const game = new GameEngine(canvas, ui, {
 });
 
 ui.bind({
+  activateAudio: () => game.activateAudio(),
   start: (mode, playerName) => game.start(mode, playerName),
   resume: () => game.resume(),
   restart: () => game.restart(),
@@ -19,6 +20,7 @@ ui.bind({
   closeArmory: () => game.closeArmory(),
   dismissLootReveal: () => game.dismissLootReveal(),
   toggleCinematic: () => game.toggleCinematic(),
+  setMusicEnabled: (enabled) => game.setMusicEnabled(enabled),
   upgrade: (upgradeId) => game.performUpgrade(upgradeId)
 });
 
