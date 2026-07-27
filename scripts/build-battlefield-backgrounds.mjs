@@ -21,6 +21,7 @@ const WIDTH = 400;
 const HEIGHT = 300;
 const GPT_ART_WIDTH = 200;
 const GPT_ART_HEIGHT = 150;
+const GPT_PALETTE_LIMIT = 48;
 const OUTPUT_DIRECTORY = join(ROOT, 'assets', 'backgrounds');
 const GPT_SOURCE_DIRECTORY = join(ROOT, 'assets', 'source', 'backgrounds', 'gpt');
 const CONTACT_SCALE = 0.5;
@@ -44,10 +45,17 @@ for (const kit of BATTLEFIELD_BACKGROUND_LIST) {
 }
 
 await writeFile(join(OUTPUT_DIRECTORY, 'manifest.json'), `${JSON.stringify({
-  version: 3,
+  version: 4,
   frameWidth: WIDTH,
   frameHeight: HEIGHT,
   displayScale: 2,
+  pixelArt: {
+    logicalWidth: GPT_ART_WIDTH,
+    logicalHeight: GPT_ART_HEIGHT,
+    paletteLimit: GPT_PALETTE_LIMIT,
+    downsample: 'area-average',
+    centerTreatment: 'low-pass-desaturate'
+  },
   kits: Object.fromEntries(BATTLEFIELD_BACKGROUND_LIST.map((kit) => [
     kit.ecosystemId,
     {
@@ -106,11 +114,242 @@ export function buildGptBattlefieldScene(master, stage) {
 
   const sourceX = column * cellWidth + inset + Math.floor((availableWidth - cropWidth) / 2);
   const sourceY = row * cellHeight + inset + Math.floor((availableHeight - cropHeight) / 2);
-  const pixelArt = surface(GPT_ART_WIDTH, GPT_ART_HEIGHT);
+  const reduced = downsampleArea(master, sourceX, sourceY, cropWidth, cropHeight, GPT_ART_WIDTH, GPT_ART_HEIGHT);
+  const readable = applyCenterReadability(reduced);
+  const pixelArt = quantizeSurface(readable, GPT_PALETTE_LIMIT);
   const target = surface(WIDTH, HEIGHT);
-  blitNearest(master, pixelArt, sourceX, sourceY, cropWidth, cropHeight, 0, 0, GPT_ART_WIDTH, GPT_ART_HEIGHT);
   blitNearest(pixelArt, target, 0, 0, GPT_ART_WIDTH, GPT_ART_HEIGHT, 0, 0, WIDTH, HEIGHT);
   return target;
+}
+
+function downsampleArea(source, sx, sy, sw, sh, width, height) {
+  const target = surface(width, height);
+  const scaleX = sw / width;
+  const scaleY = sh / height;
+
+  for (let y = 0; y < height; y += 1) {
+    const sourceTop = sy + y * scaleY;
+    const sourceBottom = sy + (y + 1) * scaleY;
+    const firstY = Math.floor(sourceTop);
+    const lastY = Math.ceil(sourceBottom);
+
+    for (let x = 0; x < width; x += 1) {
+      const sourceLeft = sx + x * scaleX;
+      const sourceRight = sx + (x + 1) * scaleX;
+      const firstX = Math.floor(sourceLeft);
+      const lastX = Math.ceil(sourceRight);
+      const totals = [0, 0, 0, 0];
+      let totalWeight = 0;
+
+      for (let sourceY = firstY; sourceY < lastY; sourceY += 1) {
+        const overlapY = Math.max(0, Math.min(sourceBottom, sourceY + 1) - Math.max(sourceTop, sourceY));
+        for (let sourceX = firstX; sourceX < lastX; sourceX += 1) {
+          const overlapX = Math.max(0, Math.min(sourceRight, sourceX + 1) - Math.max(sourceLeft, sourceX));
+          const weight = overlapX * overlapY;
+          if (weight <= 0) continue;
+          const sourceIndex = (sourceY * source.width + sourceX) * 4;
+          for (let channel = 0; channel < 4; channel += 1) totals[channel] += source.pixels[sourceIndex + channel] * weight;
+          totalWeight += weight;
+        }
+      }
+
+      const targetIndex = (y * width + x) * 4;
+      for (let channel = 0; channel < 4; channel += 1) {
+        target.pixels[targetIndex + channel] = Math.round(totals[channel] / totalWeight);
+      }
+    }
+  }
+
+  return target;
+}
+
+function applyCenterReadability(source) {
+  const blurred = boxBlur(source, 1);
+  const target = surface(source.width, source.height);
+
+  for (let y = 0; y < source.height; y += 1) {
+    for (let x = 0; x < source.width; x += 1) {
+      const index = (y * source.width + x) * 4;
+      const normalizedX = (x + 0.5 - source.width / 2) / (source.width * 0.43);
+      const normalizedY = (y + 0.5 - source.height / 2) / (source.height * 0.43);
+      const distance = Math.sqrt(normalizedX * normalizedX + normalizedY * normalizedY);
+      const centerRatio = smoothstep(clamp((1.08 - distance) / 0.46, 0, 1));
+      const blurRatio = centerRatio * 0.42;
+      const red = mixNumber(source.pixels[index], blurred.pixels[index], blurRatio);
+      const green = mixNumber(source.pixels[index + 1], blurred.pixels[index + 1], blurRatio);
+      const blue = mixNumber(source.pixels[index + 2], blurred.pixels[index + 2], blurRatio);
+      const lightness = red * 0.2126 + green * 0.7152 + blue * 0.0722;
+      const saturation = 1 - centerRatio * 0.18;
+      const brightness = 1 - centerRatio * 0.06;
+
+      target.pixels[index] = Math.round((lightness + (red - lightness) * saturation) * brightness);
+      target.pixels[index + 1] = Math.round((lightness + (green - lightness) * saturation) * brightness);
+      target.pixels[index + 2] = Math.round((lightness + (blue - lightness) * saturation) * brightness);
+      target.pixels[index + 3] = source.pixels[index + 3];
+    }
+  }
+
+  return target;
+}
+
+function boxBlur(source, radius) {
+  const target = surface(source.width, source.height);
+  for (let y = 0; y < source.height; y += 1) {
+    for (let x = 0; x < source.width; x += 1) {
+      const totals = [0, 0, 0, 0];
+      let count = 0;
+      for (let offsetY = -radius; offsetY <= radius; offsetY += 1) {
+        const sampleY = clamp(y + offsetY, 0, source.height - 1);
+        for (let offsetX = -radius; offsetX <= radius; offsetX += 1) {
+          const sampleX = clamp(x + offsetX, 0, source.width - 1);
+          const sourceIndex = (sampleY * source.width + sampleX) * 4;
+          for (let channel = 0; channel < 4; channel += 1) totals[channel] += source.pixels[sourceIndex + channel];
+          count += 1;
+        }
+      }
+      const targetIndex = (y * source.width + x) * 4;
+      for (let channel = 0; channel < 4; channel += 1) target.pixels[targetIndex + channel] = Math.round(totals[channel] / count);
+    }
+  }
+  return target;
+}
+
+function quantizeSurface(source, paletteLimit) {
+  const palette = buildMedianCutPalette(source, paletteLimit);
+  const target = surface(source.width, source.height);
+
+  for (let index = 0; index < source.pixels.length; index += 4) {
+    const nearest = findNearestPaletteColor(
+      source.pixels[index],
+      source.pixels[index + 1],
+      source.pixels[index + 2],
+      palette
+    );
+    target.pixels[index] = nearest[0];
+    target.pixels[index + 1] = nearest[1];
+    target.pixels[index + 2] = nearest[2];
+    target.pixels[index + 3] = source.pixels[index + 3];
+  }
+
+  return target;
+}
+
+function buildMedianCutPalette(source, paletteLimit) {
+  const histogram = new Map();
+  for (let index = 0; index < source.pixels.length; index += 4) {
+    const red = source.pixels[index];
+    const green = source.pixels[index + 1];
+    const blue = source.pixels[index + 2];
+    const key = (red >> 3) << 10 | (green >> 3) << 5 | (blue >> 3);
+    const entry = histogram.get(key) ?? { red: 0, green: 0, blue: 0, count: 0 };
+    entry.red += red;
+    entry.green += green;
+    entry.blue += blue;
+    entry.count += 1;
+    histogram.set(key, entry);
+  }
+
+  const points = [...histogram.values()].map((entry) => ({
+    red: entry.red / entry.count,
+    green: entry.green / entry.count,
+    blue: entry.blue / entry.count,
+    count: entry.count
+  }));
+  const boxes = [points];
+
+  while (boxes.length < paletteLimit) {
+    let selectedIndex = -1;
+    let selectedScore = -1;
+    for (let index = 0; index < boxes.length; index += 1) {
+      if (boxes[index].length < 2) continue;
+      const bounds = getColorBounds(boxes[index]);
+      const population = boxes[index].reduce((sum, point) => sum + point.count, 0);
+      const score = Math.max(bounds.redRange, bounds.greenRange, bounds.blueRange) * Math.sqrt(population);
+      if (score > selectedScore) {
+        selectedIndex = index;
+        selectedScore = score;
+      }
+    }
+    if (selectedIndex < 0) break;
+    const [left, right] = splitColorBox(boxes[selectedIndex]);
+    boxes.splice(selectedIndex, 1, left, right);
+  }
+
+  return boxes.map((box) => {
+    const total = box.reduce((sum, point) => sum + point.count, 0);
+    return [
+      Math.round(box.reduce((sum, point) => sum + point.red * point.count, 0) / total),
+      Math.round(box.reduce((sum, point) => sum + point.green * point.count, 0) / total),
+      Math.round(box.reduce((sum, point) => sum + point.blue * point.count, 0) / total)
+    ];
+  });
+}
+
+function getColorBounds(points) {
+  let redMin = 255;
+  let redMax = 0;
+  let greenMin = 255;
+  let greenMax = 0;
+  let blueMin = 255;
+  let blueMax = 0;
+  for (const point of points) {
+    redMin = Math.min(redMin, point.red);
+    redMax = Math.max(redMax, point.red);
+    greenMin = Math.min(greenMin, point.green);
+    greenMax = Math.max(greenMax, point.green);
+    blueMin = Math.min(blueMin, point.blue);
+    blueMax = Math.max(blueMax, point.blue);
+  }
+  return {
+    redRange: redMax - redMin,
+    greenRange: greenMax - greenMin,
+    blueRange: blueMax - blueMin
+  };
+}
+
+function splitColorBox(points) {
+  const bounds = getColorBounds(points);
+  const channel = bounds.greenRange >= bounds.redRange && bounds.greenRange >= bounds.blueRange
+    ? 'green'
+    : bounds.redRange >= bounds.blueRange ? 'red' : 'blue';
+  const sorted = [...points].sort((left, right) => left[channel] - right[channel]);
+  const total = sorted.reduce((sum, point) => sum + point.count, 0);
+  let population = 0;
+  let splitIndex = 1;
+  for (; splitIndex < sorted.length; splitIndex += 1) {
+    population += sorted[splitIndex - 1].count;
+    if (population >= total / 2) break;
+  }
+  splitIndex = clamp(splitIndex, 1, sorted.length - 1);
+  return [sorted.slice(0, splitIndex), sorted.slice(splitIndex)];
+}
+
+function findNearestPaletteColor(red, green, blue, palette) {
+  let nearest = palette[0];
+  let nearestDistance = Number.POSITIVE_INFINITY;
+  for (const color of palette) {
+    const redDelta = red - color[0];
+    const greenDelta = green - color[1];
+    const blueDelta = blue - color[2];
+    const distance = redDelta * redDelta * 0.8 + greenDelta * greenDelta * 1.35 + blueDelta * blueDelta * 0.65;
+    if (distance < nearestDistance) {
+      nearest = color;
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
+}
+
+function smoothstep(value) {
+  return value * value * (3 - 2 * value);
+}
+
+function mixNumber(left, right, ratio) {
+  return left + (right - left) * ratio;
+}
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
 }
 
 export function buildBattlefieldScene(kit, scene) {

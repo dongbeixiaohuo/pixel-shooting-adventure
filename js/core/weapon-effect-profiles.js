@@ -52,7 +52,7 @@ const rows = {
   starfall_staff: signature('windup', 'meteor', 'meteor_sparks', 8, 'meteor_hit',
     { type: 'starburst', trigger: 'last_projectile_hit', damageScale: 0.16, radius: 38 },
     { windupMs: 180, projectileCount: 3, baseDamageScale: 0.28, expectedDamageScale: 1, baselineDamageScale: 1, intensity: 5.5 }),
-  prism_beam: signature('windup', 'prism_beam', 'chromatic_edge', 0, 'prism_shard',
+  prism_beam: signature('windup', 'prism_beam', 'chromatic_edge', 0, 'prism_contact',
     { type: 'prism_afterimage', trigger: 'projectile_expire', damageScale: 0, durationMs: 120 },
     { windupMs: 90, baseDamageScale: 1, expectedDamageScale: 1, baselineDamageScale: 1, intensity: 4.8 }),
   rune_codex: signature('windup', 'rune_zone', 'rune_nodes', 0, 'rune_pulse',

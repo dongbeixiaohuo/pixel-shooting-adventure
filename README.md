@@ -171,7 +171,7 @@ npm run assets:signatures
 
 高精度角色动画现覆盖全部 15 把玩家武器、43 个普通敌人身份，以及全部 11 场 Boss 遭遇，共 69 张原创 PNG 图集、1411 个声明帧。10 种底层 AI 职责扩展为 33 种 Boss 专属战役小怪；每套生态的小怪与 Boss 共用机制语言、结构轮廓和预警配色。普通敌人的移动、远程预警、开火、接触攻击、受击、分裂和死亡均由真实运行时事件驱动；11 场 Boss 额外接入阶段切换、机制蓄力、攻击、受击和死亡动作。旧精灵回退继续作为资源加载兜底，角色图集不改变碰撞箱与战斗数值。
 
-战场背景已覆盖全部 11 套 Boss 生态和第 1-55 关，共 55 张 400x300 像素底图。底图由 11 张 GPT Image 高精度五阶段母图切分，每套按抵达、结构加入、系统启动、Boss 侵染和专属竞技场推进，并拥有独立材质、地标与环境动态语言；第五关场地会随 Boss 阶段增强。GPT 源图缺失时资产脚本保留原程序化绘制兜底，运行时加载失败则保留本地绘制兜底。完整矩阵见 [`docs/battlefield-background-plan.md`](docs/battlefield-background-plan.md)。
+战场背景已覆盖全部 11 套 Boss 生态和第 1-55 关，共 55 张 400x300 像素底图。构建器从 11 张 GPT Image 高精度五阶段母图裁出安全区，经面积平均缩小、中央低通降饱和和最多 48 色无抖动量化生成 200x150 逻辑像素图，再严格放大为 400x300；高精细纹理不会被最近邻缩小成放大的噪点。每套按抵达、结构加入、系统启动、Boss 侵染和专属竞技场推进，第五关场地会随 Boss 阶段增强。GPT 源图缺失时资产脚本保留原程序化绘制兜底，运行时加载失败则保留本地绘制兜底。完整矩阵见 [`docs/battlefield-background-plan.md`](docs/battlefield-background-plan.md)。
 
 `assets/source/characters/hunter-weaponless-source.png` 保留统一人体比例和六状态排布，作为后续新增武器的原创美术母版；运行时不会加载该模板。
 
@@ -179,7 +179,7 @@ npm run assets:signatures
 
 `npm run assets:ecosystem-sheet` 生成 `output/boss-ecosystem-minions.png`，按 11 行并排展示每套生态 3 种小怪的待机与攻击关键帧。
 
-`npm run assets:backgrounds` 从 `assets/source/backgrounds/gpt/` 的 11 张 GPT Image 母图切分 55 张运行时场景，并生成 `output/battlefield-backgrounds.png` 全战役联络图；同时保留 `output/thorn-court-backgrounds.png` 首套细节验收图。
+`npm run assets:backgrounds` 从 `assets/source/backgrounds/gpt/` 的 11 张 GPT Image 母图重建 55 张有限色板运行时场景，并生成 `output/battlefield-backgrounds.png` 全战役联络图；同时保留 `output/thorn-court-backgrounds.png` 首套细节验收图。
 
 `npm run assets:signatures` 会生成 `docs/assets/weapon-attack-signatures.png`，以 15 个三阶段格子展示蓄势、弹道和命中签名。
 

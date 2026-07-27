@@ -9,7 +9,7 @@ import { calculateThreat } from '../js/core/threat-system.js';
 import { applyWeaponGemPickup, createProjectiles, getWeaponStats, tryEvolveWeapon, WEAPON_ORDER, WEAPONS } from '../js/core/weapon-system.js';
 import { applyUpgrade, createPlayerProgression } from '../js/core/progression.js';
 import { ComboTracker } from '../js/core/combo-tracker.js';
-import { resolvePlayerProjectileHits } from '../js/game/combat-system.js';
+import { projectileIntersectsTarget, resolvePlayerProjectileHits } from '../js/game/combat-system.js';
 import { createCharacterVisual } from '../js/game/character-visual-system.js';
 import { GameEngine, getGemPickupAction } from '../js/game/game-engine.js';
 import { AudioFeedback } from '../js/game/audio-system.js';
@@ -678,20 +678,42 @@ test('magic staff projectiles home toward targets instead of flying as renamed b
   assert.ok(projectile.vy > 0, 'homing magic should bend toward a lower target');
 });
 
-test('beam weapon creates a short-lived piercing beam with a distinct projectile shape', () => {
+test('prism beam follows its aim vector across the arena with a forgiving line hitbox', () => {
+  const direction = { x: 0.6, y: 0.8 };
   const [beam] = createProjectiles({
     weaponId: 'prism_beam',
     level: 1,
     origin: { x: 80, y: 120 },
-    direction: { x: 1, y: 0 },
+    direction,
     owner: 'player'
   });
+  const beamLength = Math.hypot(beam.endX - beam.startX, beam.endY - beam.startY);
+  const targetAt = (along, lateral = 0) => {
+    const centerX = beam.startX + direction.x * along - direction.y * lateral;
+    const centerY = beam.startY + direction.y * along + direction.x * lateral;
+    return { x: centerX - 10, y: centerY - 10, width: 20, height: 20 };
+  };
 
   assert.equal(beam.weaponClass, 'beam');
   assert.equal(beam.beam, true);
-  assert.ok(beam.width >= 220);
+  assert.equal(beam.shape, 'line');
+  assert.ok(beamLength >= 640, `expected arena-range beam, got ${beamLength}`);
+  assert.ok(beam.lineWidth >= 20, `expected readable hit envelope, got ${beam.lineWidth}`);
+  assert.equal(projectileIntersectsTarget(beam, targetAt(520)), true);
+  assert.equal(projectileIntersectsTarget(beam, targetAt(320, 64)), false);
   assert.ok(beam.pierceLeft >= 4);
   assert.ok(beam.lifeMs <= 220);
+  assert.equal(beam.impactVisual, 'prism_contact');
+
+  const leftBeam = createProjectiles({
+    weaponId: 'prism_beam',
+    level: 1,
+    origin: { x: 400, y: 300 },
+    direction: { x: -1, y: 0 },
+    owner: 'player'
+  });
+  updateProjectiles(leftBeam, 16, { x: 380, y: 290, width: 20, height: 20 });
+  assert.equal(leftBeam.length, 1, 'a beam crossing the arena should survive when its far endpoint is offscreen');
 });
 
 test('rune codex creates a persistent zone that damages enemies inside its radius', () => {
@@ -799,6 +821,35 @@ test('corrosive hex impact creates pool sigil and harmless bottle shatter visual
     ['corrosive_pool', 'curse_shatter', 'curse_sigil']
   );
   assert.ok(effects.every((effect) => (effect.damage ?? 0) === 0));
+});
+
+test('prism beam impact emits a large dedicated contact marker and dense hit sparks', () => {
+  const engine = Object.create(GameEngine.prototype);
+  const effects = [];
+  const bursts = [];
+  const screenImpacts = [];
+  engine.weaponEffects = { emit: (effect) => effects.push(effect) };
+  engine.particles = { burst: (...args) => bursts.push(args) };
+  engine.triggerScreenImpact = (...args) => screenImpacts.push(args);
+  engine.audio = { playWeaponImpact() {} };
+  engine.activeWeaponId = 'prism_beam';
+
+  engine.renderImpactEffect({
+    kind: 'weapon_hit',
+    target: { x: 100, y: 100, width: 24, height: 24, health: 40 },
+    projectile: {
+      weaponId: 'prism_beam',
+      color: '#f7fbff',
+      impactVisual: 'prism_contact'
+    }
+  });
+
+  assert.equal(effects.length, 1);
+  assert.equal(effects[0].impactVisual, 'prism_contact');
+  assert.ok(effects[0].radius >= 26);
+  assert.ok(effects[0].lifeMs >= 180);
+  assert.ok(bursts[0][3] >= 5);
+  assert.ok(screenImpacts[0][0] >= 5);
 });
 
 test('evolution routes change combat tradeoffs instead of only changing names', () => {

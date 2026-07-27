@@ -69,7 +69,7 @@ export function resolvePlayerProjectileHits(options) {
       const damage = getProjectileDamageAgainstEnemy(enemy, bullet.damage);
       enemy.health -= damage;
       bullet.pierceLeft -= 1;
-      onDamageText?.(enemy, damage);
+      onDamageText?.(enemy, damage, bullet);
       onWeaponHit?.({ projectile: bullet, target: enemy, damage });
       onImpactEffect?.({ kind: 'weapon_hit', target: enemy, projectile: bullet, damage });
       applyDirectProjectileEffects(enemy, bullet, onImpactEffect);
@@ -123,7 +123,7 @@ export function resolvePlayerProjectileHits(options) {
       recordProjectileHit(bullet, boss);
       boss.health -= bullet.damage;
       bullet.pierceLeft -= 1;
-      onDamageText?.(boss, bullet.damage);
+      onDamageText?.(boss, bullet.damage, bullet);
       onWeaponHit?.({ projectile: bullet, target: boss, damage: bullet.damage });
       onImpactEffect?.({ kind: 'weapon_hit', target: boss, projectile: bullet, damage: bullet.damage });
       applyDirectProjectileEffects(boss, bullet, onImpactEffect);

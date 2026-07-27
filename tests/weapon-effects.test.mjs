@@ -75,6 +75,26 @@ test('all weapon and transient effect drawers execute against the canvas contrac
   }
 });
 
+test('prism beam contact feedback draws a dedicated double-diamond lock marker', () => {
+  const { ctx, calls } = makeRecordingCanvasContext();
+
+  drawWeaponEffects(ctx, [{
+    kind: 'weapon_hit',
+    layer: 'combat',
+    x: 160,
+    y: 120,
+    color: '#f7fbff',
+    radius: 28,
+    impactVisual: 'prism_contact',
+    lifeMs: 180,
+    maxLifeMs: 180,
+    ageMs: 0
+  }], 'combat');
+
+  assert.ok(calls.strokeRect.length >= 2);
+  assert.ok(calls.lineTo.length >= 4);
+});
+
 test('every runtime-visible projectile is registered and finisher damage carriers stay hidden', () => {
   for (const weaponId of Object.keys(WEAPON_EFFECT_PROFILES)) {
     const projectiles = createProjectiles({
@@ -128,6 +148,14 @@ function makeCanvasContext() {
     strokeRect: noop,
     setLineDash: noop
   };
+}
+
+function makeRecordingCanvasContext() {
+  const ctx = makeCanvasContext();
+  const calls = { strokeRect: [], lineTo: [] };
+  ctx.strokeRect = (...args) => calls.strokeRect.push(args);
+  ctx.lineTo = (...args) => calls.lineTo.push(args);
+  return { ctx, calls };
 }
 
 test('weapon effects enforce global and field-specific caps', () => {

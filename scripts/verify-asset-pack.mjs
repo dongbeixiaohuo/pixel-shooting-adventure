@@ -13,6 +13,7 @@ const iconAtlas = await readJson('assets/sprites/weapon-icons.json');
 const reveals = (await readdir(join(ROOT, 'assets', 'reveals'))).filter((name) => name.endsWith('.png'));
 const audioManifest = await readJson('assets/audio/manifest.json');
 const backgroundManifest = await readJson('assets/backgrounds/manifest.json');
+const backgroundPaletteLimit = backgroundManifest.pixelArt?.paletteLimit;
 
 assertCount('player frames', Object.keys(playerAtlas.frames).length, 75);
 assertCount('weapon icons', Object.keys(iconAtlas.frames).length, 15);
@@ -37,6 +38,15 @@ for (const [key, entry] of Object.entries(audioManifest.cues)) {
       throw new Error(`invalid music track metadata: ${key}`);
     }
   }
+}
+
+if (
+  backgroundManifest.version !== 4
+  || backgroundManifest.pixelArt?.downsample !== 'area-average'
+  || backgroundManifest.pixelArt?.centerTreatment !== 'low-pass-desaturate'
+  || backgroundPaletteLimit !== 48
+) {
+  throw new Error('background manifest does not declare the release pixel-art pipeline');
 }
 
 let characterFrames = 0;
@@ -95,11 +105,20 @@ for (const [kitId, kit] of Object.entries(BATTLEFIELD_BACKGROUND_KITS)) {
       throw new Error(`${scene.id}: invalid background dimensions ${png.width}x${png.height}`);
     }
     let opaquePixels = 0;
-    for (let index = 3; index < png.data.length; index += 4) {
-      if (png.data[index] > 0) opaquePixels += 1;
+    const colors = new Set();
+    for (let index = 0; index < png.data.length; index += 4) {
+      if (png.data[index + 3] > 0) opaquePixels += 1;
+      colors.add(`${png.data[index]},${png.data[index + 1]},${png.data[index + 2]},${png.data[index + 3]}`);
     }
     if (opaquePixels !== png.width * png.height) {
       throw new Error(`${scene.id}: background does not cover the complete arena`);
+    }
+    if (colors.size > backgroundPaletteLimit) {
+      throw new Error(`${scene.id}: background palette exceeds ${backgroundPaletteLimit} colors`);
+    }
+    const expectedBlocks = png.width / backgroundManifest.displayScale * png.height / backgroundManifest.displayScale;
+    if (countSolidBlocks(png, backgroundManifest.displayScale) !== expectedBlocks) {
+      throw new Error(`${scene.id}: background does not preserve its declared pixel grid`);
     }
     backgroundScenes += 1;
   }
@@ -113,6 +132,7 @@ console.log(JSON.stringify({
   musicTracks: musicEntries.length,
   backgroundKits: Object.keys(BATTLEFIELD_BACKGROUND_KITS).length,
   backgroundScenes,
+  backgroundPaletteLimit,
   gptBackgroundMasters,
   characterAtlases: CHARACTER_ATLAS_JOBS.length,
   characterFrames
@@ -124,4 +144,24 @@ async function readJson(path) {
 
 function assertCount(label, actual, expected) {
   if (actual !== expected) throw new Error(`${label}: expected ${expected}, received ${actual}`);
+}
+
+function countSolidBlocks(png, scale) {
+  let blocks = 0;
+  for (let y = 0; y < png.height; y += scale) {
+    for (let x = 0; x < png.width; x += scale) {
+      const first = (y * png.width + x) * 4;
+      let solid = true;
+      for (let offsetY = 0; offsetY < scale && solid; offsetY += 1) {
+        for (let offsetX = 0; offsetX < scale && solid; offsetX += 1) {
+          const index = ((y + offsetY) * png.width + x + offsetX) * 4;
+          for (let channel = 0; channel < 4; channel += 1) {
+            if (png.data[index + channel] !== png.data[first + channel]) solid = false;
+          }
+        }
+      }
+      if (solid) blocks += 1;
+    }
+  }
+  return blocks;
 }

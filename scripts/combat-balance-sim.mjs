@@ -31,6 +31,7 @@ const DUEL_DISTANCE = Object.freeze({
   pierce_lance: 132,
   orbit_blade: 135,
   scatter_fang: 50,
+  prism_beam: 520,
   spirit_bell: 170
 });
 

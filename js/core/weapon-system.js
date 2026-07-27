@@ -238,15 +238,15 @@ export const WEAPONS = {
     branchName: '棱光系',
     branchColor: '#f7fbff',
     unlockHint: '隐藏通道开启后，Boss 武器池和高连击奖励中概率出现。',
-    lore: '短促而刺眼的持续光束，开火瞬间像把屏幕切出一条白线。',
+    lore: '自动锁定最近目标的全场持续光束，高亮棱镜节点会明确标出每次命中。',
     baseDamage: 4.352,
     baseCooldownMs: 410,
     baseProjectileSpeed: 0,
     baseSize: 6,
     color: '#f7fbff',
     pierce: 5,
-    beamLength: 260,
-    beamThickness: 10,
+    beamLength: 680,
+    beamThickness: 16,
     beamLifeMs: 180,
     catalyst: 'precision_core',
     evolutions: [
@@ -689,14 +689,22 @@ export function createProjectiles(options) {
 }
 
 function createBeamProjectiles(stats, options, direction, origins) {
-  const length = stats.beamLength + (stats.level - 1) * 18;
-  const thickness = Math.max(6, stats.beamThickness + Math.floor((stats.level - 1) / 2));
+  const length = stats.beamLength;
+  const thickness = Math.max(8, stats.beamThickness);
+  const lineWidth = thickness + 4;
   const lifeMs = stats.beamLifeMs || 180;
-  const facing = direction.x < 0 ? -1 : 1;
   const pierce = Math.max(stats.pierce, 4);
   return origins.map((originOffset) => {
-    const x = facing > 0 ? options.origin.x : options.origin.x - length;
-    const y = options.origin.y + originOffset - thickness / 2;
+    const normal = { x: -direction.y, y: direction.x };
+    const startX = options.origin.x + normal.x * originOffset;
+    const startY = options.origin.y + normal.y * originOffset;
+    const endX = startX + direction.x * length;
+    const endY = startY + direction.y * length;
+    const halfWidth = lineWidth / 2;
+    const x = Math.min(startX, endX) - halfWidth;
+    const y = Math.min(startY, endY) - halfWidth;
+    const width = Math.abs(endX - startX) + lineWidth;
+    const height = Math.abs(endY - startY) + lineWidth;
     return {
       owner: options.owner ?? 'player',
       weaponId: stats.id,
@@ -704,8 +712,8 @@ function createBeamProjectiles(stats, options, direction, origins) {
       damageType: stats.damageType,
       x,
       y,
-      width: length,
-      height: thickness,
+      width,
+      height,
       radius: thickness / 2,
       vx: 0,
       vy: 0,
@@ -714,6 +722,13 @@ function createBeamProjectiles(stats, options, direction, origins) {
       lifeMs,
       pierceLeft: pierce,
       beam: true,
+      beamThickness: thickness,
+      shape: 'line',
+      startX,
+      startY,
+      endX,
+      endY,
+      lineWidth,
       deferRemovalOnDeplete: true,
       direction,
       blastRadius: stats.blastRadius,
@@ -724,8 +739,8 @@ function createBeamProjectiles(stats, options, direction, origins) {
         kind: 'prism_afterimage',
         weaponId: stats.id,
         attackId: options.attackId,
-        x: x + length / 2,
-        y: y + thickness / 2,
+        x: (startX + endX) / 2,
+        y: (startY + endY) / 2,
         damage: 0,
         durationMs: 120,
         lineLength: length,

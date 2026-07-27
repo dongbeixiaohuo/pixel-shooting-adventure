@@ -42,8 +42,8 @@ export function drawPixelBorder(target, x, y, width, height, color) {
 export function blitNearest(source, target, sx, sy, sw, sh, dx, dy, dw, dh) {
   for (let y = 0; y < dh; y += 1) {
     for (let x = 0; x < dw; x += 1) {
-      const sourceX = sx + Math.floor(x / dw * sw);
-      const sourceY = sy + Math.floor(y / dh * sh);
+      const sourceX = sx + Math.floor(x * sw / dw);
+      const sourceY = sy + Math.floor(y * sh / dh);
       const sourceIndex = (sourceY * source.width + sourceX) * 4;
       setPixel(target, dx + x, dy + y, source.pixels[sourceIndex], source.pixels[sourceIndex + 1], source.pixels[sourceIndex + 2], source.pixels[sourceIndex + 3]);
     }
@@ -83,7 +83,20 @@ export async function writePng(path, target) {
     pngChunk('IDAT', deflateSync(raw, { level: 9 })),
     pngChunk('IEND', Buffer.alloc(0))
   ]);
-  await writeFile(path, png);
+  await writeFileWithRetry(path, png);
+}
+
+async function writeFileWithRetry(path, bytes) {
+  const retryableCodes = new Set(['UNKNOWN', 'EBUSY', 'EPERM']);
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await writeFile(path, bytes);
+      return;
+    } catch (error) {
+      if (!retryableCodes.has(error?.code) || attempt >= 6) throw error;
+      await new Promise((resolve) => setTimeout(resolve, Math.min(1600, 100 * 2 ** attempt)));
+    }
+  }
 }
 
 export function pngChunk(type, data) {

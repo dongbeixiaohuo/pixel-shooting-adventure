@@ -142,12 +142,22 @@ export function updateGems(gemsOnMap, deltaMs, player) {
 
 function shouldKeepProjectile(projectile) {
   const topBound = projectile.allowOffscreenSpawn ? -260 : -80;
+  const intersectsWorld = projectile.shape === 'line'
+    ? (
+        Math.max(projectile.startX, projectile.endX) > -80
+        && Math.min(projectile.startX, projectile.endX) < WORLD.width + 80
+        && Math.max(projectile.startY, projectile.endY) > topBound
+        && Math.min(projectile.startY, projectile.endY) < WORLD.height + 80
+      )
+    : (
+        projectile.x > -80
+        && projectile.x < WORLD.width + 80
+        && projectile.y > topBound
+        && projectile.y < WORLD.height + 80
+      );
   return (
     projectile.lifeMs > 0 &&
-    projectile.x > -80 &&
-    projectile.x < WORLD.width + 80 &&
-    projectile.y > topBound &&
-    projectile.y < WORLD.height + 80 &&
+    intersectsWorld &&
     projectile.pierceLeft !== 0
   );
 }

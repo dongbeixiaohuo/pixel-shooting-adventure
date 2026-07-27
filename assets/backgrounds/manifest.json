@@ -1,8 +1,15 @@
 {
-  "version": 3,
+  "version": 4,
   "frameWidth": 400,
   "frameHeight": 300,
   "displayScale": 2,
+  "pixelArt": {
+    "logicalWidth": 200,
+    "logicalHeight": 150,
+    "paletteLimit": 48,
+    "downsample": "area-average",
+    "centerTreatment": "low-pass-desaturate"
+  },
   "kits": {
     "thorn_court": {
       "source": "gpt-image-master-sheet",

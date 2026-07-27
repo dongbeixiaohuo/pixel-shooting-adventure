@@ -16,6 +16,8 @@ import {
 } from '../js/game/battlefield-background-renderer.js';
 import { getBossEcosystemForLevel } from '../js/game/boss-ecosystem-data.js';
 
+const BACKGROUND_PALETTE_LIMIT = 48;
+
 test('all 55 campaign levels resolve eleven distinct five-stage battlefield kits', () => {
   const scenes = Array.from({ length: 55 }, (_, index) => getBattlefieldBackground(index + 1));
   const kits = Object.values(BATTLEFIELD_BACKGROUND_KITS);
@@ -77,6 +79,13 @@ test('campaign ships 55 nonblank pairwise-distinct 400x300 pixel scenes', async 
 
     assert.equal(opaquePixels, 400 * 300, `${scene.id} should cover the full arena`);
     assert.ok(colors.size >= 12, `${scene.id} needs enough material and landmark colors`);
+    assert.ok(colors.size <= BACKGROUND_PALETTE_LIMIT, `${scene.id} should use a deliberate pixel-art palette`);
+    assert.equal(countSolidPixelBlocks(png, 2), 200 * 150, `${scene.id} should preserve a strict 2x2 pixel grid`);
+    const detail = measureLogicalDetail(png, 2);
+    assert.ok(
+      detail.center <= detail.edge * 0.92,
+      `${scene.id} should keep the combat center quieter than its frame (${detail.center.toFixed(2)} vs ${detail.edge.toFixed(2)})`
+    );
     hashes.push(createHash('sha256').update(bytes).digest('hex'));
   }
 
@@ -86,7 +95,14 @@ test('campaign ships 55 nonblank pairwise-distinct 400x300 pixel scenes', async 
 test('all eleven battlefield kits are built from GPT Image master sheets', async () => {
   const manifest = JSON.parse(await readFile(new URL('../assets/backgrounds/manifest.json', import.meta.url), 'utf8'));
 
-  assert.equal(manifest.version, 3);
+  assert.equal(manifest.version, 4);
+  assert.deepEqual(manifest.pixelArt, {
+    logicalWidth: 200,
+    logicalHeight: 150,
+    paletteLimit: BACKGROUND_PALETTE_LIMIT,
+    downsample: 'area-average',
+    centerTreatment: 'low-pass-desaturate'
+  });
   assert.equal(Object.keys(manifest.kits).length, 11);
   for (const [ecosystemId, kit] of Object.entries(manifest.kits)) {
     assert.equal(kit.source, 'gpt-image-master-sheet', ecosystemId);
@@ -128,6 +144,60 @@ test('runtime renderer uses the authored scene and keeps all ambient layers worl
     }
   }
 });
+
+function countSolidPixelBlocks(png, scale) {
+  let solidBlocks = 0;
+  for (let y = 0; y < png.height; y += scale) {
+    for (let x = 0; x < png.width; x += scale) {
+      const first = (y * png.width + x) * 4;
+      let solid = true;
+      for (let offsetY = 0; offsetY < scale && solid; offsetY += 1) {
+        for (let offsetX = 0; offsetX < scale && solid; offsetX += 1) {
+          const index = ((y + offsetY) * png.width + x + offsetX) * 4;
+          for (let channel = 0; channel < 4; channel += 1) {
+            if (png.data[index + channel] !== png.data[first + channel]) solid = false;
+          }
+        }
+      }
+      if (solid) solidBlocks += 1;
+    }
+  }
+  return solidBlocks;
+}
+
+function measureLogicalDetail(png, scale) {
+  const width = png.width / scale;
+  const height = png.height / scale;
+  let centerTotal = 0;
+  let centerPairs = 0;
+  let edgeTotal = 0;
+  let edgePairs = 0;
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width - 1; x += 1) {
+      const current = (y * scale * png.width + x * scale) * 4;
+      const next = (y * scale * png.width + (x + 1) * scale) * 4;
+      const delta = Math.abs(luminance(png.data, current) - luminance(png.data, next));
+      const isCenter = x >= width * 0.2 && x < width * 0.8 && y >= height * 0.2 && y < height * 0.8;
+      if (isCenter) {
+        centerTotal += delta;
+        centerPairs += 1;
+      } else {
+        edgeTotal += delta;
+        edgePairs += 1;
+      }
+    }
+  }
+
+  return {
+    center: centerTotal / centerPairs,
+    edge: edgeTotal / edgePairs
+  };
+}
+
+function luminance(bytes, index) {
+  return bytes[index] * 0.2126 + bytes[index + 1] * 0.7152 + bytes[index + 2] * 0.0722;
+}
 
 function makeContextRecorder(calls) {
   return new Proxy({

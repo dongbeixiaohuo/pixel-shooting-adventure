@@ -1016,9 +1016,10 @@ export class GameEngine {
       boss: this.boss,
       onEnemyDefeated: (enemy, projectile) => this.defeatEnemy(enemy, projectile),
       onBossDefeated: () => this.defeatBoss(),
-      onDamageText: (target, damage) => {
+      onDamageText: (target, damage, projectile) => {
         setHostileVisualState(target, 'hurt');
-        this.particles.text(target.x + target.width / 2, target.y, `-${Math.max(1, Math.round(damage))}`, '#fff2a8');
+        const color = projectile?.weaponId === 'prism_beam' ? '#9cf7ff' : '#fff2a8';
+        this.particles.text(target.x + target.width / 2, target.y, `-${Math.max(1, Math.round(damage))}`, color);
       },
       onImpactEffect: (effect) => this.renderImpactEffect(effect),
       onWeaponHit: ({ projectile, target }) => {
@@ -1083,7 +1084,10 @@ export class GameEngine {
       });
     }
 
-    const meta = {
+    const prismBeamHit = effect.kind === 'weapon_hit' && effect.projectile?.weaponId === 'prism_beam';
+    const meta = prismBeamHit ? {
+      color: '#9cf7ff', count: 5, radius: 28
+    } : {
       weapon_hit: { color: effect.projectile?.color ?? '#f7fbff', count: 3, radius: 16 },
       slow: { color: '#b56cff', count: 3, radius: 30 },
       chain: { color: '#ffd95a', count: 4, radius: 44 },
@@ -1121,7 +1125,7 @@ export class GameEngine {
         radius: meta.radius,
         impactVisual: effect.projectile?.impactVisual,
         layer: 'combat',
-        lifeMs: effect.kind === 'weapon_hit' ? 150 : 240
+        lifeMs: prismBeamHit ? 190 : effect.kind === 'weapon_hit' ? 150 : 240
       });
     }
     this.particles.burst(visualX, visualY, meta.color, clamp(meta.count, 2, 5), { size: 2, lifeMs: 180 });
@@ -1130,7 +1134,13 @@ export class GameEngine {
     const authoredImpact = effect.projectile?.weaponId
       ? getWeaponEffectProfile(effect.projectile.weaponId).screenImpact.intensity
       : 4;
-    const intensity = effect.kind === 'blast' ? Math.max(7, authoredImpact) : effect.kind === 'chain' ? Math.max(5, authoredImpact) : authoredImpact;
+    const intensity = prismBeamHit
+      ? Math.max(5, authoredImpact)
+      : effect.kind === 'blast'
+        ? Math.max(7, authoredImpact)
+        : effect.kind === 'chain'
+          ? Math.max(5, authoredImpact)
+          : authoredImpact;
     this.triggerScreenImpact(intensity, 140, meta.color);
     if (this.audio?.playWeaponImpact) {
       this.audio.playWeaponImpact(weaponId);

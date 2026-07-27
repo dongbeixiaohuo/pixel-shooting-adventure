@@ -397,18 +397,51 @@ function drawMeteor(ctx, projectile) {
 }
 
 function drawPrismBeam(ctx, projectile) {
-  const thickness = Math.max(4, projectile.height);
+  const direction = projectile.direction ?? { x: 1, y: 0 };
+  const directionLength = Math.hypot(direction.x, direction.y) || 1;
+  const unit = { x: direction.x / directionLength, y: direction.y / directionLength };
+  const normal = { x: -unit.y, y: unit.x };
+  const center = projectileCenter(projectile);
+  const fallbackHalfLength = Math.max(10, projectile.width ?? 20) / 2;
+  const startX = Number.isFinite(projectile.startX) ? projectile.startX : center.x - unit.x * fallbackHalfLength;
+  const startY = Number.isFinite(projectile.startY) ? projectile.startY : center.y - unit.y * fallbackHalfLength;
+  const endX = Number.isFinite(projectile.endX) ? projectile.endX : center.x + unit.x * fallbackHalfLength;
+  const endY = Number.isFinite(projectile.endY) ? projectile.endY : center.y + unit.y * fallbackHalfLength;
+  const thickness = Math.max(6, projectile.beamThickness ?? projectile.lineWidth ?? projectile.height ?? 6);
+  const pulse = 0.84 + Math.sin((projectile.ageMs ?? 0) / 22) * 0.16;
+  const edgeOffset = Math.max(3, thickness * 0.34);
   ctx.save();
-  ctx.shadowBlur = 18;
+  ctx.lineCap = 'butt';
+  ctx.shadowBlur = 24;
   ctx.shadowColor = '#96fff0';
-  ctx.globalAlpha = 0.74;
-  ctx.fillStyle = '#5ee7ff';
-  ctx.fillRect(projectile.x, projectile.y - 2, projectile.width, Math.max(2, thickness * 0.24));
-  ctx.fillStyle = '#f05c8a';
-  ctx.fillRect(projectile.x, projectile.y + thickness - Math.max(2, thickness * 0.24) + 2, projectile.width, Math.max(2, thickness * 0.24));
+  ctx.globalAlpha = 0.26 * pulse;
+  ctx.strokeStyle = '#96fff0';
+  ctx.lineWidth = thickness * 1.65;
+  drawLine(ctx, startX, startY, endX, endY);
+  ctx.globalAlpha = 0.9;
+  ctx.strokeStyle = '#5ee7ff';
+  ctx.lineWidth = Math.max(3, thickness * 0.28);
+  drawLine(ctx, startX + normal.x * edgeOffset, startY + normal.y * edgeOffset, endX + normal.x * edgeOffset, endY + normal.y * edgeOffset);
+  ctx.strokeStyle = '#f05c8a';
+  drawLine(ctx, startX - normal.x * edgeOffset, startY - normal.y * edgeOffset, endX - normal.x * edgeOffset, endY - normal.y * edgeOffset);
   ctx.globalAlpha = 1;
+  ctx.strokeStyle = WHITE;
+  ctx.lineWidth = Math.max(4, thickness * 0.5 * pulse);
+  drawLine(ctx, startX, startY, endX, endY);
+  drawPrismNode(ctx, startX, startY, Math.max(5, thickness * 0.42));
+  drawPrismNode(ctx, endX, endY, Math.max(4, thickness * 0.3));
+  ctx.restore();
+}
+
+function drawPrismNode(ctx, x, y, radius) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(Math.PI / 4);
   ctx.fillStyle = WHITE;
-  ctx.fillRect(projectile.x, projectile.y + thickness * 0.28, projectile.width, Math.max(2, thickness * 0.44));
+  ctx.fillRect(-radius / 2, -radius / 2, radius, radius);
+  ctx.strokeStyle = '#5ee7ff';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(-radius, -radius, radius * 2, radius * 2);
   ctx.restore();
 }
 
@@ -550,6 +583,10 @@ function drawReleaseSignature(ctx, effect) {
 
 function drawWeaponHit(ctx, effect) {
   const visual = effect.impactVisual ?? effect.projectile?.impactVisual;
+  if (visual === 'prism_contact') {
+    drawPrismContact(ctx, effect);
+    return;
+  }
   if (['prism_cut', 'sun_spark', 'saw_spark'].includes(visual)) {
     drawSlash(ctx, { ...effect, lineLength: visual === 'sun_spark' ? 42 : 30 }, effect.color ?? WHITE, visual === 'sun_spark' ? 4 : 3);
     return;
@@ -572,6 +609,33 @@ function drawWeaponHit(ctx, effect) {
     corrosive_break: 6
   }[visual] ?? 4;
   drawRadialBurst(ctx, { ...effect, radius: effect.radius ?? 16 }, effect.color ?? WHITE, spokes);
+}
+
+function drawPrismContact(ctx, effect) {
+  const radius = effect.radius ?? 28;
+  const pulse = 0.82 + (effect.lifeRatio ?? 1) * 0.18;
+  ctx.save();
+  ctx.translate(effect.x, effect.y);
+  ctx.rotate(Math.PI / 4 + (effect.ageMs ?? 0) / 360);
+  ctx.shadowBlur = 18;
+  ctx.shadowColor = '#96fff0';
+  ctx.strokeStyle = '#5ee7ff';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(-radius * 0.54 * pulse, -radius * 0.54 * pulse, radius * 1.08 * pulse, radius * 1.08 * pulse);
+  ctx.rotate(-(effect.ageMs ?? 0) / 180);
+  ctx.strokeStyle = '#f05c8a';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(-radius * 0.34, -radius * 0.34, radius * 0.68, radius * 0.68);
+  ctx.fillStyle = WHITE;
+  ctx.fillRect(-4, -4, 8, 8);
+  ctx.restore();
+
+  ctx.strokeStyle = WHITE;
+  ctx.lineWidth = 2;
+  drawLine(ctx, effect.x - radius, effect.y, effect.x - radius * 0.48, effect.y);
+  drawLine(ctx, effect.x + radius * 0.48, effect.y, effect.x + radius, effect.y);
+  drawLine(ctx, effect.x, effect.y - radius, effect.x, effect.y - radius * 0.48);
+  drawLine(ctx, effect.x, effect.y + radius * 0.48, effect.x, effect.y + radius);
 }
 
 function drawMirrorSlash(ctx, effect) {
