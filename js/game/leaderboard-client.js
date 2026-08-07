@@ -2,11 +2,26 @@ export class LeaderboardClient {
   constructor(options = {}) {
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
     this.endpoint = options.endpoint ?? '/api/leaderboard';
+    this.runsEndpoint = options.runsEndpoint ?? '/api/runs';
   }
 
-  async load() {
-    const payload = await this.request();
-    return Array.isArray(payload.entries) ? payload.entries : [];
+  async load(board = 'weekly') {
+    const normalizedBoard = board === 'all_time' ? 'all_time' : 'weekly';
+    const payload = await this.request({ endpoint: `${this.endpoint}?board=${normalizedBoard}` });
+    return {
+      ...payload,
+      board: normalizedBoard,
+      entries: Array.isArray(payload.entries) ? payload.entries : []
+    };
+  }
+
+  async startRun(run) {
+    return this.request({
+      endpoint: this.runsEndpoint,
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(run)
+    });
   }
 
   async submit(entry) {
@@ -22,7 +37,8 @@ export class LeaderboardClient {
       throw new Error('Fetch API unavailable');
     }
 
-    const response = await this.fetchImpl(this.endpoint, options);
+    const { endpoint = this.endpoint, ...requestOptions } = options;
+    const response = await this.fetchImpl(endpoint, requestOptions);
     if (!response.ok) {
       throw new Error(`Leaderboard request failed: ${response.status ?? 'unknown'}`);
     }

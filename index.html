@@ -78,12 +78,27 @@
               <span>背景音乐</span>
               <input id="menuMusicToggle" type="checkbox" checked>
             </label>
-            <section class="start-scoreboard" aria-label="共享 Top10 排行榜">
+            <div class="start-console-tabs" role="tablist" aria-label="赛前档案">
+              <button id="showLeaderboardTab" type="button" role="tab" aria-selected="true">公网榜</button>
+              <button id="showChallengesTab" type="button" role="tab" aria-selected="false">长期挑战</button>
+            </div>
+            <section id="leaderboardPane" class="start-scoreboard" aria-label="公共 Top10 排行榜">
               <div class="start-scoreboard-head">
-                <span id="startLeaderboardTitle">共享 Top10</span>
+                <span id="startLeaderboardTitle">本周 Top10</span>
                 <small id="startLeaderboardStatus" data-source="loading">连接中...</small>
               </div>
+              <div class="leaderboard-board-tabs" role="group" aria-label="排行榜周期">
+                <button id="weeklyLeaderboardBtn" type="button" aria-pressed="true">本周</button>
+                <button id="allTimeLeaderboardBtn" type="button" aria-pressed="false">总榜</button>
+              </div>
               <div id="startLeaderboard" class="start-leaderboard"></div>
+            </section>
+            <section id="longTermPane" class="start-scoreboard hidden" aria-label="长期挑战">
+              <div class="start-scoreboard-head">
+                <span>长期协议</span>
+                <small>共鸣核 <strong id="longTermCoreCount">0</strong></small>
+              </div>
+              <div id="longTermChallenges" class="long-term-challenges"></div>
             </section>
           </div>
         </div>
@@ -121,6 +136,22 @@
         <h2>游戏结束</h2>
         <p id="finalStats">等级 1 / 分数 0 / 最大连击 0</p>
         <button id="gameOverRestartBtn" class="primary">返回榜单再来一局</button>
+      </div>
+    </section>
+
+    <section id="finalePanel" class="overlay hidden" aria-live="polite">
+      <div class="panel finale-panel">
+        <p id="finaleKicker" class="finale-kicker">战役完成</p>
+        <h2 id="finaleTitle">时间重新流动</h2>
+        <p id="finaleNarrative" class="finale-narrative"></p>
+        <p id="finaleStats" class="finale-stats"></p>
+        <p id="finaleReward" class="finale-reward"></p>
+        <section class="finale-trial-offer" aria-label="隐藏试炼入口">
+          <strong>镜外裂隙</strong>
+          <p id="finaleTrialStatus"></p>
+          <button id="enterHiddenTrialBtn" class="trial-entry" type="button" disabled>隐藏试炼未解锁</button>
+        </section>
+        <button id="finaleReturnBtn" class="primary" type="button">封存结局并返回榜单</button>
       </div>
     </section>
 

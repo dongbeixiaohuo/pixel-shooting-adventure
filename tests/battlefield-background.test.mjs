@@ -134,6 +134,20 @@ test('runtime renderer uses the authored scene and keeps all ambient layers worl
   assert.ok(calls.some((call) => call.name === 'fillRect'));
   assert.ok(calls.some((call) => call.name === 'stroke'));
 
+  calls.length = 0;
+  assert.equal(renderer.draw(ctx, {
+    level: 55,
+    worldTimeMs: 2760,
+    boss: null,
+    runStage: 'hidden_trial',
+    hiddenTrial: { stage: 2 }
+  }, 800, 600), true);
+  assert.ok(calls.some((call) => call.name === 'strokeRect'
+    && call.args[0] === 18
+    && call.args[1] === 18
+    && call.args[2] === 764
+    && call.args[3] === 564));
+
   for (let level = 3; level <= 53; level += 5) {
     calls.length = 0;
     assert.equal(renderer.draw(ctx, { level, worldTimeMs: 2760, boss: null }, 800, 600), true);

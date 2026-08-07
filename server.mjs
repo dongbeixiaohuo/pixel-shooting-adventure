@@ -1,12 +1,22 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  SCORE_ARCHIVE_LIMIT,
+  calculateWeeklyRankScore,
+  createBuildCode,
+  createRuleError,
+  createRunTicket,
+  getWeeklyChallenge,
+  normalizeLeaderboardSubmission,
+  sanitizeText,
+  sortLeaderboardEntries
+} from './js/shared/leaderboard-rules.js';
 
 const MODULE_ROOT = dirname(fileURLToPath(import.meta.url));
-const LEADERBOARD_LIMIT = 10;
 const BODY_LIMIT = 32 * 1024;
 const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
@@ -21,17 +31,28 @@ const MIME_TYPES = {
 
 export function createGameServer(options = {}) {
   const rootDir = resolve(options.rootDir ?? MODULE_ROOT);
-  const store = new LeaderboardStore(options.dataFile ?? join(rootDir, '.data', 'leaderboard.json'));
+  const store = new LeaderboardStore(options.dataFile ?? join(rootDir, '.data', 'leaderboard.json'), {
+    now: options.now,
+    createId: options.createId
+  });
 
   return createServer(async (request, response) => {
     try {
       const url = new URL(request.url ?? '/', 'http://localhost');
+      if (url.pathname === '/api/runs') {
+        await handleRunRequest(request, response, store);
+        return;
+      }
       if (url.pathname === '/api/leaderboard') {
-        await handleLeaderboardRequest(request, response, store);
+        await handleLeaderboardRequest(request, response, store, url);
+        return;
+      }
+      if (url.pathname === '/api/challenge') {
+        sendJson(response, 200, { challenge: store.getChallenge() });
         return;
       }
       if (url.pathname === '/api/health') {
-        sendJson(response, 200, { ok: true });
+        sendJson(response, 200, { ok: true, leaderboard: 'ticketed', storage: 'file' });
         return;
       }
       await serveStaticFile(url.pathname, response, rootDir);
@@ -44,29 +65,68 @@ export function createGameServer(options = {}) {
 }
 
 class LeaderboardStore {
-  constructor(dataFile) {
+  constructor(dataFile, options = {}) {
     this.dataFile = resolve(dataFile);
     this.entries = [];
+    this.tickets = [];
     this.loading = null;
     this.writeQueue = Promise.resolve();
+    this.now = options.now ?? Date.now;
+    this.createId = options.createId ?? randomUUID;
   }
 
-  async list() {
+  getChallenge() {
+    return getWeeklyChallenge(this.now());
+  }
+
+  async list(board = 'weekly') {
     await this.load();
-    return this.entries.map((entry) => ({ ...entry }));
+    const challenge = this.getChallenge();
+    return sortLeaderboardEntries(this.entries, board, challenge.id);
+  }
+
+  async start(payload) {
+    await this.load();
+    const now = this.now();
+    const ticket = createRunTicket(payload, { now, runId: this.createId() });
+    const recentDeviceTickets = this.tickets.filter((candidate) => (
+      candidate.deviceId === ticket.deviceId
+      && candidate.issuedAt >= now - 60 * 60 * 1000
+    ));
+    if (recentDeviceTickets.length >= 20) {
+      throw createRuleError(429, '该设备创建赛程过于频繁，请稍后重试。');
+    }
+    this.tickets = [ticket, ...this.tickets]
+      .filter((candidate) => !candidate.usedAt && candidate.expiresAt >= now)
+      .slice(0, 2000);
+    await this.persist();
+    return {
+      runId: ticket.runId,
+      challengeId: ticket.challengeId,
+      issuedAt: ticket.issuedAt,
+      expiresAt: ticket.expiresAt,
+      challenge: getWeeklyChallenge(ticket.issuedAt)
+    };
   }
 
   async submit(payload) {
     await this.load();
-    const entry = normalizeEntry(payload);
+    const ticket = this.tickets.find((candidate) => candidate.runId === payload?.runId);
+    const now = this.now();
+    const normalized = normalizeLeaderboardSubmission(payload, ticket, now);
+    ticket.usedAt = now;
+    const entry = { id: this.createId(), ...normalized };
     this.entries = [entry, ...this.entries]
       .sort((left, right) => right.score - left.score || left.createdAt - right.createdAt)
-      .slice(0, LEADERBOARD_LIMIT);
+      .slice(0, SCORE_ARCHIVE_LIMIT);
     await this.persist();
     return {
       entry,
-      rank: this.entries.findIndex((candidate) => candidate.id === entry.id) + 1,
-      entries: await this.list()
+      rank: sortLeaderboardEntries(this.entries, 'weekly', entry.challengeId)
+        .findIndex((candidate) => candidate.id === entry.id) + 1,
+      board: 'weekly',
+      challenge: this.getChallenge(),
+      entries: await this.list('weekly')
     };
   }
 
@@ -79,21 +139,29 @@ class LeaderboardStore {
     this.loading = (async () => {
       try {
         const parsed = JSON.parse(await readFile(this.dataFile, 'utf8'));
-        this.entries = Array.isArray(parsed)
-          ? parsed.map(normalizeStoredEntry).filter(Boolean).slice(0, LEADERBOARD_LIMIT)
+        const storedEntries = Array.isArray(parsed) ? parsed : parsed.entries;
+        const storedTickets = Array.isArray(parsed?.tickets) ? parsed.tickets : [];
+        this.entries = Array.isArray(storedEntries)
+          ? storedEntries.map(normalizeStoredEntry).filter(Boolean).slice(0, SCORE_ARCHIVE_LIMIT)
           : [];
+        this.tickets = storedTickets.map(normalizeStoredTicket).filter(Boolean);
       } catch (error) {
         if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) {
           throw error;
         }
         this.entries = [];
+        this.tickets = [];
       }
     })();
     await this.loading;
   }
 
   async persist() {
-    const snapshot = JSON.stringify(this.entries, null, 2);
+    const snapshot = JSON.stringify({
+      version: 2,
+      entries: this.entries,
+      tickets: this.tickets
+    }, null, 2);
     this.writeQueue = this.writeQueue.then(async () => {
       await mkdir(dirname(this.dataFile), { recursive: true });
       const temporaryFile = `${this.dataFile}.tmp`;
@@ -104,9 +172,24 @@ class LeaderboardStore {
   }
 }
 
-async function handleLeaderboardRequest(request, response, store) {
+async function handleRunRequest(request, response, store) {
+  if (request.method !== 'POST') {
+    response.setHeader('allow', 'POST');
+    sendJson(response, 405, { error: '不支持该请求方式。' });
+    return;
+  }
+  sendJson(response, 201, await store.start(await readJsonBody(request)));
+}
+
+async function handleLeaderboardRequest(request, response, store, url) {
   if (request.method === 'GET') {
-    sendJson(response, 200, { entries: await store.list(), source: 'shared' });
+    const board = url.searchParams.get('board') === 'all_time' ? 'all_time' : 'weekly';
+    sendJson(response, 200, {
+      entries: await store.list(board),
+      board,
+      challenge: store.getChallenge(),
+      source: 'shared'
+    });
     return;
   }
   if (request.method === 'POST') {
@@ -118,45 +201,53 @@ async function handleLeaderboardRequest(request, response, store) {
   sendJson(response, 405, { error: '不支持该请求方式。' });
 }
 
-function normalizeEntry(payload) {
-  if (!payload || typeof payload !== 'object') {
-    throw httpError(400, '成绩数据无效。');
-  }
-
-  const score = clampInteger(payload.score, 0, 10_000_000);
-  const level = clampInteger(payload.level, 1, 999);
-  const maxCombo = clampInteger(payload.maxCombo, 0, 100_000);
-  const perfectDodges = clampInteger(payload.perfectDodges, 0, 100_000);
-  const name = sanitizeText(payload.name, 16, '匿名猎手');
-  const build = sanitizeText(payload.build, 160, '未记录构筑');
-  const mode = payload.mode === 'survival' ? 'survival' : 'normal';
-  const createdAt = Date.now();
-  const fingerprint = `${name}|${score}|${level}|${mode}|${maxCombo}|${perfectDodges}|${build}`;
-
-  return {
-    id: randomUUID(),
-    name,
-    build,
-    buildCode: `PRISM-${createHash('sha256').update(fingerprint).digest('hex').slice(0, 8).toUpperCase()}`,
-    score,
-    level,
-    mode,
-    maxCombo,
-    perfectDodges,
-    createdAt
-  };
-}
-
 function normalizeStoredEntry(entry) {
   try {
-    const normalized = normalizeEntry(entry);
-    normalized.id = typeof entry.id === 'string' ? entry.id : normalized.id;
-    normalized.buildCode = /^PRISM-[A-F0-9]{8}$/.test(entry.buildCode) ? entry.buildCode : normalized.buildCode;
-    normalized.createdAt = Number.isFinite(entry.createdAt) ? entry.createdAt : normalized.createdAt;
+    const createdAt = Number.isFinite(entry?.createdAt) ? Math.max(0, Math.round(entry.createdAt)) : Date.now();
+    const challenge = getWeeklyChallenge(createdAt);
+    const normalized = {
+      id: typeof entry?.id === 'string' ? entry.id : randomUUID(),
+      runId: typeof entry?.runId === 'string' ? entry.runId : `legacy-${randomUUID()}`,
+      challengeId: typeof entry?.challengeId === 'string' ? entry.challengeId : challenge.id,
+      name: sanitizeText(entry?.name, 16, '匿名猎手'),
+      build: sanitizeText(entry?.build, 160, '未记录构筑'),
+      score: normalizeStoredInteger(entry?.score, 0, 10_000_000),
+      level: normalizeStoredInteger(entry?.level, 1, 999),
+      mode: entry?.mode === 'survival' ? 'survival' : 'normal',
+      maxCombo: normalizeStoredInteger(entry?.maxCombo, 0, 100_000),
+      perfectDodges: normalizeStoredInteger(entry?.perfectDodges, 0, 100_000),
+      outcome: typeof entry?.outcome === 'string' ? entry.outcome : 'gameover',
+      durationMs: normalizeStoredInteger(entry?.durationMs, 0, 8 * 60 * 60 * 1000),
+      createdAt
+    };
+    normalized.rankScore = Number.isFinite(entry?.rankScore)
+      ? Math.max(0, Math.round(entry.rankScore))
+      : calculateWeeklyRankScore(normalized, challenge);
+    normalized.buildCode = /^PRISM-[A-F0-9]{8}$/.test(entry?.buildCode)
+      ? entry.buildCode
+      : createBuildCode(normalized);
     return normalized;
   } catch {
     return null;
   }
+}
+
+function normalizeStoredTicket(ticket) {
+  if (!ticket || typeof ticket.runId !== 'string') return null;
+  const issuedAt = Number(ticket.issuedAt);
+  const expiresAt = Number(ticket.expiresAt);
+  if (!Number.isFinite(issuedAt) || !Number.isFinite(expiresAt)) return null;
+  return {
+    runId: ticket.runId,
+    mode: ticket.mode === 'survival' ? 'survival' : 'normal',
+    deviceId: sanitizeText(ticket.deviceId, 80, 'anonymous-device'),
+    challengeId: typeof ticket.challengeId === 'string'
+      ? ticket.challengeId
+      : getWeeklyChallenge(issuedAt).id,
+    issuedAt,
+    expiresAt,
+    usedAt: Number.isFinite(ticket.usedAt) ? ticket.usedAt : null
+  };
 }
 
 async function readJsonBody(request) {
@@ -212,16 +303,9 @@ function sendJson(response, statusCode, payload) {
   response.end(JSON.stringify(payload));
 }
 
-function sanitizeText(value, maxLength, fallback) {
-  const sanitized = String(value ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim();
-  return sanitized.slice(0, maxLength) || fallback;
-}
-
-function clampInteger(value, minimum, maximum) {
+function normalizeStoredInteger(value, minimum, maximum) {
   const number = Number(value);
-  if (!Number.isFinite(number)) {
-    throw httpError(400, '成绩数值无效。');
-  }
+  if (!Number.isFinite(number)) return minimum;
   return Math.min(maximum, Math.max(minimum, Math.round(number)));
 }
 

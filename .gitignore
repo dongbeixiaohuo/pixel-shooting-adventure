@@ -3,4 +3,6 @@ output/
 .playwright-cli/
 .worktrees/
 .data/
+dist/
+.wrangler/
 *.log

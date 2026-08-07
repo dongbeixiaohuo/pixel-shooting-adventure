@@ -16,6 +16,7 @@ export class UIController {
       'gameShell',
       'pauseMenu',
       'gameOverMenu',
+      'finalePanel',
       'upgradePanel',
       'armoryPanel',
       'lootRevealPanel',
@@ -39,6 +40,14 @@ export class UIController {
       'threatFill',
       'messageLine',
       'finalStats',
+      'finaleKicker',
+      'finaleTitle',
+      'finaleNarrative',
+      'finaleStats',
+      'finaleReward',
+      'finaleTrialStatus',
+      'enterHiddenTrialBtn',
+      'finaleReturnBtn',
       'playerNameInput',
       'playerNameError',
       'menuMusicToggle',
@@ -46,6 +55,14 @@ export class UIController {
       'startLeaderboard',
       'startLeaderboardTitle',
       'startLeaderboardStatus',
+      'leaderboardPane',
+      'longTermPane',
+      'showLeaderboardTab',
+      'showChallengesTab',
+      'weeklyLeaderboardBtn',
+      'allTimeLeaderboardBtn',
+      'longTermCoreCount',
+      'longTermChallenges',
       'upgradeFeedback',
       'upgradeWallet',
       'upgradeDraftStatus',
@@ -76,6 +93,8 @@ export class UIController {
     document.getElementById('restartBtn').addEventListener('click', actions.restart);
     document.getElementById('quitBtn').addEventListener('click', actions.quit);
     document.getElementById('gameOverRestartBtn').addEventListener('click', actions.quit);
+    document.getElementById('enterHiddenTrialBtn').addEventListener('click', actions.enterHiddenTrial);
+    document.getElementById('finaleReturnBtn').addEventListener('click', actions.finishFinale);
     document.getElementById('closeUpgradeBtn').addEventListener('click', actions.closeUpgrade);
     document.getElementById('openUpgradeBtn').addEventListener('click', actions.openUpgrade);
     document.getElementById('closeArmoryBtn').addEventListener('click', actions.closeArmory);
@@ -96,6 +115,19 @@ export class UIController {
       if (button) {
         actions.upgrade(button.dataset.upgrade);
       }
+    });
+
+    this.refs.showLeaderboardTab?.addEventListener('click', () => this.showStartConsolePanel('leaderboard'));
+    this.refs.showChallengesTab?.addEventListener('click', () => this.showStartConsolePanel('challenges'));
+    this.refs.weeklyLeaderboardBtn?.addEventListener('click', () => actions.setLeaderboardBoard?.('weekly'));
+    this.refs.allTimeLeaderboardBtn?.addEventListener('click', () => actions.setLeaderboardBoard?.('all_time'));
+    this.refs.longTermChallenges?.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-challenge-claim]');
+      if (button) actions.claimLongTermChallenge?.(button.dataset.challengeClaim);
+    });
+    this.refs.armoryWeapons?.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-resonance-weapon]');
+      if (button) actions.investWeaponResonance?.(button.dataset.resonanceWeapon);
     });
 
     this.refs.playerNameInput?.addEventListener('input', () => this.updateStartGate());
@@ -127,6 +159,14 @@ export class UIController {
     }
   }
 
+  showStartConsolePanel(panel) {
+    const challenges = panel === 'challenges';
+    this.refs.leaderboardPane?.classList.toggle('hidden', challenges);
+    this.refs.longTermPane?.classList.toggle('hidden', !challenges);
+    this.refs.showLeaderboardTab?.setAttribute('aria-selected', challenges ? 'false' : 'true');
+    this.refs.showChallengesTab?.setAttribute('aria-selected', challenges ? 'true' : 'false');
+  }
+
   showPause(visible) {
     this.refs.pauseMenu.classList.toggle('hidden', !visible);
   }
@@ -134,6 +174,24 @@ export class UIController {
   showGameOver(visible, stats = '') {
     this.refs.gameOverMenu.classList.toggle('hidden', !visible);
     if (stats) this.refs.finalStats.textContent = stats;
+  }
+
+  showFinale(visible, view = null) {
+    if (!this.refs.finalePanel) return;
+    this.refs.finalePanel.classList.toggle('hidden', !visible);
+    if (!visible || !view) return;
+
+    this.refs.finalePanel.dataset.outcome = view.outcome ?? 'campaign';
+    this.refs.finaleKicker.textContent = view.kicker ?? '战役完成';
+    this.refs.finaleTitle.textContent = view.title ?? '时间重新流动';
+    this.refs.finaleNarrative.textContent = (view.narrative ?? []).join('\n');
+    this.refs.finaleStats.textContent = view.stats ?? '';
+    this.refs.finaleReward.textContent = view.reward ?? '';
+    this.refs.finaleTrialStatus.textContent = view.trial?.status ?? '';
+    this.refs.enterHiddenTrialBtn.textContent = view.trial?.buttonLabel ?? '隐藏试炼未解锁';
+    this.refs.enterHiddenTrialBtn.disabled = !view.trial?.available;
+    this.refs.enterHiddenTrialBtn.hidden = view.outcome === 'hidden';
+    this.refs.finaleReturnBtn.textContent = view.returnLabel ?? '返回榜单';
   }
 
   updateMusicEnabled(enabled) {
@@ -203,23 +261,39 @@ export class UIController {
     }
   }
 
-  updateStartLeaderboard(entries = [], source = 'local') {
+  updateStartLeaderboard(entries = [], source = 'local', meta = null) {
     if (!this.refs.startLeaderboard) {
       return;
     }
 
     if (this.refs.startLeaderboardTitle) {
-      this.refs.startLeaderboardTitle.textContent = source === 'shared' ? '共享 Top10' : '本地 Top10';
+      this.refs.startLeaderboardTitle.textContent = source !== 'shared'
+        ? '本地 Top10'
+        : meta?.board === 'weekly'
+          ? `${meta.challenge?.title ?? '本周挑战'} Top10`
+          : meta?.board === 'all_time' ? '全球总榜 Top10' : '共享 Top10';
     }
     if (this.refs.startLeaderboardStatus) {
-      this.refs.startLeaderboardStatus.textContent = source === 'shared' ? '在线同步' : '离线记录';
+      this.refs.startLeaderboardStatus.textContent = source === 'shared' ? '公网在线' : '离线记录';
       this.refs.startLeaderboardStatus.dataset.source = source;
+    }
+    if (this.refs.weeklyLeaderboardBtn) {
+      this.refs.weeklyLeaderboardBtn.setAttribute('aria-pressed', meta?.board === 'all_time' ? 'false' : 'true');
+    }
+    if (this.refs.allTimeLeaderboardBtn) {
+      this.refs.allTimeLeaderboardBtn.setAttribute('aria-pressed', meta?.board === 'all_time' ? 'true' : 'false');
     }
 
     const topEntries = entries.slice(0, 10);
     this.refs.startLeaderboard.innerHTML = topEntries.length
-      ? topEntries.map(renderStartLeaderboardEntry).join('')
+      ? topEntries.map((entry, index) => renderStartLeaderboardEntry(entry, index, meta?.board)).join('')
       : '<p class="start-leaderboard-empty">暂无上榜记录。第一局会决定榜首。</p>';
+  }
+
+  updateLongTermChallenges(state) {
+    if (!state || !this.refs.longTermChallenges) return;
+    if (this.refs.longTermCoreCount) this.refs.longTermCoreCount.textContent = state.resonanceCores;
+    this.refs.longTermChallenges.innerHTML = state.challenges.map(renderLongTermChallenge).join('');
   }
 
   async copyBuildCode(buildCode) {
@@ -261,7 +335,7 @@ export class UIController {
         : '开启录屏净屏（Shift+C）';
     }
     const healthRatio = Math.max(0, snapshot.player.health / snapshot.player.maxHealth);
-    this.refs.levelValue.textContent = snapshot.level;
+    this.refs.levelValue.textContent = snapshot.levelLabel ?? snapshot.level;
     this.refs.healthFill.style.width = `${Math.round(healthRatio * 100)}%`;
     this.refs.healthValue.textContent = `${Math.ceil(snapshot.player.health)}/${snapshot.player.maxHealth}`;
     this.refs.normalGems.textContent = snapshot.gems.normal;
@@ -388,6 +462,7 @@ export class UIController {
       <span><strong>${armory.relics}</strong><small>遗物密钥</small></span>
       <span><strong>${armory.perfectDodges}</strong><small>完美闪避</small></span>
       <span><strong>${armory.buildHeat ?? 0}</strong><small>构筑热度</small></span>
+      <span><strong>${armory.longTerm?.resonanceCores ?? 0}</strong><small>可分配共鸣核</small></span>
       <span><strong>${armory.rift.progress}/${armory.rift.requiredRelics}</strong><small>${escapeHtml(armory.rift.label)}</small></span>
     `;
 
@@ -534,6 +609,18 @@ function renderArmoryWeapon(weapon) {
   const iconIndex = Math.max(0, WEAPON_PRESENTATION_ORDER.indexOf(weapon.id));
   const iconX = -(iconIndex % 5) * 64;
   const iconY = -Math.floor(iconIndex / 5) * 64;
+  const resonance = weapon.resonanceInvestment;
+  const resonanceAction = weapon.unlocked && resonance ? `
+    <div class="weapon-resonance" data-maxed="${resonance.maxed ? 'true' : 'false'}">
+      <span>
+        <strong>共鸣 ${resonance.effectivePoints}/10</strong>
+        <small>伤害 +${formatPercent(resonance.bonuses.damagePercent)}% / 冷却 -${formatPercent(resonance.bonuses.cooldownPercent)}%</small>
+      </span>
+      <button type="button" data-resonance-weapon="${escapeHtml(weapon.id)}" ${resonance.canInvest ? '' : 'disabled'}>
+        ${resonance.maxed ? '已满共鸣' : `注入 · ${resonance.cost} 核`}
+      </button>
+    </div>
+  ` : '';
 
   return `
     <article class="armory-weapon" data-unlocked="${weapon.unlocked ? 'true' : 'false'}" data-rarity="${escapeHtml(weapon.rarity)}" style="--branch-color: ${escapeHtml(weapon.branchColor)}">
@@ -552,6 +639,7 @@ function renderArmoryWeapon(weapon) {
         <p>${statLine}</p>
         <p>${escapeHtml(weapon.lore)}</p>
         <div class="route-list">${routes}${mastery}</div>
+        ${resonanceAction}
       </div>
     </article>
   `;
@@ -572,8 +660,9 @@ function renderLeaderboardEntry(entry, index) {
   `;
 }
 
-function renderStartLeaderboardEntry(entry, index) {
+function renderStartLeaderboardEntry(entry, index, board = 'all_time') {
   const modeLabel = entry.mode === 'survival' ? '生存' : '普通';
+  const displayScore = board === 'weekly' ? entry.rankScore ?? entry.score : entry.score;
   const buildCode = entry.buildCode
     ? `<button class="build-code" type="button" data-build-code="${escapeHtml(entry.buildCode)}" title="复制构筑码">${escapeHtml(entry.buildCode)}</button>`
     : '';
@@ -581,12 +670,37 @@ function renderStartLeaderboardEntry(entry, index) {
     <div class="start-rank-entry" data-rank="${index + 1}">
       <span>${index + 1}</span>
       <strong>${escapeHtml(entry.name)}</strong>
-      <b>${entry.score}</b>
-      <small>Lv.${entry.level ?? 1} / ${entry.maxCombo ?? 0} 连击 / ${modeLabel}</small>
+      <b>${displayScore}</b>
+      <small>${board === 'weekly' ? `原始 ${entry.score} / ` : ''}Lv.${entry.level ?? 1} / ${entry.maxCombo ?? 0} 连击 / ${modeLabel}</small>
       <small class="rank-build">${escapeHtml(entry.build ?? '未记录构筑')}</small>
       ${buildCode}
     </div>
   `;
+}
+
+function renderLongTermChallenge(challenge) {
+  const state = challenge.claimed ? 'claimed' : challenge.claimable ? 'claimable' : challenge.complete ? 'complete' : 'progress';
+  const action = challenge.claimed
+    ? '<span class="challenge-claimed">已领取</span>'
+    : challenge.claimable
+      ? `<button type="button" data-challenge-claim="${escapeHtml(challenge.id)}">领取 ${challenge.reward} 核</button>`
+      : `<span>${challenge.current}/${challenge.target}</span>`;
+  return `
+    <article class="long-term-challenge" data-state="${state}">
+      <div>
+        <strong>${escapeHtml(challenge.name)}</strong>
+        <small>${escapeHtml(challenge.summary)}</small>
+      </div>
+      <div class="challenge-progress" aria-label="进度 ${challenge.current}/${challenge.target}">
+        <span style="--challenge-progress: ${Math.round(challenge.progress * 100)}%"></span>
+      </div>
+      ${action}
+    </article>
+  `;
+}
+
+function formatPercent(value) {
+  return Number.isInteger(value) ? String(value) : value.toFixed(1);
 }
 
 function getWeaponStatLine(weapon) {

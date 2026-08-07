@@ -491,6 +491,7 @@ export function getWeaponStats(weaponId, level = 1, modifiers = {}) {
     * (growth.damageMultiplier ?? 1)
     * tradeoff.damageMultiplier
     * mastery.damageMultiplier
+    * (modifiers.damageMultiplier ?? 1)
   ));
   const projectileCount = (weapon.baseProjectileCount ?? 1)
     + (growth.projectileCountBonus ?? 0)
@@ -503,6 +504,7 @@ export function getWeaponStats(weaponId, level = 1, modifiers = {}) {
   const projectileSpeed = Math.round(
     weapon.baseProjectileSpeed
     * (growth.projectileSpeedMultiplier ?? 1)
+    * (modifiers.projectileSpeedMultiplier ?? 1)
   );
 
   return {

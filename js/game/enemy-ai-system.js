@@ -212,6 +212,10 @@ export function updateBoss(options) {
     updateNullRegentBoss(options);
     return;
   }
+  if (boss.timeRule === 'rift_trial') {
+    updateRiftTrialBoss(options);
+    return;
+  }
 
   updateGenericBoss({ boss, enemies, enemyProjectiles, player, threat, deltaMs, level, theme });
 }
@@ -912,6 +916,105 @@ function updateNullRegentBoss(options) {
       }
     ))
   ];
+  setHostileVisualState(boss, 'windup', { durationMs: chargeMs });
+}
+
+function updateRiftTrialBoss(options) {
+  const { boss, enemyProjectiles, player, threat, deltaMs, timeState = {} } = options;
+  const aggression = threat.modifiers.enemyAggression;
+  const currentTarget = getEntityCenter(player);
+  boss.riftMemory ??= [];
+  boss.riftSampleMs = Math.max(0, (boss.riftSampleMs ?? 0) - deltaMs);
+  if ((timeState.movementDistance ?? 0) > 0 && boss.riftSampleMs === 0) {
+    boss.riftMemory.push({ ...currentTarget });
+    boss.riftMemory = boss.riftMemory.slice(-4);
+    boss.riftSampleMs = 320;
+  }
+
+  if (boss.pendingRiftTrial) {
+    if (!advanceTelegraphGroup(boss, boss.telegraphs, deltaMs * aggression)) return;
+
+    const pending = boss.pendingRiftTrial;
+    setHostileVisualState(boss, 'attack');
+    if (pending.pattern === 'echo') {
+      for (const target of pending.targets) {
+        fireAimedBossShot(boss, enemyProjectiles, target, 320 + boss.phase * 18, {
+          timeRule: 'rift_trial',
+          riftEcho: true
+        });
+      }
+    } else {
+      fireRadialBossBurst(
+        boss,
+        enemyProjectiles,
+        pending.radialCount,
+        245 + boss.phase * 18,
+        'rift_trial'
+      );
+      for (const target of pending.targets) {
+        fireAimedBossShot(boss, enemyProjectiles, target, 365, {
+          timeRule: 'rift_trial',
+          riftLine: true
+        });
+      }
+    }
+    boss.pendingRiftTrial = null;
+    boss.telegraphs = [];
+    boss.fireCooldownMs = 1040 - boss.phase * 110;
+    return;
+  }
+
+  boss.fireCooldownMs -= deltaMs * aggression + (timeState.actionPulseMs ?? 0) * 0.4;
+  if (boss.fireCooldownMs > 0) return;
+
+  const cycle = ((boss.riftCycle ?? -1) + 1) % 2;
+  const chargeMs = Math.max(340, 660 - boss.phase * 65);
+  boss.riftCycle = cycle;
+  if (cycle === 0) {
+    const history = boss.riftMemory.slice(-2).map((target) => ({ ...target }));
+    while (history.length < 2) {
+      const offset = history.length === 0 ? -96 : 96;
+      history.push({ x: currentTarget.x, y: clamp(currentTarget.y + offset, 46, WORLD.height - 46) });
+    }
+    const targets = [...history, currentTarget];
+    boss.pendingRiftTrial = { pattern: 'echo', targets };
+    boss.telegraphs = targets.map((target, index) => createAimedTelegraph(
+      boss,
+      pointTarget(target),
+      {
+        kind: index === targets.length - 1 ? 'rift_trial_present' : 'rift_trial_memory',
+        color: index === targets.length - 1 ? '#f7fbff' : '#f07cff',
+        chargeMs,
+        width: index === targets.length - 1 ? 6 : 4
+      }
+    ));
+  } else {
+    const targets = [-110, 0, 110].map((offsetY) => ({
+      x: currentTarget.x,
+      y: clamp(currentTarget.y + offsetY, 42, WORLD.height - 42)
+    }));
+    const radialCount = 10 + boss.phase * 2;
+    boss.pendingRiftTrial = { pattern: 'cross', targets, radialCount };
+    boss.telegraphs = [
+      ...createRadialTelegraphs(boss, {
+        kind: 'rift_trial_radial',
+        color: '#e2b5ff',
+        count: radialCount,
+        chargeMs,
+        width: 3
+      }),
+      ...targets.map((target, index) => createAimedTelegraph(
+        boss,
+        pointTarget(target),
+        {
+          kind: 'rift_trial_cross',
+          color: index === 1 ? '#f7fbff' : '#f07cff',
+          chargeMs,
+          width: index === 1 ? 6 : 4
+        }
+      ))
+    ];
+  }
   setHostileVisualState(boss, 'windup', { durationMs: chargeMs });
 }
 

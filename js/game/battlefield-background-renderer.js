@@ -47,8 +47,44 @@ export class BattlefieldBackgroundRenderer {
     MOTION_DRAWERS[scene.motion](ctx, scene, animation, width, height);
     if (scene.stage >= 4) drawBossInfluence(ctx, scene, animation, width, height);
     if (scene.bossArena) drawBossArenaPulse(ctx, scene, animation, width, height);
+    if (state.runStage === 'hidden_trial') drawHiddenTrialField(ctx, state, width, height);
     return true;
   }
+}
+
+function drawHiddenTrialField(ctx, state, width, height) {
+  const phase = (state.worldTimeMs ?? 0) / 1000;
+  const stage = Math.max(1, state.hiddenTrial?.stage ?? 1);
+  const seamX = width / 2;
+  ctx.save();
+  ctx.fillStyle = 'rgba(26, 5, 38, 0.2)';
+  ctx.fillRect(0, 0, width, height);
+  ctx.strokeStyle = '#f07cff';
+  ctx.shadowColor = '#f07cff';
+  ctx.shadowBlur = 10;
+  ctx.lineWidth = 2;
+  ctx.globalAlpha = 0.34;
+  ctx.beginPath();
+  ctx.moveTo(seamX, 0);
+  ctx.lineTo(seamX, height);
+  ctx.stroke();
+
+  for (let index = 0; index < 4 + stage; index += 1) {
+    const offset = ((phase * (34 + stage * 5) + index * 88) % (height + 120)) - 60;
+    const reach = 78 + index * 12 + stage * 8;
+    ctx.globalAlpha = 0.1 + (index % 3) * 0.05;
+    ctx.beginPath();
+    ctx.moveTo(0, offset);
+    ctx.lineTo(reach, offset + 34);
+    ctx.moveTo(width, offset);
+    ctx.lineTo(width - reach, offset + 34);
+    ctx.stroke();
+  }
+
+  ctx.globalAlpha = 0.18 + stage * 0.04;
+  ctx.strokeStyle = '#f7fbff';
+  ctx.strokeRect(12 + stage * 3, 12 + stage * 3, width - 24 - stage * 6, height - 24 - stage * 6);
+  ctx.restore();
 }
 
 function drawLoadingFallback(ctx, width, height, scene) {

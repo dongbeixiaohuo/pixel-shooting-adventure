@@ -14,6 +14,8 @@ ui.bind({
   resume: () => game.resume(),
   restart: () => game.restart(),
   quit: () => game.quit(),
+  enterHiddenTrial: () => game.enterHiddenTrial(),
+  finishFinale: () => game.finishFinale(),
   openUpgrade: () => game.openUpgrade(),
   closeUpgrade: () => game.closeUpgrade(),
   openArmory: () => game.openArmory(),
@@ -21,11 +23,15 @@ ui.bind({
   dismissLootReveal: () => game.dismissLootReveal(),
   toggleCinematic: () => game.toggleCinematic(),
   setMusicEnabled: (enabled) => game.setMusicEnabled(enabled),
+  setLeaderboardBoard: (board) => game.setLeaderboardBoard(board),
+  claimLongTermChallenge: (challengeId) => game.claimLongTermChallenge(challengeId),
+  investWeaponResonance: (weaponId) => game.investWeaponResonance(weaponId),
   upgrade: (upgradeId) => game.performUpgrade(upgradeId)
 });
 
 ui.updateUpgradeOptions(game.gems, game.progression, game.getWeaponUpgradeState());
 game.refreshLeaderboard();
+ui.updateLongTermChallenges(game.getLongTermState());
 ui.showMenu(true);
 game.startLoop();
 

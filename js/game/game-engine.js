@@ -14,7 +14,7 @@ import { advanceHostileVisual, setHostileVisualState } from './hostile-visual-sy
 import { InputManager } from './input-manager.js';
 import { cancelPlayerAttack, createPlayerAttackState, updatePlayerAttack } from './player-attack-system.js';
 import { updateGems, updateProjectiles } from './motion-system.js';
-import { GEM_LABELS, GAME_TITLE, getBossDeathLine, getChapterForLevel, getLevelIntroLine, getMemoryFragment } from './narrative-data.js';
+import { CAMPAIGN_ENDING, GEM_LABELS, GAME_TITLE, HIDDEN_TRIAL_ENDING, getBossDeathLine, getChapterForLevel, getLevelIntroLine, getMemoryFragment } from './narrative-data.js';
 import { ParticleSystem } from './particle-system.js';
 import { Renderer } from './renderer.js';
 import { addGems as addGemReward, collectGems, createGemDrop, createWeaponGemDrop, getBossGemDrops, getEnemyGemDrops, getGemName } from './resource-system.js';
@@ -23,6 +23,26 @@ import { AudioFeedback } from './audio-system.js';
 import { getMusicKeyForScene } from './music-data.js';
 import { WeaponEffectSystem } from './weapon-effect-system.js';
 import { WeaponTriggerSystem } from './weapon-trigger-system.js';
+import {
+  CAMPAIGN_COMPLETION_SCORE_BONUS,
+  CAMPAIGN_FINAL_LEVEL,
+  HIDDEN_TRIAL_CHAPTER,
+  HIDDEN_TRIAL_RARE_REWARD_IDS,
+  HIDDEN_TRIAL_SCORE_BONUS,
+  HIDDEN_TRIAL_STAGE_COUNT,
+  HIDDEN_TRIAL_THEME,
+  buildHiddenTrialStage,
+  calculateHiddenTrialStake
+} from './hidden-trial-system.js';
+import {
+  claimLongTermChallenge as claimChallengeReward,
+  createLongTermProgress,
+  getLongTermChallengeState,
+  getResonanceBonuses,
+  getResonanceInvestment,
+  investResonance,
+  recordLongTermRun
+} from './long-term-challenge-system.js';
 
 const LOCAL_LEADERBOARD_KEY = 'prism-era-build-leaderboard-v1';
 const PROFILE_STORAGE_KEY = 'prism-era-collection-profile-v1';
@@ -55,6 +75,10 @@ export class GameEngine {
     this.leaderboardClient = options.leaderboardClient ?? null;
     this.sharedLeaderboard = [];
     this.leaderboardSource = 'local';
+    this.leaderboardBoard = 'weekly';
+    this.leaderboardMeta = null;
+    this.leaderboardRun = null;
+    this.pendingLeaderboardRun = null;
     this.pendingLeaderboardSubmission = null;
     this.profile = readPersistentProfile(this.storage);
     this.random = options.random ?? Math.random;
@@ -120,7 +144,9 @@ export class GameEngine {
     this.ui.showPause(false);
     this.ui.showUpgrade(false);
     this.ui.showArmory?.(false);
+    this.ui.showFinale?.(false);
     this.spawnLevel();
+    this.beginLeaderboardRun(mode);
   }
 
   activateAudio() {
@@ -148,12 +174,17 @@ export class GameEngine {
     this.syncMusic({ fadeMs: 700 });
     this.upgradeOpen = false;
     this.armoryOpen = false;
-    this.ui.updateStartLeaderboard?.(this.getLeaderboardEntries(), this.leaderboardSource);
+    this.ui.updateStartLeaderboard?.(
+      this.getLeaderboardEntries(),
+      this.leaderboardSource,
+      this.leaderboardMeta
+    );
     this.ui.showMenu(true);
     this.ui.showPause(false);
     this.ui.showGameOver(false);
     this.ui.showUpgrade(false);
     this.ui.showArmory?.(false);
+    this.ui.showFinale?.(false);
   }
 
   setMusicEnabled(enabled) {
@@ -248,6 +279,12 @@ export class GameEngine {
     this.lootRevealOpen = false;
     this.perfectDodges = 0;
     this.runRecorded = false;
+    this.leaderboardRun = null;
+    this.pendingLeaderboardRun = null;
+    this.pendingLeaderboardSubmission = null;
+    this.runStage = 'campaign';
+    this.hiddenTrialRun = null;
+    this.finalResult = null;
     this.lastMovementDistance = 0;
     this.activeWeaponId = 'basic_knife';
     this.catalysts = ['attack_core'];
@@ -491,11 +528,20 @@ export class GameEngine {
   }
 
   getActiveWeaponStats() {
+    const resonance = this.getResonanceModifiers(this.activeWeaponId);
     return getWeaponStats(this.activeWeaponId, this.weaponLevels[this.activeWeaponId], {
-      cooldownMultiplier: this.threat.modifiers.playerCooldownMultiplier * (this.progression.shootCooldownMs / 200),
+      damageMultiplier: resonance.damageMultiplier,
+      projectileSpeedMultiplier: resonance.projectileSpeedMultiplier,
+      cooldownMultiplier: resonance.cooldownMultiplier
+        * this.threat.modifiers.playerCooldownMultiplier
+        * (this.progression.shootCooldownMs / 200),
       evolutionRouteId: this.weaponEvolutions[this.activeWeaponId]?.id,
       masteryId: this.weaponMasteries?.[this.activeWeaponId]?.id
     });
+  }
+
+  getResonanceModifiers(weaponId) {
+    return getResonanceBonuses(this.profile?.resonance?.[weaponId] ?? 0).modifiers;
   }
 
   processAttackInput() {
@@ -1212,10 +1258,16 @@ export class GameEngine {
 
     if (outcome.dead) {
       this.cancelAttack();
+      if (this.runStage === 'hidden_trial') {
+        this.runStage = 'hidden_trial_failed';
+      }
       this.state = 'gameover';
       this.syncMusic({ fadeMs: 820 });
       this.recordRunResult();
-      this.ui.showGameOver(true, `${this.currentPlayerName} / 等级 ${this.level} / 分数 ${this.score} / 最大连击 ${this.combo.maxCombo}`);
+      const outcomeLabel = this.runStage === 'hidden_trial_failed'
+        ? `隐藏试炼第 ${this.hiddenTrialRun?.stage ?? 1} 阶段失败`
+        : `等级 ${this.level}`;
+      this.ui.showGameOver(true, `${this.currentPlayerName} / ${outcomeLabel} / 分数 ${this.score} / 最大连击 ${this.combo.maxCombo}`);
     }
   }
 
@@ -1408,12 +1460,16 @@ export class GameEngine {
     this.particles.shockwave?.(boss.x + boss.width / 2, boss.y + boss.height / 2, '#ffffff', { radius: 180, lifeMs: 780, width: 8 });
     this.triggerScreenImpact(12, 420, boss.color);
     this.audio?.playClear?.(true);
-    for (const drop of getBossGemDrops(this.level)) {
-      this.dropGem(boss.x + drop.offsetX, boss.y + drop.offsetY, drop.type, drop);
+    if (!boss.hiddenTrial) {
+      for (const drop of getBossGemDrops(this.level)) {
+        this.dropGem(boss.x + drop.offsetX, boss.y + drop.offsetY, drop.type, drop);
+      }
+      this.catalysts.push('speed_core', 'precision_core', 'magnet_core');
     }
-    this.catalysts.push('speed_core', 'precision_core', 'magnet_core');
     this.boss = null;
-    this.setMessage(`${boss.name}：${getBossDeathLine(this.level, boss.name)}`, 3600);
+    this.setMessage(boss.hiddenTrial
+      ? `${boss.name}：这一次，下一步不再由镜像决定。`
+      : `${boss.name}：${getBossDeathLine(this.level, boss.name)}`, 3600);
   }
 
   dropGem(x, y, type, options = {}) {
@@ -1526,7 +1582,7 @@ export class GameEngine {
       rift.opened = true;
       rift.openedAtLevel = this.level;
       rift.pity = 0;
-      discovery = '隐藏通道开启：虚空/雷相/逆秒/奇点/棱光/灵契/咒蚀武器池接入，4 次武器棱核内保底稀有';
+      discovery = '隐藏通道开启：稀有武器池接入，4 次武器棱核内保底；击破零点王座后可进入镜外试炼';
       this.dropGem?.((this.player?.x ?? 140) + 34, (this.player?.y ?? 240) + 6, 'weapon', { weaponId: 'void_repeater' });
     } else if (rift.opened) {
       const remaining = Math.max(0, rift.rarePityLimit - rift.pity);
@@ -1597,12 +1653,16 @@ export class GameEngine {
   }
 
   advanceLevelIfClear(deltaMs) {
-    if (this.enemies.length > 0 || this.boss) {
+    if ((this.state && this.state !== 'playing') || this.enemies.length > 0 || this.boss) {
       return;
     }
 
+    const campaignFinalClear = this.mode === 'normal'
+      && this.runStage === 'campaign'
+      && this.level >= CAMPAIGN_FINAL_LEVEL;
+    const hiddenTrialClear = this.runStage === 'hidden_trial';
     if (this.nextLevelDelayMs === 0) {
-      this.nextLevelDelayMs = this.mode === 'survival' ? 2400 : 1600;
+      this.nextLevelDelayMs = campaignFinalClear ? 2600 : hiddenTrialClear ? 1900 : this.mode === 'survival' ? 2400 : 1600;
       const centerX = this.player.x + this.player.width / 2;
       const centerY = this.player.y + this.player.height / 2;
       const clearColor = this.getTheme().grid ?? '#5ee7ff';
@@ -1610,11 +1670,23 @@ export class GameEngine {
       this.particles.shockwave?.(centerX, centerY, clearColor, { radius: 220, lifeMs: 680, width: 6 });
       this.triggerScreenImpact(5, 240, clearColor);
       this.audio?.playClear?.(false);
-      this.setMessage('区域清理完成，下一波准备中。', 1200);
+      this.setMessage(campaignFinalClear
+        ? '零点王座停止运算。时间正在重新接入世界。'
+        : hiddenTrialClear
+          ? `隐藏试炼 ${this.hiddenTrialRun?.stage ?? 1}/${HIDDEN_TRIAL_STAGE_COUNT} 已突破。`
+          : '区域清理完成，下一波准备中。', 1400);
     }
 
     this.nextLevelDelayMs -= deltaMs;
     if (this.nextLevelDelayMs <= 0) {
+      if (campaignFinalClear) {
+        this.completeCampaign();
+        return;
+      }
+      if (hiddenTrialClear) {
+        this.advanceHiddenTrial();
+        return;
+      }
       this.level += 1;
       this.spawnLevel();
       this.grantUpgradeDraft(this.level);
@@ -1622,6 +1694,208 @@ export class GameEngine {
       this.audio?.playUpgradeReady?.();
       this.refreshUpgradeOptions();
     }
+  }
+
+  completeCampaign() {
+    if (this.state !== 'playing'
+      || this.mode !== 'normal'
+      || this.runStage !== 'campaign'
+      || this.level < CAMPAIGN_FINAL_LEVEL) {
+      return false;
+    }
+
+    this.cancelAttack();
+    this.score += CAMPAIGN_COMPLETION_SCORE_BONUS;
+    this.runStage = 'campaign_victory';
+    this.state = 'finale';
+    this.nextLevelDelayMs = 0;
+    const profile = this.getPersistentProfile();
+    profile.campaign.completions += 1;
+    profile.campaign.bestScore = Math.max(profile.campaign.bestScore, this.score);
+    profile.campaign.completedAt = Date.now();
+    const reward = this.grantPermanentReward('campaign');
+    this.hiddenDiscoveries.push({
+      level: this.level,
+      discovery: `战役结局：时间重新流动 / ${reward.label}`
+    });
+    this.finalResult = {
+      outcome: 'campaign',
+      reward
+    };
+    this.persistCollectionProfile();
+    this.syncMusic({ fadeMs: 900 });
+    this.audio?.playHighlight?.();
+    this.setMessage('战役完成：世界重新获得下一秒。', 4000);
+    this.ui.showFinale?.(true, this.getFinaleView());
+    return true;
+  }
+
+  enterHiddenTrial() {
+    if (this.state !== 'finale'
+      || this.runStage !== 'campaign_victory'
+      || !this.isHiddenTrialUnlocked()) {
+      return false;
+    }
+
+    const stake = calculateHiddenTrialStake(this.score);
+    this.cancelAttack();
+    this.score = Math.max(0, this.score - stake);
+    this.runStage = 'hidden_trial';
+    this.state = 'playing';
+    this.hiddenTrialRun = {
+      stage: 1,
+      stageCount: HIDDEN_TRIAL_STAGE_COUNT,
+      stake,
+      completed: false
+    };
+    this.player.health = Math.min(
+      this.player.maxHealth,
+      Math.max(this.player.health, Math.ceil(this.player.maxHealth * 0.65))
+    );
+    this.player.shieldCharges = Math.max(1, this.player.shieldCharges ?? 0);
+    this.player.hidden = false;
+    this.deathVisuals = [];
+    const profile = this.getPersistentProfile();
+    profile.hiddenTrial.attempts += 1;
+    this.persistCollectionProfile();
+    this.ui.showFinale?.(false);
+    this.spawnHiddenTrialStage();
+    return true;
+  }
+
+  spawnHiddenTrialStage() {
+    if (this.runStage !== 'hidden_trial' || !this.hiddenTrialRun) {
+      return false;
+    }
+
+    const encounter = buildHiddenTrialStage(this.hiddenTrialRun.stage);
+    this.enemies = encounter.enemies;
+    this.boss = encounter.boss;
+    this.enemyProjectiles = [];
+    this.playerProjectiles = [];
+    this.gemsOnMap = [];
+    this.weaponEffects.clear();
+    this.weaponTriggers.clear();
+    this.nextLevelDelayMs = 0;
+    this.setMessage(`${encounter.title}。${encounter.message}`, 3600);
+    this.recalculateThreat();
+    this.syncMusic({ fadeMs: encounter.boss ? 420 : 620 });
+    if (encounter.boss) this.audio?.playBossEnter?.();
+    return true;
+  }
+
+  advanceHiddenTrial() {
+    if (this.runStage !== 'hidden_trial' || !this.hiddenTrialRun) {
+      return false;
+    }
+
+    if (this.hiddenTrialRun.stage >= HIDDEN_TRIAL_STAGE_COUNT) {
+      return this.completeHiddenTrial();
+    }
+
+    this.hiddenTrialRun.stage += 1;
+    return this.spawnHiddenTrialStage();
+  }
+
+  completeHiddenTrial() {
+    if (this.state !== 'playing'
+      || this.runStage !== 'hidden_trial'
+      || !this.hiddenTrialRun
+      || this.hiddenTrialRun.stage < HIDDEN_TRIAL_STAGE_COUNT) {
+      return false;
+    }
+
+    this.cancelAttack();
+    this.score += this.hiddenTrialRun.stake + HIDDEN_TRIAL_SCORE_BONUS;
+    this.hiddenTrialRun.completed = true;
+    this.runStage = 'hidden_victory';
+    this.state = 'finale';
+    this.nextLevelDelayMs = 0;
+    const profile = this.getPersistentProfile();
+    profile.hiddenTrial.clears += 1;
+    profile.hiddenTrial.bestScore = Math.max(profile.hiddenTrial.bestScore, this.score);
+    profile.hiddenTrial.firstClearAt ??= Date.now();
+    const reward = this.grantPermanentReward('hidden_trial');
+    this.hiddenDiscoveries.push({
+      level: this.level,
+      discovery: `隐藏试炼通关 ${profile.hiddenTrial.clears} 次 / ${reward.label}`
+    });
+    this.finalResult = {
+      outcome: 'hidden',
+      reward
+    };
+    this.persistCollectionProfile();
+    this.syncMusic({ fadeMs: 900 });
+    this.audio?.playHighlight?.();
+    this.setMessage('隐藏试炼完成：镜外坐标已写入档案。', 4000);
+    this.ui.showFinale?.(true, this.getFinaleView());
+    return true;
+  }
+
+  finishFinale() {
+    if (this.state !== 'finale') {
+      return false;
+    }
+
+    this.recordRunResult();
+    this.quit();
+    return true;
+  }
+
+  isHiddenTrialUnlocked() {
+    const rift = this.hiddenRift ?? createHiddenRiftState();
+    return Boolean(rift.opened || (rift.progress ?? 0) >= rift.requiredRelics);
+  }
+
+  grantPermanentReward(source) {
+    const profile = this.getPersistentProfile();
+    const weaponId = HIDDEN_TRIAL_RARE_REWARD_IDS.find((id) => !profile.unlockedWeapons.includes(id));
+    if (weaponId) {
+      profile.unlockedWeapons.push(weaponId);
+      if (!this.unlockedWeapons.includes(weaponId)) this.unlockedWeapons.push(weaponId);
+      return {
+        type: 'weapon',
+        weaponId,
+        label: `永久武器记录：${WEAPONS[weaponId].name}`
+      };
+    }
+
+    const resonanceWeaponId = WEAPONS[this.activeWeaponId] ? this.activeWeaponId : 'basic_knife';
+    const resonanceGain = source === 'hidden_trial' ? 2 : 1;
+    profile.resonance[resonanceWeaponId] = (profile.resonance[resonanceWeaponId] ?? 0) + resonanceGain;
+    return {
+      type: 'resonance',
+      weaponId: resonanceWeaponId,
+      label: `${WEAPONS[resonanceWeaponId].name}永久共鸣 +${resonanceGain}`
+    };
+  }
+
+  getFinaleView() {
+    const hiddenVictory = this.runStage === 'hidden_victory';
+    const ending = hiddenVictory ? HIDDEN_TRIAL_ENDING : CAMPAIGN_ENDING;
+    const rift = getRiftView(this.hiddenRift, this.gems.relic ?? 0);
+    const trialAvailable = !hiddenVictory && this.isHiddenTrialUnlocked();
+    const stake = calculateHiddenTrialStake(this.score);
+    return {
+      outcome: hiddenVictory ? 'hidden' : 'campaign',
+      kicker: ending.kicker,
+      title: ending.title,
+      narrative: [...ending.lines],
+      stats: `${this.currentPlayerName} / 等级 ${this.level} / 分数 ${this.score} / 最大连击 ${this.combo.maxCombo}`,
+      reward: this.finalResult?.reward?.label ?? '永久档案已更新',
+      returnLabel: ending.returnLabel,
+      trial: {
+        available: trialAvailable,
+        status: hiddenVictory
+          ? `隐藏试炼已完成 ${this.profile.hiddenTrial.clears} 次。`
+          : trialAvailable
+            ? `三阶段连续试炼：押注 ${stake} 分；失败扣除，胜利返还并追加 ${HIDDEN_TRIAL_SCORE_BONUS} 分。进入时生命至少恢复至 65%，并获得 1 层护盾。`
+            : `${rift.label}。集齐 ${rift.requiredRelics} 个遗物信号后，战役结局将出现试炼入口。`,
+        buttonLabel: trialAvailable
+          ? `进入隐藏试炼 · 押注 ${stake}`
+          : hiddenVictory ? '隐藏试炼已完成' : '隐藏试炼未解锁'
+      }
+    };
   }
 
   grantUpgradeDraft(level = this.level) {
@@ -1861,13 +2135,19 @@ export class GameEngine {
   }
 
   getTheme() {
-    return getThemeForLevel(this.level);
+    return this.runStage?.startsWith('hidden_') ? HIDDEN_TRIAL_THEME : getThemeForLevel(this.level);
+  }
+
+  getChapter() {
+    return this.runStage?.startsWith('hidden_') ? HIDDEN_TRIAL_CHAPTER : getChapterForLevel(this.level);
   }
 
   getWeaponDisplay() {
     const evolution = this.weaponEvolutions[this.activeWeaponId];
     const mastery = this.weaponMasteries?.[this.activeWeaponId];
+    const resonance = this.getResonanceModifiers(this.activeWeaponId);
     const base = getWeaponStats(this.activeWeaponId, this.weaponLevels[this.activeWeaponId], {
+      ...resonance,
       evolutionRouteId: evolution?.id,
       masteryId: mastery?.id
     });
@@ -1886,11 +2166,14 @@ export class GameEngine {
     const nextLevel = Math.min(5, currentLevel + 1);
     const activeEvolution = this.weaponEvolutions[this.activeWeaponId] ?? null;
     const activeMastery = this.weaponMasteries?.[this.activeWeaponId] ?? null;
+    const resonance = this.getResonanceModifiers(this.activeWeaponId);
     const current = getWeaponStats(this.activeWeaponId, currentLevel, {
+      ...resonance,
       evolutionRouteId: activeEvolution?.id,
       masteryId: activeMastery?.id
     });
     const next = currentLevel < 5 ? getWeaponStats(this.activeWeaponId, nextLevel, {
+      ...resonance,
       evolutionRouteId: activeEvolution?.id
     }) : null;
     const evolutionLevel = next?.level ?? currentLevel;
@@ -1965,6 +2248,7 @@ export class GameEngine {
       const evolution = this.weaponEvolutions[weaponId] ?? null;
       const mastery = this.weaponMasteries?.[weaponId] ?? null;
       const stats = getWeaponStats(weaponId, level, {
+        ...this.getResonanceModifiers(weaponId),
         evolutionRouteId: evolution?.id,
         masteryId: mastery?.id
       });
@@ -1983,6 +2267,7 @@ export class GameEngine {
         branchName: weapon.branchName,
         branchColor: weapon.branchColor,
         resonance: this.profile?.resonance?.[weaponId] ?? 0,
+        resonanceInvestment: getResonanceInvestment(this.profile, weaponId),
         level: unlocked ? level : 0,
         damage: unlocked ? stats.damage : null,
         cooldownMs: unlocked ? stats.cooldownMs : null,
@@ -2013,6 +2298,7 @@ export class GameEngine {
       perfectDodges: this.perfectDodges,
       buildHeat: this.buildHeat ?? 0,
       buildHighlights: [...(this.buildHighlights ?? [])],
+      longTerm: this.getLongTermState(),
       rift: getRiftView(this.hiddenRift, this.gems.relic ?? 0),
       discoveries: [...(this.hiddenDiscoveries ?? [])],
       weapons,
@@ -2040,29 +2326,76 @@ export class GameEngine {
       mode: this.mode,
       maxCombo: this.combo.maxCombo,
       perfectDodges: this.perfectDodges,
+      outcome: this.runStage === 'hidden_victory'
+        ? 'hidden_victory'
+        : this.runStage === 'campaign_victory'
+          ? 'campaign_victory'
+          : this.runStage === 'hidden_trial_failed' ? 'hidden_trial_failed' : 'gameover',
       createdAt: Date.now()
     };
+    const profile = this.getPersistentProfile();
+    recordLongTermRun(profile, entry);
+    this.persistCollectionProfile();
+    this.ui?.updateLongTermChallenges?.(this.getLongTermState());
     const entries = [entry, ...readSavedLeaderboard(this.storage)]
       .sort((a, b) => b.score - a.score)
       .slice(0, PLAYER_LEADERBOARD_LIMIT);
     writeSavedLeaderboard(this.storage, entries);
     this.ui?.updateStartLeaderboard?.(entries, 'local');
     if (this.leaderboardClient) {
-      this.pendingLeaderboardSubmission = this.leaderboardClient.submit(entry)
+      this.pendingLeaderboardSubmission = this.submitLeaderboardEntry(entry)
         .then((result) => {
           this.sharedLeaderboard = Array.isArray(result.entries) ? result.entries : [];
           this.leaderboardSource = 'shared';
-          this.ui?.updateStartLeaderboard?.(this.sharedLeaderboard, 'shared');
+          this.leaderboardMeta = result;
+          this.ui?.updateStartLeaderboard?.(this.sharedLeaderboard, 'shared', result);
           return result;
         })
         .catch(() => {
           this.leaderboardSource = 'local';
+          this.leaderboardMeta = null;
           this.ui?.updateStartLeaderboard?.(entries, 'local');
           return null;
         });
     }
     this.runRecorded = true;
     return entry;
+  }
+
+  beginLeaderboardRun(mode = this.mode) {
+    if (!this.leaderboardClient?.startRun) {
+      this.leaderboardRun = null;
+      this.pendingLeaderboardRun = null;
+      return null;
+    }
+    const profile = this.getPersistentProfile();
+    profile.deviceId ||= createDeviceId();
+    writePersistentProfile(this.storage, profile);
+    this.pendingLeaderboardRun = this.leaderboardClient.startRun({
+      mode,
+      deviceId: profile.deviceId
+    }).then((ticket) => {
+      this.leaderboardRun = ticket;
+      return ticket;
+    }).catch(() => {
+      this.leaderboardRun = null;
+      return null;
+    });
+    return this.pendingLeaderboardRun;
+  }
+
+  async submitLeaderboardEntry(entry) {
+    if (!this.leaderboardClient?.submit) return null;
+    if (!this.leaderboardClient.startRun) return this.leaderboardClient.submit(entry);
+    const ticket = this.leaderboardRun ?? await this.pendingLeaderboardRun;
+    if (!ticket?.runId || !ticket?.challengeId) {
+      throw new Error('Leaderboard run ticket unavailable');
+    }
+    return this.leaderboardClient.submit({
+      ...entry,
+      runId: ticket.runId,
+      challengeId: ticket.challengeId
+    });
   }
 
   async refreshLeaderboard() {
@@ -2073,16 +2406,50 @@ export class GameEngine {
     }
 
     try {
-      this.sharedLeaderboard = await this.leaderboardClient.load();
+      const result = await this.leaderboardClient.load(this.leaderboardBoard);
+      this.sharedLeaderboard = Array.isArray(result) ? result : result.entries;
       this.leaderboardSource = 'shared';
-      this.ui?.updateStartLeaderboard?.(this.sharedLeaderboard, 'shared');
+      this.leaderboardMeta = Array.isArray(result) ? null : result;
+      this.ui?.updateStartLeaderboard?.(this.sharedLeaderboard, 'shared', this.leaderboardMeta);
+      this.ui?.updateLongTermChallenges?.(this.getLongTermState());
       return this.sharedLeaderboard;
     } catch {
       this.leaderboardSource = 'local';
+      this.leaderboardMeta = null;
       const localEntries = this.getSavedLeaderboard();
       this.ui?.updateStartLeaderboard?.(localEntries, 'local');
       return localEntries;
     }
+  }
+
+  setLeaderboardBoard(board) {
+    this.leaderboardBoard = board === 'all_time' ? 'all_time' : 'weekly';
+    return this.refreshLeaderboard();
+  }
+
+  getLongTermState() {
+    return getLongTermChallengeState(this.getPersistentProfile());
+  }
+
+  claimLongTermChallenge(challengeId) {
+    const result = claimChallengeReward(this.getPersistentProfile(), challengeId);
+    if (result.ok) {
+      this.persistCollectionProfile();
+      this.setMessage(`长期挑战完成：共鸣核 +${result.reward}`, 1800);
+      this.audio?.playHighlight?.();
+    }
+    this.ui?.updateLongTermChallenges?.(this.getLongTermState());
+    return result;
+  }
+
+  investWeaponResonance(weaponId) {
+    const result = investResonance(this.getPersistentProfile(), weaponId);
+    if (result.ok) {
+      this.persistCollectionProfile();
+      this.setMessage(`${WEAPONS[weaponId].name} 共鸣提升至 ${result.points}`, 1800);
+      this.audio?.playUpgrade?.();
+    }
+    return result;
   }
 
   getLeaderboardEntries() {
@@ -2100,7 +2467,10 @@ export class GameEngine {
     const masteryLabel = mastery ? ` / ${mastery.name}` : '';
     const highlight = this.buildHighlights?.at(-1)?.name;
     const highlightLabel = highlight ? ` / ${highlight}` : '';
-    return `${weapon.name} Lv.${level}${masteryLabel} / ${this.combo.maxCombo} 连击 / ${this.perfectDodges} 次完美闪避${highlightLabel}`;
+    const finaleLabel = this.runStage === 'hidden_victory'
+      ? ' / 隐藏试炼通关'
+      : this.runStage === 'hidden_trial_failed' ? ' / 隐藏试炼失败' : this.runStage === 'campaign_victory' ? ' / 战役通关' : '';
+    return `${weapon.name} Lv.${level}${masteryLabel} / ${this.combo.maxCombo} 连击 / ${this.perfectDodges} 次完美闪避${highlightLabel}${finaleLabel}`;
   }
 
   exportDiagnostics(download) {
@@ -2124,10 +2494,14 @@ export class GameEngine {
     return {
       mode: this.mode,
       state: this.state,
+      runStage: this.runStage,
       level: this.level,
+      levelLabel: this.runStage === 'hidden_trial'
+        ? `试炼 ${this.hiddenTrialRun?.stage ?? 1}/${HIDDEN_TRIAL_STAGE_COUNT}`
+        : String(this.level),
       score: this.score,
       theme: this.getTheme(),
-      chapter: getChapterForLevel(this.level),
+      chapter: this.getChapter(),
       latestMemory: this.memoryFragments.at(-1) ?? null,
       player: this.player,
       progression: this.progression,
@@ -2158,6 +2532,7 @@ export class GameEngine {
         musicEnabled: this.musicEnabled
       },
       lootReveal: this.lootReveals.at(-1) ?? null,
+      hiddenTrial: this.hiddenTrialRun ? { ...this.hiddenTrialRun } : null,
       upgradeReadiness: this.getUpgradeReadiness(),
       message: this.message,
       messagePriorityMs: this.messagePriorityMs
@@ -2216,10 +2591,23 @@ function createScreenImpactState() {
 
 function createPersistentProfile() {
   return {
-    version: 2,
+    version: 4,
+    deviceId: null,
     unlockedWeapons: ['basic_knife'],
     resonance: {},
     hiddenRift: createHiddenRiftState(),
+    campaign: {
+      completions: 0,
+      bestScore: 0,
+      completedAt: null
+    },
+    hiddenTrial: {
+      attempts: 0,
+      clears: 0,
+      bestScore: 0,
+      firstClearAt: null
+    },
+    longTerm: createLongTermProgress(),
     discoveries: [],
     memoryFragments: [],
     discoveredMasteries: [],
@@ -2240,7 +2628,7 @@ function getRiftView(hiddenRift, relics) {
     requiredRelics: rift.requiredRelics,
     nextRareIn: opened ? Math.max(0, rift.rarePityLimit - rift.pity) : null,
     label: opened
-      ? `隐藏通道已开启，稀有保底还差 ${Math.max(0, rift.rarePityLimit - rift.pity)} 次`
+      ? `隐藏试炼已解锁，稀有保底还差 ${Math.max(0, rift.rarePityLimit - rift.pity)} 次`
       : `隐藏通道信号 ${progress}/${rift.requiredRelics}`
   };
 }
@@ -2345,6 +2733,9 @@ function readPersistentProfile(storage) {
       ? parsed.unlockedWeapons.filter((weaponId) => WEAPONS[weaponId])
       : [];
     profile.unlockedWeapons = [...new Set(['basic_knife', ...unlockedWeapons])];
+    profile.deviceId = typeof parsed.deviceId === 'string' && /^device-[a-z0-9-]{8,}$/i.test(parsed.deviceId)
+      ? parsed.deviceId
+      : null;
     profile.resonance = Object.fromEntries(
       Object.entries(parsed.resonance ?? {})
         .filter(([weaponId, value]) => WEAPONS[weaponId] && Number.isFinite(value))
@@ -2354,6 +2745,18 @@ function readPersistentProfile(storage) {
       ...profile.hiddenRift,
       ...(parsed.hiddenRift ?? {})
     };
+    profile.campaign = {
+      completions: normalizeProfileCount(parsed.campaign?.completions),
+      bestScore: normalizeProfileCount(parsed.campaign?.bestScore),
+      completedAt: Number.isFinite(parsed.campaign?.completedAt) ? parsed.campaign.completedAt : null
+    };
+    profile.hiddenTrial = {
+      attempts: normalizeProfileCount(parsed.hiddenTrial?.attempts),
+      clears: normalizeProfileCount(parsed.hiddenTrial?.clears),
+      bestScore: normalizeProfileCount(parsed.hiddenTrial?.bestScore),
+      firstClearAt: Number.isFinite(parsed.hiddenTrial?.firstClearAt) ? parsed.hiddenTrial.firstClearAt : null
+    };
+    profile.longTerm = createLongTermProgress(parsed.longTerm);
     profile.discoveries = Array.isArray(parsed.discoveries) ? parsed.discoveries.slice(-60) : [];
     profile.memoryFragments = Array.isArray(parsed.memoryFragments) ? parsed.memoryFragments.slice(-60) : [];
     profile.discoveredMasteries = Array.isArray(parsed.discoveredMasteries)
@@ -2364,6 +2767,16 @@ function readPersistentProfile(storage) {
   } catch {
     return profile;
   }
+}
+
+function normalizeProfileCount(value) {
+  return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+}
+
+function createDeviceId() {
+  const id = globalThis.crypto?.randomUUID?.()
+    ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  return `device-${id.toLowerCase()}`;
 }
 
 function writePersistentProfile(storage, profile) {

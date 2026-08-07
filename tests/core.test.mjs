@@ -1470,14 +1470,17 @@ test('opening the armory resets its scroll position to the catalog header', () =
   assert.deepEqual(toggles[0], ['hidden', false]);
 });
 
-test('start menu contains player name entry and top ten leaderboard targets', () => {
+test('start menu contains player name entry public boards and long-term challenge targets', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
   assert.match(html, /id="playerNameInput"/);
   assert.match(html, /id="playerNameError"/);
   assert.match(html, /id="startLeaderboard"/);
-  assert.match(html, /共享 Top10/);
+  assert.match(html, /公共 Top10/);
   assert.match(html, /id="startLeaderboardStatus"/);
+  assert.match(html, /id="weeklyLeaderboardBtn"/);
+  assert.match(html, /id="allTimeLeaderboardBtn"/);
+  assert.match(html, /id="longTermChallenges"/);
   assert.match(html, /<h1><span>棱镜纪元：<\/span><span>时骸猎手<\/span><\/h1>/);
 });
 

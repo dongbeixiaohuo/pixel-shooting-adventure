@@ -194,6 +194,28 @@ export const FINAL_CHAPTER = Object.freeze({
   }
 });
 
+export const CAMPAIGN_ENDING = Object.freeze({
+  kicker: '战役完成',
+  title: '时间重新流动',
+  lines: Object.freeze([
+    '零点王座停止运算，棱镜塔第一次没有替世界作出决定。',
+    '洛恩没有证明流动更仁慈。他只是把选择和后果一起还给仍然活着的人。',
+    '森林开始衰老，沙漠迎来夜晚，回声海终于忘记了一部分名字。世界会再次受伤，也终于能够继续。'
+  ]),
+  returnLabel: '封存结局并返回榜单'
+});
+
+export const HIDDEN_TRIAL_ENDING = Object.freeze({
+  kicker: '隐藏结局',
+  title: '镜外仍有时间',
+  lines: Object.freeze([
+    '镜中锚点倒下时，裂隙没有闭合。它只是停止模仿你的脚步。',
+    '洛恩看见了另一条答案：时间不是向前的命令，而是允许每个人改变下一步。',
+    '零点计划最后一份隐藏记录被改写为一个空白坐标。那里没有王座，只有尚未发生的世界。'
+  ]),
+  returnLabel: '带着裂隙记录返回榜单'
+});
+
 const BOSS_SPECS = Object.freeze({
   5: { name: '藤冠猎手', archetype: 'rhythm_gatekeeper', visualId: 'rhythm_gatekeeper', color: '#31d17f', timeRule: 'pressure_vines' },
   10: { name: '翠核母树 伊芙拉', archetype: 'forest_guardian_trial', visualId: 'forest_guardian', color: '#31d17f', timeRule: 'life_afterimage' },
