@@ -85,7 +85,7 @@ export class GameEngine {
     this.audio = options.audio ?? new AudioFeedback();
     this.musicEnabled = this.profile.settings?.musicEnabled !== false;
     this.audio?.setMusicEnabled?.(this.musicEnabled);
-    this.input = new InputManager();
+    this.input = options.input ?? new InputManager();
     this.particles = new ParticleSystem();
     this.fps = 0;
     this.lastFrameAt = 0;
@@ -115,7 +115,11 @@ export class GameEngine {
 
     this.handleGlobalInput();
 
-    if (this.state === 'playing' && !this.paused && !this.upgradeOpen && !this.armoryOpen && !this.lootRevealOpen) {
+    if (!this.areGameplayControlsEnabled()) {
+      this.input.releaseVirtualControls?.();
+    }
+
+    if (this.areGameplayControlsEnabled()) {
       this.update(deltaMs);
     } else if (this.state === 'gameover') {
       advanceDeathVisuals(this.deathVisuals, deltaMs);
@@ -504,6 +508,14 @@ export class GameEngine {
         this.player.dualWield = false;
       }
     }
+  }
+
+  areGameplayControlsEnabled() {
+    return this.state === 'playing'
+      && !this.paused
+      && !this.upgradeOpen
+      && !this.armoryOpen
+      && !this.lootRevealOpen;
   }
 
   updatePlayerPose(deltaMs, movementDistance) {
@@ -2530,6 +2542,9 @@ export class GameEngine {
       },
       audio: {
         musicEnabled: this.musicEnabled
+      },
+      controls: {
+        enabled: this.areGameplayControlsEnabled()
       },
       lootReveal: this.lootReveals.at(-1) ?? null,
       hiddenTrial: this.hiddenTrialRun ? { ...this.hiddenTrialRun } : null,

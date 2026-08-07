@@ -9,7 +9,7 @@
 </head>
 <body>
   <main id="gameShell" class="game-shell" aria-label="棱镜纪元：时骸猎手">
-    <canvas id="gameCanvas" width="800" height="600"></canvas>
+    <canvas id="gameCanvas" width="800" height="600" data-shoot-surface="true"></canvas>
 
     <section class="hud" aria-label="游戏状态">
       <div class="hud-group">
@@ -51,6 +51,24 @@
     </section>
 
     <p id="messageLine" class="message-line">选择模式开始。</p>
+
+    <section id="mobileControls" class="mobile-controls" aria-label="移动端战斗控制">
+      <div class="mobile-utility-controls">
+        <button class="mobile-control-button mobile-utility-button" type="button" data-input-code="Escape" aria-label="暂停游戏">暂停</button>
+        <button class="mobile-control-button mobile-utility-button" type="button" data-input-code="KeyU" aria-label="打开升级">升级</button>
+        <button class="mobile-control-button mobile-utility-button" type="button" data-input-code="KeyI" aria-label="打开武器图鉴">图鉴</button>
+      </div>
+      <div class="mobile-stick" data-mobile-joystick role="group" aria-label="移动方向">
+        <span class="mobile-stick-ring" aria-hidden="true"></span>
+        <span class="mobile-stick-knob" aria-hidden="true"></span>
+      </div>
+      <div class="mobile-action-pad" aria-label="战斗动作">
+        <button class="mobile-control-button mobile-action-button mobile-switch" type="button" data-input-code="KeyQ">切换</button>
+        <button class="mobile-control-button mobile-action-button mobile-dual" type="button" data-input-code="KeyE">双持</button>
+        <button class="mobile-control-button mobile-action-button mobile-skill" type="button" data-input-code="KeyR">技能</button>
+        <button class="mobile-control-button mobile-action-button mobile-fire" type="button" data-input-code="Space">发射</button>
+      </div>
+    </section>
 
     <section id="menu" class="overlay menu">
       <div class="panel menu-panel">

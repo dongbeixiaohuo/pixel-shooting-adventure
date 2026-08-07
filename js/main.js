@@ -1,5 +1,6 @@
 import { GameEngine } from './game/game-engine.js';
 import { LeaderboardClient } from './game/leaderboard-client.js';
+import { MobileControls } from './game/mobile-controls.js';
 import { UIController } from './game/ui-controller.js';
 
 const canvas = document.getElementById('gameCanvas');
@@ -7,6 +8,7 @@ const ui = new UIController();
 const game = new GameEngine(canvas, ui, {
   leaderboardClient: new LeaderboardClient()
 });
+const mobileControls = new MobileControls(document.getElementById('mobileControls'), game.input);
 
 ui.bind({
   activateAudio: () => game.activateAudio(),
@@ -36,3 +38,4 @@ ui.showMenu(true);
 game.startLoop();
 
 window.pixelShootingAdventure = game;
+window.pixelShootingAdventure.mobileControls = mobileControls;

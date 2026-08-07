@@ -329,6 +329,7 @@ export class UIController {
     this.updateMusicEnabled(snapshot.audio?.musicEnabled !== false);
     const cinematic = Boolean(snapshot.presentation?.cinematic);
     this.refs.gameShell.dataset.cinematic = cinematic ? 'true' : 'false';
+    this.refs.gameShell.dataset.mobileControls = snapshot.controls?.enabled ? 'true' : 'false';
     if (this.refs.toggleCinematicBtn) {
       this.refs.toggleCinematicBtn.textContent = cinematic
         ? '关闭录屏净屏（Shift+C）'

@@ -4,9 +4,11 @@
 
 当前已完成范围、验证数字和剩余缺口见 [`docs/implementation-progress.md`](docs/implementation-progress.md)。
 
+公开试玩地址：<https://prism-era-time-hunter.bloodsmickey.chatgpt.site>
+
 ## 运行环境
 
-- Node.js 18+，当前开发环境已验证 Node.js v24.11.1 可运行测试。
+- Node.js 18+，当前开发环境已验证 Node.js v24.18.0 可运行测试。
 - 浏览器需要支持 ES Module、Canvas、LocalStorage 和 Fetch 基础能力。
 - 推荐通过本地 HTTP 服务运行，不建议直接双击 `index.html`。
 
@@ -24,7 +26,7 @@ http://localhost:5173
 
 也可以双击 `start-complete-game.bat`，它会打开浏览器并启动本地服务。
 
-`npm run serve` 会同时提供游戏静态文件和 `/api/leaderboard` 共享榜单接口。榜单默认写入 `.data/leaderboard.json`；部署同一个服务实例的玩家会读取同一份 Top10。无法连接 API 时，浏览器自动退回 LocalStorage 本地榜单。
+`npm run serve` 会同时提供游戏静态文件、`/api/runs` 赛程票和 `/api/leaderboard` 共享榜单接口。榜单默认写入 `.data/leaderboard.json`；部署同一个服务实例的玩家会读取同一份周榜/总榜 Top10。无法连接 API 时，浏览器自动退回 LocalStorage 本地榜单。公开站点使用 D1 持久化同一套接口。
 
 ## 测试
 
@@ -32,7 +34,7 @@ http://localhost:5173
 npm test
 ```
 
-当前工作区验证基线为 330 项测试全部通过。
+当前工作区验证基线为 350 项测试全部通过。
 
 测试覆盖当前规则层和遭遇生成：
 
@@ -53,6 +55,9 @@ npm test
 - 进化路线收益/代价展示，路线会实际改变伤害、冷却、弹数、穿透、爆炸或回旋特性
 - 进化后的“极限过载/稳态回路”最终专精二选一，选择不可逆且会影响普通射击和武器技能
 - 武器永久解锁、隐藏裂隙进度、稀有保底、发现记录和重复武器共鸣跨局保存
+- 13 项长期挑战、主动领取共鸣核、玩家定向投入和有上限的真实武器收益
+- 一次性赛程票、轮换周挑战、全球总榜、重复提交拦截和 D1 持久化
+- 移动端摇杆、持续发射及七个动作入口，多点触控和 UI/画布指针隔离
 - 重炮溅射、散射枪宽角弹幕等武器差异化行为
 - 虚空连发器三次命中生成减速牵引裂隙、雷相弓连锁跳伤、奇点莲延迟坍缩等稀有武器终结特性
 - 星陨法杖追踪魔弹、棱镜光束持续切割、符文法典地面法阵、灵契魔铃召唤补枪、腐蚀咒瓶诅咒增伤
@@ -114,7 +119,7 @@ npm test
 - WASD / 方向键：移动
 - 雷相弓、逆秒重炮：按住空格或鼠标主键蓄力，松开发射，满蓄力 180ms 后自动释放
 - 其他武器：保持按住连射；脉冲步枪内部按三连发节奏释放
-- 静止蓄力只推进攻击蓄力时钟，不推进世界时间
+- 静止蓄力会按真实帧推进攻击蓄力与世界时间，不能借蓄力保持时间静止
 - U：升级菜单
 - I：武器图鉴
 - Shift+C：录屏净屏
@@ -195,6 +200,8 @@ npm run balance
 
 ```powershell
 npm test
+npm run build
+npm run qa:mobile -- http://127.0.0.1:4178 output/mobile-qa
 npm run assets:backgrounds
 npm run assets:characters
 npm run assets:character-sheet

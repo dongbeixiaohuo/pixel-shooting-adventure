@@ -2,10 +2,13 @@ export class InputManager {
   constructor(target = globalThis.window) {
     this.target = target;
     this.keys = new Set();
+    this.virtualKeys = new Set();
     this.pressedThisFrame = new Set();
     this.releasedThisFrame = new Set();
+    this.shootPointers = new Set();
     this.mouseDown = false;
     this.pointer = { x: 0, y: 0 };
+    this.virtualMovement = { x: 0, y: 0 };
     this.boundHandlers = [];
     this.attach();
   }
@@ -16,10 +19,11 @@ export class InputManager {
         return;
       }
 
-      if (!this.keys.has(event.code)) {
+      const wasDown = this.isDown(event.code);
+      this.keys.add(event.code);
+      if (!wasDown) {
         this.pressedThisFrame.add(event.code);
       }
-      this.keys.add(event.code);
 
       if (isGameKey(event.code)) {
         event.preventDefault();
@@ -27,7 +31,9 @@ export class InputManager {
     };
 
     const keyup = (event) => {
-      if (this.keys.delete(event.code)) {
+      const wasDown = this.isDown(event.code);
+      this.keys.delete(event.code);
+      if (wasDown && !this.isDown(event.code)) {
         this.releasedThisFrame.add(event.code);
       }
     };
@@ -37,33 +43,43 @@ export class InputManager {
     };
 
     const pointerdown = (event) => {
-      if (isEditableTarget(event.target)) {
+      if (isEditableTarget(event.target) || !isShootPointerTarget(event.target)) {
         return;
       }
 
-      this.mouseDown = true;
-      this.pressedThisFrame.add('PointerPrimary');
+      const pointerId = getPointerId(event);
+      const wasDown = this.mouseDown;
+      this.shootPointers.add(pointerId);
+      this.mouseDown = this.shootPointers.size > 0;
+      if (!wasDown) this.pressedThisFrame.add('PointerPrimary');
     };
 
-    const pointerup = () => {
-      if (this.mouseDown) {
+    const pointerup = (event) => {
+      const removed = this.shootPointers.delete(getPointerId(event));
+      this.mouseDown = this.shootPointers.size > 0;
+      if (removed && !this.mouseDown) {
         this.releasedThisFrame.add('PointerPrimary');
       }
-      this.mouseDown = false;
     };
+
+    const blur = () => this.releaseAll();
 
     this.target.addEventListener('keydown', keydown);
     this.target.addEventListener('keyup', keyup);
     this.target.addEventListener('pointermove', pointermove);
     this.target.addEventListener('pointerdown', pointerdown);
     this.target.addEventListener('pointerup', pointerup);
+    this.target.addEventListener('pointercancel', pointerup);
+    this.target.addEventListener('blur', blur);
 
     this.boundHandlers = [
       ['keydown', keydown],
       ['keyup', keyup],
       ['pointermove', pointermove],
       ['pointerdown', pointerdown],
-      ['pointerup', pointerup]
+      ['pointerup', pointerup],
+      ['pointercancel', pointerup],
+      ['blur', blur]
     ];
   }
 
@@ -74,11 +90,47 @@ export class InputManager {
   }
 
   isDown(code) {
-    return this.keys.has(code);
+    return this.keys.has(code) || this.virtualKeys.has(code);
   }
 
   isAnyDown(codes) {
-    return codes.some((code) => this.keys.has(code));
+    return codes.some((code) => this.isDown(code));
+  }
+
+  setVirtualButton(code, down) {
+    const wasDown = this.isDown(code);
+    if (down) {
+      this.virtualKeys.add(code);
+    } else {
+      this.virtualKeys.delete(code);
+    }
+    const isDown = this.isDown(code);
+    if (!wasDown && isDown) this.pressedThisFrame.add(code);
+    if (wasDown && !isDown) this.releasedThisFrame.add(code);
+  }
+
+  setVirtualMovement(x, y) {
+    const safeX = Number.isFinite(x) ? x : 0;
+    const safeY = Number.isFinite(y) ? y : 0;
+    const magnitude = Math.hypot(safeX, safeY);
+    const scale = magnitude > 1 ? 1 / magnitude : 1;
+    this.virtualMovement = { x: safeX * scale, y: safeY * scale };
+  }
+
+  releaseVirtualControls() {
+    for (const code of [...this.virtualKeys]) this.setVirtualButton(code, false);
+    this.setVirtualMovement(0, 0);
+  }
+
+  releaseAll() {
+    for (const code of [...this.keys]) {
+      this.keys.delete(code);
+      if (!this.isDown(code)) this.releasedThisFrame.add(code);
+    }
+    this.releaseVirtualControls();
+    if (this.mouseDown) this.releasedThisFrame.add('PointerPrimary');
+    this.shootPointers.clear();
+    this.mouseDown = false;
   }
 
   getMovementVector() {
@@ -90,10 +142,13 @@ export class InputManager {
     if (this.isAnyDown(['KeyW', 'ArrowUp'])) y -= 1;
     if (this.isAnyDown(['KeyS', 'ArrowDown'])) y += 1;
 
-    if (x !== 0 && y !== 0) {
-      const diagonal = Math.SQRT1_2;
-      x *= diagonal;
-      y *= diagonal;
+    x += this.virtualMovement.x;
+    y += this.virtualMovement.y;
+
+    const magnitude = Math.hypot(x, y);
+    if (magnitude > 1) {
+      x /= magnitude;
+      y /= magnitude;
     }
 
     return { x, y };
@@ -119,6 +174,14 @@ export class InputManager {
   endFrame() {
     this.pressedThisFrame.clear();
     this.releasedThisFrame.clear();
+  }
+
+  destroy() {
+    for (const [type, handler] of this.boundHandlers) {
+      this.target.removeEventListener?.(type, handler);
+    }
+    this.boundHandlers = [];
+    this.releaseAll();
   }
 }
 
@@ -147,4 +210,16 @@ function isGameKey(code) {
 function isEditableTarget(target) {
   const tagName = target?.tagName?.toUpperCase?.();
   return target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(tagName);
+}
+
+function isShootPointerTarget(target) {
+  if (target?.dataset?.shootSurface === 'true') return true;
+  if (typeof target?.closest === 'function') {
+    return Boolean(target.closest('[data-shoot-surface="true"]'));
+  }
+  return true;
+}
+
+function getPointerId(event) {
+  return event?.pointerId ?? 'primary';
 }
