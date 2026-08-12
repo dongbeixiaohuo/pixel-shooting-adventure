@@ -92,9 +92,9 @@ export const ENEMY_TYPES = Object.freeze({
 });
 
 export const GEM_META = {
-  normal: { color: '#35ff7f', size: 15 },
-  ultimate: { color: '#49a7ff', size: 20 },
-  advanced: { color: '#b56cff', size: 18 },
-  shield: { color: '#5ee7ff', size: 22 },
-  relic: { color: '#f7fbff', size: 24, rarity: 'rare' }
+  normal: { color: '#35ff7f', size: 15, driftSpeed: 72 },
+  ultimate: { color: '#49a7ff', size: 20, driftSpeed: 52 },
+  advanced: { color: '#b56cff', size: 18, driftSpeed: 60 },
+  shield: { color: '#5ee7ff', size: 22, driftSpeed: 56 },
+  relic: { color: '#f7fbff', size: 24, rarity: 'rare', driftSpeed: 38 }
 };

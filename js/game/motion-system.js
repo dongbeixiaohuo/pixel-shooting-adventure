@@ -127,7 +127,8 @@ export function updateGems(gemsOnMap, deltaMs, player) {
     y: player.y + player.height / 2
   };
 
-  for (const gem of gemsOnMap) {
+  for (let index = gemsOnMap.length - 1; index >= 0; index -= 1) {
+    const gem = gemsOnMap[index];
     gem.rotation += deltaMs / 350;
     const gemCenter = { x: gem.x + gem.width / 2, y: gem.y + gem.height / 2 };
     const pullDistance = distance(gemCenter, playerCenter);
@@ -136,6 +137,16 @@ export function updateGems(gemsOnMap, deltaMs, player) {
       const speed = 260 * (1 - pullDistance / 140);
       gem.x += pull.x * speed * deltaMs / 1000;
       gem.y += pull.y * speed * deltaMs / 1000;
+    } else {
+      gem.x += (gem.vx ?? 0) * deltaMs / 1000;
+      gem.y += (gem.vy ?? 0) * deltaMs / 1000;
+    }
+
+    if (gem.x + gem.width < 0
+      || gem.x > WORLD.width
+      || gem.y + gem.height < 0
+      || gem.y > WORLD.height) {
+      gemsOnMap.splice(index, 1);
     }
   }
 }

@@ -3,7 +3,7 @@ import { BattlefieldBackgroundRenderer } from './battlefield-background-renderer
 import { CharacterSpriteRenderer } from './character-sprite-renderer.js';
 import { getBossSprite, getEnemySprite, getPlayerSprite } from './sprite-assets.js';
 import { drawWeaponEffects, drawWeaponProjectile, drawWeaponProjectileLinks } from './weapon-effect-renderer.js';
-import { resolvePlayerWeaponFrame } from './weapon-presentation-data.js';
+import { resolvePlayerWeaponFrame, resolveWeaponIconFrame } from './weapon-presentation-data.js';
 
 export class Renderer {
   constructor(canvas) {
@@ -15,6 +15,7 @@ export class Renderer {
     this.battlefieldBackgrounds = new BattlefieldBackgroundRenderer();
     this.characterSprites = new CharacterSpriteRenderer();
     this.playerWeaponAtlas = createImage('assets/sprites/player-weapons.png');
+    this.weaponIconAtlas = createImage('assets/sprites/weapon-icons.png');
   }
 
   render(state) {
@@ -396,6 +397,7 @@ export class Renderer {
       if (gem.type === 'weapon') {
         this.drawWeaponGem(gem);
         ctx.restore();
+        this.drawWeaponGemLabel(gem);
         continue;
       }
 
@@ -432,23 +434,72 @@ export class Renderer {
     ctx.lineWidth = 2;
     drawHex(ctx, size - 7);
 
-    ctx.rotate(-Math.PI * 0.25);
     ctx.shadowBlur = 0;
-    ctx.fillStyle = '#f7fbff';
-    ctx.beginPath();
-    ctx.moveTo(-3, -12);
-    ctx.lineTo(4, -12);
-    ctx.lineTo(3, 7);
-    ctx.lineTo(0, 12);
-    ctx.lineTo(-3, 7);
-    ctx.closePath();
-    ctx.fill();
+    const frame = resolveWeaponIconFrame(gem.weaponId);
+    if (this.weaponIconAtlas?.complete && this.weaponIconAtlas.naturalWidth > 0) {
+      ctx.save();
+      ctx.rotate(-(gem.rotation ?? 0));
+      ctx.drawImage(
+        this.weaponIconAtlas,
+        frame.x,
+        frame.y,
+        frame.w,
+        frame.h,
+        -18,
+        -18,
+        36,
+        36
+      );
+      ctx.restore();
+      return;
+    }
 
+    ctx.rotate(-Math.PI * 0.25);
+    ctx.fillStyle = '#f7fbff';
+    ctx.fillRect(-3, -11, 6, 20);
+    ctx.fillRect(-7, 7, 14, 3);
     ctx.fillStyle = '#071018';
-    ctx.fillRect(-6, 7, 12, 3);
     ctx.fillRect(-2, 10, 4, 7);
-    ctx.fillStyle = '#ffcd54';
-    ctx.fillRect(-1, -10, 2, 16);
+  }
+
+  drawWeaponGemLabel(gem) {
+    const { ctx } = this;
+    const preview = gem.pickupPreview ?? {};
+    const name = gem.label ?? `${gem.weaponName ?? gem.weaponId}宝石`;
+    const detail = preview.detail ?? '拾取后切换武器';
+    const toneColor = {
+      danger: '#ff5a6f',
+      safe: '#72f1a5',
+      gain: '#74d7ff',
+      neutral: '#d8e7f5'
+    }[preview.tone] ?? '#d8e7f5';
+
+    ctx.save();
+    ctx.font = 'bold 12px Consolas, monospace';
+    const nameWidth = ctx.measureText?.(name)?.width ?? name.length * 12;
+    ctx.font = '10px Consolas, monospace';
+    const detailWidth = ctx.measureText?.(detail)?.width ?? detail.length * 10;
+    const width = Math.ceil(Math.max(nameWidth, detailWidth) + 14);
+    const height = 35;
+    const centerX = gem.x + gem.width / 2;
+    const left = Math.round(clamp(centerX - width / 2, 4, this.width - width - 4));
+    const below = gem.y + gem.height + 7;
+    const top = Math.round(below + height <= this.height - 4 ? below : gem.y - height - 7);
+
+    ctx.globalAlpha = 0.92;
+    ctx.fillStyle = '#050a12';
+    ctx.fillRect(left, top, width, height);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = toneColor;
+    ctx.lineWidth = preview.tone === 'danger' ? 2 : 1;
+    ctx.strokeRect(left + 0.5, top + 0.5, width - 1, height - 1);
+    ctx.fillStyle = '#f7fbff';
+    ctx.font = 'bold 12px Consolas, monospace';
+    ctx.fillText(name, left + 7, top + 14);
+    ctx.fillStyle = toneColor;
+    ctx.font = '10px Consolas, monospace';
+    ctx.fillText(detail, left + 7, top + 28);
+    ctx.restore();
   }
 
   drawParticles(particles, floaters, rings = []) {

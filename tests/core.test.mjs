@@ -2564,6 +2564,26 @@ test('first-time weapon pickup queues a reveal moment for gift-like acquisition'
   assert.equal(engine.lootRevealOpen, false);
 });
 
+test('different weapon gem exposes and repeats its exact level-loss warning on pickup', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  engine.activeWeaponId = 'basic_knife';
+  engine.weaponLevels.basic_knife = 5;
+  engine.weaponLevels.combat_knife = 2;
+  engine.unlockedWeapons = ['basic_knife', 'combat_knife'];
+  engine.profile.unlockedWeapons = ['basic_knife', 'combat_knife'];
+  engine.dropGem(engine.player.x, engine.player.y, 'weapon', { weaponId: 'combat_knife' });
+
+  const beforePickup = engine.getSnapshot().gemsOnMap[0];
+  assert.equal(beforePickup.label, '棱镜战斗刃宝石');
+  assert.equal(beforePickup.pickupPreview.detail, '切换后 Lv.5 → Lv.2（下降 3）');
+  assert.equal(beforePickup.pickupPreview.tone, 'danger');
+
+  engine.handleGemCollection();
+
+  assert.equal(engine.activeWeaponId, 'combat_knife');
+  assert.match(engine.message, /Lv\.2（由 Lv\.5 下降 3 级）/);
+});
+
 test('weapon reveal panel contains and updates an illustrated weapon stage', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   assert.match(html, /id="lootRevealArt"/);

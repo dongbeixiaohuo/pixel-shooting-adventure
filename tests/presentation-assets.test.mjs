@@ -8,6 +8,7 @@ import { WEAPON_ORDER } from '../js/core/weapon-system.js';
 import {
   PLAYER_WEAPON_POSES,
   WEAPON_PRESENTATIONS,
+  resolveWeaponIconFrame,
   resolvePlayerWeaponFrame
 } from '../js/game/weapon-presentation-data.js';
 import { Renderer } from '../js/game/renderer.js';
@@ -122,6 +123,49 @@ test('renderer prefers authored animation for every weapon and keeps the old atl
   calls.length = 0;
   renderer.drawPlayer(makePlayer('pulse_rifle'));
   assert.equal(calls.some((call) => call.name === 'drawImage'), true);
+});
+
+test('every weapon gem resolves one distinct icon frame', () => {
+  const frames = WEAPON_ORDER.map((weaponId) => resolveWeaponIconFrame(weaponId));
+
+  assert.equal(new Set(frames.map((frame) => `${frame.x},${frame.y}`)).size, WEAPON_ORDER.length);
+  assert.deepEqual(resolveWeaponIconFrame('basic_knife'), {
+    weaponId: 'basic_knife', x: 0, y: 0, w: 64, h: 64
+  });
+  assert.equal(resolveWeaponIconFrame('corrosive_hex').y, 128);
+});
+
+test('renderer gives a weapon gem its authored icon name and level-loss warning', () => {
+  const calls = [];
+  const renderer = new Renderer({
+    width: 800,
+    height: 600,
+    getContext: () => makeContext(calls)
+  });
+  renderer.weaponIconAtlas = { complete: true, naturalWidth: 320 };
+
+  renderer.drawGems([{
+    type: 'weapon',
+    weaponId: 'combat_knife',
+    weaponName: '棱镜战斗刃',
+    label: '棱镜战斗刃宝石',
+    x: 100,
+    y: 100,
+    width: 22,
+    height: 22,
+    color: '#ffcd54',
+    rotation: 0,
+    pickupPreview: {
+      tone: 'danger',
+      detail: '切换后 Lv.5 → Lv.2（下降 3）'
+    }
+  }]);
+
+  const iconCall = calls.find((call) => call.name === 'drawImage');
+  const labels = calls.filter((call) => call.name === 'fillText').map((call) => call.args[0]);
+  assert.deepEqual(iconCall.args.slice(1, 5), [64, 0, 64, 64]);
+  assert.ok(labels.includes('棱镜战斗刃宝石'));
+  assert.ok(labels.includes('切换后 Lv.5 → Lv.2（下降 3）'));
 });
 
 test('renderer sends slice enemies and boss to authored atlas renderer', () => {

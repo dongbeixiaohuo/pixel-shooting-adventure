@@ -2,7 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { applyPlayerDamage, projectileIntersectsTarget, resolveIncomingDamage, resolvePlayerProjectileHits } from '../js/game/combat-system.js';
-import { addGems, collectGems, createGemDrop, createWeaponGemDrop, getBossGemDrops, getEnemyGemDrops } from '../js/game/resource-system.js';
+import {
+  addGems,
+  collectGems,
+  createGemDrop,
+  createWeaponGemDrop,
+  getBossGemDrops,
+  getEnemyGemDrops,
+  getWeaponGemPickupPreview
+} from '../js/game/resource-system.js';
 
 test('shield charge absorbs one player hit before health is reduced', () => {
   const player = { health: 100, shieldCharges: 1, invulnerableMs: 0 };
@@ -88,6 +96,64 @@ test('weapon gems are collected without mutating currency inventory', () => {
   assert.equal(collected[0].weaponId, 'combat_knife');
   assert.deepEqual(gems, { normal: 0, ultimate: 0, advanced: 0, shield: 0 });
   assert.equal(gemsOnMap.length, 0);
+});
+
+test('weapon gem drops carry a readable weapon identity before pickup', () => {
+  const gem = createWeaponGemDrop(10, 10, 'combat_knife', () => 0);
+
+  assert.equal(gem.weaponName, '棱镜战斗刃');
+  assert.equal(gem.branchName, '奥术系');
+  assert.equal(gem.label, '棱镜战斗刃宝石');
+  assert.ok(Math.hypot(gem.vx, gem.vy) > 0);
+});
+
+test('common gems drift faster while rare and weapon drops keep a longer pickup window', () => {
+  const normal = createGemDrop(10, 10, 'normal', () => 0);
+  const relic = createGemDrop(10, 10, 'relic', () => 0);
+  const weapon = createWeaponGemDrop(10, 10, 'combat_knife', () => 0);
+
+  assert.ok(Math.hypot(normal.vx, normal.vy) > Math.hypot(relic.vx, relic.vy));
+  assert.ok(Math.hypot(normal.vx, normal.vy) > Math.hypot(weapon.vx, weapon.vy));
+});
+
+test('weapon gem preview warns when a different weapon will lower the equipped level', () => {
+  const newWeapon = getWeaponGemPickupPreview({
+    weaponId: 'combat_knife',
+    activeWeaponId: 'basic_knife',
+    weaponLevels: { basic_knife: 5, combat_knife: 1 },
+    unlockedWeapons: ['basic_knife']
+  });
+  assert.equal(newWeapon.mode, 'unlock');
+  assert.equal(newWeapon.currentLevel, 5);
+  assert.equal(newWeapon.targetLevel, 4);
+  assert.equal(newWeapon.levelDrop, 1);
+  assert.equal(newWeapon.tone, 'danger');
+  assert.equal(newWeapon.detail, '切换后 Lv.5 → Lv.4（下降 1）');
+
+  const ownedWeapon = getWeaponGemPickupPreview({
+    weaponId: 'combat_knife',
+    activeWeaponId: 'basic_knife',
+    weaponLevels: { basic_knife: 5, combat_knife: 2 },
+    unlockedWeapons: ['basic_knife', 'combat_knife']
+  });
+  assert.equal(ownedWeapon.mode, 'switch');
+  assert.equal(ownedWeapon.targetLevel, 2);
+  assert.equal(ownedWeapon.levelDrop, 3);
+  assert.equal(ownedWeapon.detail, '切换后 Lv.5 → Lv.2（下降 3）');
+});
+
+test('same weapon gem preview clearly promises conversion without a level loss', () => {
+  const preview = getWeaponGemPickupPreview({
+    weaponId: 'basic_knife',
+    activeWeaponId: 'basic_knife',
+    weaponLevels: { basic_knife: 5 },
+    unlockedWeapons: ['basic_knife']
+  });
+
+  assert.equal(preview.mode, 'convert');
+  assert.equal(preview.tone, 'safe');
+  assert.equal(preview.levelDrop, 0);
+  assert.match(preview.detail, /不切换/);
 });
 
 test('boss drops rotate weapon branch gems by boss tier', () => {

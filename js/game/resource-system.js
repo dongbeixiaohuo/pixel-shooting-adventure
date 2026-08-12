@@ -1,4 +1,4 @@
-import { rectsIntersect } from '../core/math.js';
+import { clamp, rectsIntersect } from '../core/math.js';
 import { WEAPONS, WEAPON_ORDER } from '../core/weapon-system.js';
 import { GEM_LABELS } from './narrative-data.js';
 import { GEM_META } from './world-data.js';
@@ -9,6 +9,7 @@ export function createGemDrop(x, y, type, random = Math.random) {
     throw new Error(`Unknown gem type: ${type}`);
   }
 
+  const drift = createGemDrift(meta.driftSpeed, random);
   return {
     type,
     x,
@@ -17,7 +18,8 @@ export function createGemDrop(x, y, type, random = Math.random) {
     height: meta.size,
     color: meta.color,
     rarity: meta.rarity ?? 'currency',
-    rotation: random() * Math.PI * 2
+    rotation: random() * Math.PI * 2,
+    ...drift
   };
 }
 
@@ -28,15 +30,67 @@ export function createWeaponGemDrop(x, y, weaponId, random = Math.random) {
   }
 
   const size = 22;
+  const drift = createGemDrift(36, random);
   return {
     type: 'weapon',
     weaponId,
+    weaponName: weapon.name,
+    branchName: weapon.branchName,
+    label: `${weapon.name}宝石`,
     x,
     y,
     width: size,
     height: size,
     color: weapon.branchColor ?? weapon.color,
-    rotation: random() * Math.PI * 2
+    rotation: random() * Math.PI * 2,
+    ...drift
+  };
+}
+
+function createGemDrift(speed, random) {
+  const angle = random() * Math.PI * 2;
+  return {
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed
+  };
+}
+
+export function getWeaponGemPickupPreview({
+  weaponId,
+  activeWeaponId,
+  weaponLevels = {},
+  unlockedWeapons = []
+}) {
+  const weapon = WEAPONS[weaponId];
+  if (!weapon) {
+    throw new Error(`Unknown weapon gem: ${weaponId}`);
+  }
+
+  const currentLevel = clamp(Math.floor(weaponLevels[activeWeaponId] ?? 1), 1, 5);
+  if (weaponId === activeWeaponId) {
+    return {
+      mode: 'convert',
+      tone: 'safe',
+      currentLevel,
+      targetLevel: currentLevel,
+      levelDrop: 0,
+      detail: `同武器 · 不切换 · 转化${GEM_LABELS.ultimate}`
+    };
+  }
+
+  const wasUnlocked = unlockedWeapons.includes(weaponId);
+  const storedLevel = clamp(Math.floor(weaponLevels[weaponId] ?? 1), 1, 5);
+  const targetLevel = wasUnlocked ? storedLevel : Math.max(1, currentLevel - 1);
+  const levelDrop = Math.max(0, currentLevel - targetLevel);
+  return {
+    mode: wasUnlocked ? 'switch' : 'unlock',
+    tone: levelDrop > 0 ? 'danger' : targetLevel > currentLevel ? 'gain' : 'neutral',
+    currentLevel,
+    targetLevel,
+    levelDrop,
+    detail: levelDrop > 0
+      ? `切换后 Lv.${currentLevel} → Lv.${targetLevel}（下降 ${levelDrop}）`
+      : `切换后 Lv.${currentLevel} → Lv.${targetLevel}`
   };
 }
 

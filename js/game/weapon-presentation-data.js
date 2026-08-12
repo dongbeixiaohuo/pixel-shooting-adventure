@@ -38,6 +38,18 @@ export const WEAPON_PRESENTATIONS = Object.freeze(Object.fromEntries(
   ])
 ));
 
+export function resolveWeaponIconFrame(weaponId) {
+  const safeWeaponId = WEAPON_PRESENTATIONS[weaponId] ? weaponId : 'basic_knife';
+  const index = WEAPON_PRESENTATION_ORDER.indexOf(safeWeaponId);
+  return {
+    weaponId: safeWeaponId,
+    x: (index % 5) * 64,
+    y: Math.floor(index / 5) * 64,
+    w: 64,
+    h: 64
+  };
+}
+
 export function resolvePlayerWeaponFrame(weaponId, pose = 'idle', phase = 0) {
   const safeWeaponId = WEAPON_PRESENTATIONS[weaponId] ? weaponId : 'basic_knife';
   const weaponIndex = WEAPON_PRESENTATION_ORDER.indexOf(safeWeaponId);

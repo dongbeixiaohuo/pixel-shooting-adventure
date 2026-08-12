@@ -17,7 +17,7 @@ import { updateGems, updateProjectiles } from './motion-system.js';
 import { CAMPAIGN_ENDING, GEM_LABELS, GAME_TITLE, HIDDEN_TRIAL_ENDING, getBossDeathLine, getChapterForLevel, getLevelIntroLine, getMemoryFragment } from './narrative-data.js';
 import { ParticleSystem } from './particle-system.js';
 import { Renderer } from './renderer.js';
-import { addGems as addGemReward, collectGems, createGemDrop, createWeaponGemDrop, getBossGemDrops, getEnemyGemDrops, getGemName } from './resource-system.js';
+import { addGems as addGemReward, collectGems, createGemDrop, createWeaponGemDrop, getBossGemDrops, getEnemyGemDrops, getGemName, getWeaponGemPickupPreview } from './resource-system.js';
 import { WORLD } from './world-data.js';
 import { AudioFeedback } from './audio-system.js';
 import { getMusicKeyForScene } from './music-data.js';
@@ -1526,6 +1526,12 @@ export class GameEngine {
   }
 
   applyWeaponGem(weaponId) {
+    const pickupPreview = getWeaponGemPickupPreview({
+      weaponId,
+      activeWeaponId: this.activeWeaponId,
+      weaponLevels: this.weaponLevels,
+      unlockedWeapons: this.unlockedWeapons
+    });
     const wasUnlocked = this.unlockedWeapons.includes(weaponId);
     const result = applyWeaponGemPickup(this, weaponId);
     this.cancelAttack();
@@ -1551,9 +1557,12 @@ export class GameEngine {
       return;
     }
 
+    const levelWarning = pickupPreview.levelDrop > 0
+      ? `（由 Lv.${pickupPreview.currentLevel} 下降 ${pickupPreview.levelDrop} 级）`
+      : '';
     this.setMessage(result.mode === 'unlock'
-      ? `新武器：${weapon.name}，继承锻造等级 Lv.${result.level}。`
-      : `切换武器：${weapon.name} Lv.${result.level}，已保存原有锻造等级。`, 1800);
+      ? `新武器：${weapon.name}，继承锻造等级 Lv.${result.level}${levelWarning}。`
+      : `切换武器：${weapon.name} Lv.${result.level}${levelWarning}，已保存原有锻造等级。`, 2200);
     this.queueAction('switchWeapon');
   }
 
@@ -2526,7 +2535,17 @@ export class GameEngine {
       playerProjectiles: this.playerProjectiles,
       enemyProjectiles: this.enemyProjectiles,
       enemies: this.enemies,
-      gemsOnMap: this.gemsOnMap,
+      gemsOnMap: this.gemsOnMap.map((gem) => gem.type === 'weapon'
+        ? {
+            ...gem,
+            pickupPreview: getWeaponGemPickupPreview({
+              weaponId: gem.weaponId,
+              activeWeaponId: this.activeWeaponId,
+              weaponLevels: this.weaponLevels,
+              unlockedWeapons: this.unlockedWeapons
+            })
+          }
+        : gem),
       boss: this.boss,
       deathVisuals: this.deathVisuals,
       particles: this.particles.particles,

@@ -39,6 +39,42 @@ test('nearby gems rotate and move toward the player', () => {
   assert.ok(gems[0].x < 80);
 });
 
+test('uncollected gems keep drifting and leave the map instead of becoming permanent clutter', () => {
+  const gems = [{
+    x: 400,
+    y: 300,
+    width: 12,
+    height: 12,
+    rotation: 0,
+    vx: 80,
+    vy: 0
+  }];
+  const distantPlayer = { x: 0, y: 0, width: 20, height: 20 };
+
+  updateGems(gems, 1000, distantPlayer);
+  assert.equal(gems[0].x, 480);
+
+  updateGems(gems, 5000, distantPlayer);
+  assert.equal(gems.length, 0);
+});
+
+test('gem magnetism overrides outward drift once the player enters pickup range', () => {
+  const gems = [{
+    x: 80,
+    y: 0,
+    width: 10,
+    height: 10,
+    rotation: 0,
+    vx: 120,
+    vy: 0
+  }];
+  const player = { x: 0, y: 0, width: 20, height: 20 };
+
+  updateGems(gems, 100, player);
+
+  assert.ok(gems[0].x < 80);
+});
+
 test('motion samples bounded trails, bottle height, and expiration callbacks', () => {
   const expired = [];
   const projectiles = [{
