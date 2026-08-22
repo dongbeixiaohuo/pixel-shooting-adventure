@@ -1,6 +1,9 @@
 export const LEADERBOARD_LIMIT = 10;
 export const RUN_TICKET_TTL_MS = 8 * 60 * 60 * 1000;
 export const SCORE_ARCHIVE_LIMIT = 500;
+export const TICKET_RATE_WINDOW_MS = 60 * 60 * 1000;
+export const DEVICE_TICKET_LIMIT = 20;
+export const IP_TICKET_LIMIT = 60;
 
 const WEEKLY_RULES = Object.freeze([
   Object.freeze({

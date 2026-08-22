@@ -81,6 +81,7 @@ export class GameEngine {
     this.pendingLeaderboardRun = null;
     this.pendingLeaderboardSubmission = null;
     this.profile = readPersistentProfile(this.storage);
+    this.savedLeaderboard = readSavedLeaderboard(this.storage);
     this.random = options.random ?? Math.random;
     this.audio = options.audio ?? new AudioFeedback();
     this.musicEnabled = this.profile.settings?.musicEnabled !== false;
@@ -109,6 +110,12 @@ export class GameEngine {
   }
 
   frame(timestamp) {
+    if (globalThis.document?.visibilityState === 'hidden') {
+      this.lastFrameAt = timestamp;
+      requestAnimationFrame((time) => this.frame(time));
+      return;
+    }
+
     const deltaMs = this.lastFrameAt ? Math.min(50, timestamp - this.lastFrameAt) : 16.67;
     this.lastFrameAt = timestamp;
     this.fps = this.fps * 0.9 + (1000 / deltaMs) * 0.1;
@@ -2358,9 +2365,10 @@ export class GameEngine {
     recordLongTermRun(profile, entry);
     this.persistCollectionProfile();
     this.ui?.updateLongTermChallenges?.(this.getLongTermState());
-    const entries = [entry, ...readSavedLeaderboard(this.storage)]
+    const entries = [entry, ...this.getSavedLeaderboard()]
       .sort((a, b) => b.score - a.score)
       .slice(0, PLAYER_LEADERBOARD_LIMIT);
+    this.savedLeaderboard = entries;
     writeSavedLeaderboard(this.storage, entries);
     this.ui?.updateStartLeaderboard?.(entries, 'local');
     if (this.leaderboardClient) {
@@ -2478,7 +2486,8 @@ export class GameEngine {
   }
 
   getSavedLeaderboard() {
-    return readSavedLeaderboard(this.storage);
+    this.savedLeaderboard ??= readSavedLeaderboard(this.storage);
+    return this.savedLeaderboard.map((entry) => ({ ...entry }));
   }
 
   getLeaderboardBuildLabel() {
@@ -2495,7 +2504,7 @@ export class GameEngine {
   }
 
   exportDiagnostics(download) {
-    const snapshot = this.getSnapshot();
+    const snapshot = this.getSnapshot({ includeArmory: true });
     if (!download) {
       console.log(`${GAME_TITLE} diagnostics`, snapshot);
       this.setMessage('诊断数据已输出到控制台。', 1200);
@@ -2511,7 +2520,7 @@ export class GameEngine {
     URL.revokeObjectURL(url);
   }
 
-  getSnapshot() {
+  getSnapshot(options = {}) {
     return {
       mode: this.mode,
       state: this.state,
@@ -2553,7 +2562,7 @@ export class GameEngine {
       rings: this.particles.rings,
       weaponEffects: this.weaponEffects.snapshot(),
       impact: { ...this.screenImpact },
-      armory: this.getArmoryState(),
+      armory: (options.includeArmory || this.armoryOpen) ? this.getArmoryState() : null,
       presentation: {
         cinematic: this.presentationMode,
         compactHud: this.presentationMode,
@@ -2775,10 +2784,7 @@ function readPersistentProfile(storage) {
         .filter(([weaponId, value]) => WEAPONS[weaponId] && Number.isFinite(value))
         .map(([weaponId, value]) => [weaponId, Math.max(0, Math.floor(value))])
     );
-    profile.hiddenRift = {
-      ...profile.hiddenRift,
-      ...(parsed.hiddenRift ?? {})
-    };
+    profile.hiddenRift = normalizeHiddenRiftState(parsed.hiddenRift);
     profile.campaign = {
       completions: normalizeProfileCount(parsed.campaign?.completions),
       bestScore: normalizeProfileCount(parsed.campaign?.bestScore),
@@ -2805,6 +2811,19 @@ function readPersistentProfile(storage) {
 
 function normalizeProfileCount(value) {
   return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+}
+
+function normalizeHiddenRiftState(value) {
+  const state = createHiddenRiftState();
+  if (!value || typeof value !== 'object') return state;
+
+  state.opened = value.opened === true;
+  state.progress = Math.min(state.requiredRelics, normalizeProfileCount(value.progress));
+  state.pity = Math.min(state.rarePityLimit, normalizeProfileCount(value.pity));
+  state.openedAtLevel = Number.isFinite(value.openedAtLevel) && value.openedAtLevel >= 1
+    ? Math.floor(value.openedAtLevel)
+    : null;
+  return state;
 }
 
 function createDeviceId() {

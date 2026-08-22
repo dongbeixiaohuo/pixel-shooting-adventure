@@ -38,6 +38,68 @@ test('player damage reports death when health reaches zero', () => {
   assert.equal(player.health, 0);
 });
 
+test('direct projectiles apply curse and shield multipliers to bosses', () => {
+  const boss = createMultiplierBoss();
+  const projectiles = [{
+    owner: 'player',
+    x: 0,
+    y: 0,
+    width: 8,
+    height: 8,
+    damage: 100,
+    pierceLeft: 1,
+    collides: true
+  }];
+
+  resolvePlayerProjectileHits({ projectiles, enemies: [], boss });
+
+  assert.equal(boss.health, 850);
+});
+
+test('blast damage applies curse and shield multipliers to bosses', () => {
+  const boss = createMultiplierBoss({ x: 40 });
+  const enemy = { x: 0, y: 0, width: 20, height: 20, health: 1000, maxHealth: 1000 };
+  const projectiles = [{
+    owner: 'player',
+    x: 0,
+    y: 0,
+    width: 8,
+    height: 8,
+    damage: 100,
+    pierceLeft: 1,
+    blastRadius: 100,
+    collides: true
+  }];
+
+  resolvePlayerProjectileHits({ projectiles, enemies: [enemy], boss });
+
+  assert.equal(boss.health, 913);
+});
+
+test('zone damage applies curse and shield multipliers to bosses', () => {
+  const boss = createMultiplierBoss();
+  const projectiles = [{
+    owner: 'player',
+    x: 0,
+    y: 0,
+    width: 8,
+    height: 8,
+    damage: 100,
+    pierceLeft: 1,
+    zoneRadius: 100,
+    zonePulseCount: 0,
+    zonePulseLimit: 1,
+    zoneTickMs: 100,
+    lastZonePulseAt: -Infinity,
+    ageMs: 1000,
+    collides: true
+  }];
+
+  resolvePlayerProjectileHits({ projectiles, enemies: [], boss });
+
+  assert.equal(boss.health, 850);
+});
+
 test('contact damage reports the hostile source that performed the attack', () => {
   const player = { x: 10, y: 10, width: 20, height: 20, health: 100, shieldCharges: 0, invulnerableMs: 0 };
   const enemy = { x: 12, y: 12, width: 20, height: 20, damage: 12 };
@@ -97,6 +159,22 @@ test('weapon gems are collected without mutating currency inventory', () => {
   assert.deepEqual(gems, { normal: 0, ultimate: 0, advanced: 0, shield: 0 });
   assert.equal(gemsOnMap.length, 0);
 });
+
+function createMultiplierBoss(overrides = {}) {
+  return {
+    x: 0,
+    y: 0,
+    width: 24,
+    height: 24,
+    health: 1000,
+    maxHealth: 1000,
+    curseMs: 1000,
+    damageTakenMultiplier: 2,
+    shieldActive: true,
+    shieldDamageReduction: 0.25,
+    ...overrides
+  };
+}
 
 test('weapon gem drops carry a readable weapon identity before pickup', () => {
   const gem = createWeaponGemDrop(10, 10, 'combat_knife', () => 0);

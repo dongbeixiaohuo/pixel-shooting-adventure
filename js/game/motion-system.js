@@ -88,14 +88,16 @@ function applyHoming(projectile, deltaMs, targets) {
   }
 
   const projectileCenter = getCenter(projectile);
-  const target = targets
-    .filter(Boolean)
-    .map((entity) => ({
-      entity,
-      distance: distance(projectileCenter, getCenter(entity))
-    }))
-    .filter((candidate) => candidate.distance <= range)
-    .sort((a, b) => a.distance - b.distance)[0]?.entity;
+  let target = null;
+  let nearestDistance = Infinity;
+  for (const entity of targets) {
+    if (!entity) continue;
+    const candidateDistance = distance(projectileCenter, getCenter(entity));
+    if (candidateDistance <= range && candidateDistance < nearestDistance) {
+      target = entity;
+      nearestDistance = candidateDistance;
+    }
+  }
 
   if (!target) {
     return;

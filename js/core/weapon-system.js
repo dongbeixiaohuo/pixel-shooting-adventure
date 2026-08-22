@@ -1483,7 +1483,8 @@ function createAttackMetadata(stats, options, maxLifeMs) {
 }
 
 function scaleDamage(value) {
-  return Math.max(0.25, Number(value.toFixed(2)));
+  const damage = Number(value);
+  return Number.isFinite(damage) ? Math.max(0.25, Number(damage.toFixed(2))) : 0.25;
 }
 
 export function tryEvolveWeapon(weaponId, level, catalysts = [], routeId = null) {
@@ -1537,88 +1538,40 @@ function getEvolution(weapon, routeId) {
   return weapon.evolutions?.find((evolution) => evolution.id === routeId) ?? null;
 }
 
+const DEFAULT_EVOLUTION_TRADEOFF = Object.freeze({
+  damageMultiplier: 1,
+  cooldownMultiplier: 1,
+  projectileCountBonus: 0,
+  sizeBonus: 0,
+  pierceBonus: 0,
+  blastRadiusBonus: 0,
+  returns: false
+});
+const EVOLUTION_TRADEOFFS = Object.freeze({
+  tempo: Object.freeze({ ...DEFAULT_EVOLUTION_TRADEOFF, damageMultiplier: 0.82, cooldownMultiplier: 0.68, projectileCountBonus: 1 }),
+  burst: Object.freeze({ ...DEFAULT_EVOLUTION_TRADEOFF, damageMultiplier: 1.35, cooldownMultiplier: 1.25, sizeBonus: 2, blastRadiusBonus: 12 }),
+  crit: Object.freeze({ ...DEFAULT_EVOLUTION_TRADEOFF, damageMultiplier: 1.18, cooldownMultiplier: 1.08, sizeBonus: 1 }),
+  control: Object.freeze({ ...DEFAULT_EVOLUTION_TRADEOFF, damageMultiplier: 0.92, cooldownMultiplier: 1.12, sizeBonus: 1, pierceBonus: 1, blastRadiusBonus: 6, returns: true }),
+  pierce: Object.freeze({ ...DEFAULT_EVOLUTION_TRADEOFF, damageMultiplier: 1.08, cooldownMultiplier: 1.14, pierceBonus: 3 })
+});
+
+const DEFAULT_MASTERY_TRADEOFF = Object.freeze({
+  damageMultiplier: 1,
+  cooldownMultiplier: 1,
+  projectileCountBonus: 0,
+  sizeBonus: 0,
+  pierceBonus: 0,
+  blastRadiusBonus: 0
+});
+const MASTERY_TRADEOFFS = Object.freeze({
+  overdrive: Object.freeze({ ...DEFAULT_MASTERY_TRADEOFF, damageMultiplier: 1.28, cooldownMultiplier: 1.18, sizeBonus: 1, blastRadiusBonus: 8 }),
+  stabilize: Object.freeze({ ...DEFAULT_MASTERY_TRADEOFF, damageMultiplier: 1.06, cooldownMultiplier: 0.82, pierceBonus: 1 })
+});
+
 function getEvolutionTradeoff(path) {
-  return {
-    tempo: {
-      damageMultiplier: 0.82,
-      cooldownMultiplier: 0.68,
-      projectileCountBonus: 1,
-      sizeBonus: 0,
-      pierceBonus: 0,
-      blastRadiusBonus: 0,
-      returns: false
-    },
-    burst: {
-      damageMultiplier: 1.35,
-      cooldownMultiplier: 1.25,
-      projectileCountBonus: 0,
-      sizeBonus: 2,
-      pierceBonus: 0,
-      blastRadiusBonus: 12,
-      returns: false
-    },
-    crit: {
-      damageMultiplier: 1.18,
-      cooldownMultiplier: 1.08,
-      projectileCountBonus: 0,
-      sizeBonus: 1,
-      pierceBonus: 0,
-      blastRadiusBonus: 0,
-      returns: false
-    },
-    control: {
-      damageMultiplier: 0.92,
-      cooldownMultiplier: 1.12,
-      projectileCountBonus: 0,
-      sizeBonus: 1,
-      pierceBonus: 1,
-      blastRadiusBonus: 6,
-      returns: true
-    },
-    pierce: {
-      damageMultiplier: 1.08,
-      cooldownMultiplier: 1.14,
-      projectileCountBonus: 0,
-      sizeBonus: 0,
-      pierceBonus: 3,
-      blastRadiusBonus: 0,
-      returns: false
-    }
-  }[path] ?? {
-    damageMultiplier: 1,
-    cooldownMultiplier: 1,
-    projectileCountBonus: 0,
-    sizeBonus: 0,
-    pierceBonus: 0,
-    blastRadiusBonus: 0,
-    returns: false
-  };
+  return EVOLUTION_TRADEOFFS[path] ?? DEFAULT_EVOLUTION_TRADEOFF;
 }
 
 function getMasteryTradeoff(masteryId) {
-  return {
-    overdrive: {
-      damageMultiplier: 1.28,
-      cooldownMultiplier: 1.18,
-      projectileCountBonus: 0,
-      sizeBonus: 1,
-      pierceBonus: 0,
-      blastRadiusBonus: 8
-    },
-    stabilize: {
-      damageMultiplier: 1.06,
-      cooldownMultiplier: 0.82,
-      projectileCountBonus: 0,
-      sizeBonus: 0,
-      pierceBonus: 1,
-      blastRadiusBonus: 0
-    }
-  }[masteryId] ?? {
-    damageMultiplier: 1,
-    cooldownMultiplier: 1,
-    projectileCountBonus: 0,
-    sizeBonus: 0,
-    pierceBonus: 0,
-    blastRadiusBonus: 0
-  };
+  return MASTERY_TRADEOFFS[masteryId] ?? DEFAULT_MASTERY_TRADEOFF;
 }

@@ -44,3 +44,23 @@ test('leaderboard client starts a ticketed run, loads boards, and submits one pr
   assert.equal(loaded.challenge.title, '连击猎场');
   assert.equal(submitted.entry.buildCode, 'PRISM-ABCD1234');
 });
+
+test('leaderboard client aborts a stalled request after its timeout', async () => {
+  const { LeaderboardClient } = await import(clientModuleUrl);
+  const client = new LeaderboardClient({
+    timeoutMs: 10,
+    fetchImpl: (_url, options = {}) => new Promise((_resolve, reject) => {
+      if (!options.signal) {
+        reject(new Error('missing abort signal'));
+        return;
+      }
+      options.signal.addEventListener('abort', () => {
+        const error = new Error('aborted');
+        error.name = 'AbortError';
+        reject(error);
+      }, { once: true });
+    })
+  });
+
+  await assert.rejects(() => client.load(), (error) => error.name === 'AbortError');
+});

@@ -60,8 +60,6 @@ function drawHiddenTrialField(ctx, state, width, height) {
   ctx.fillStyle = 'rgba(26, 5, 38, 0.2)';
   ctx.fillRect(0, 0, width, height);
   ctx.strokeStyle = '#f07cff';
-  ctx.shadowColor = '#f07cff';
-  ctx.shadowBlur = 10;
   ctx.lineWidth = 2;
   ctx.globalAlpha = 0.34;
   ctx.beginPath();
@@ -106,8 +104,6 @@ function drawEdgePulse(ctx, scene, animation, width, height) {
   ctx.globalAlpha = 0.06 + animation.pulse * 0.22;
   ctx.strokeStyle = p.accent;
   ctx.lineWidth = scene.stage >= 3 ? 3 : 2;
-  ctx.shadowBlur = scene.stage >= 3 ? 10 : 4;
-  ctx.shadowColor = p.accent;
   for (const [x1, y1, x2, y2] of [
     [0, 64, 120 + sway, 34],
     [width, 78, width - 124 - sway, 42],
@@ -126,8 +122,6 @@ function drawPollenDrift(ctx, scene, animation, width, height) {
   const p = scene.palette;
   ctx.save();
   ctx.fillStyle = p.accent;
-  ctx.shadowColor = p.accent;
-  ctx.shadowBlur = scene.stage >= 3 ? 8 : 4;
   forEachAmbient(scene, animation, width, height, (x, y, index) => {
     const size = index % 4 === 0 ? 4 : 2;
     ctx.globalAlpha = 0.18 + (index % 3) * 0.08;
@@ -148,8 +142,6 @@ function drawLifeAfterimages(ctx, scene, animation, width, height) {
   ctx.save();
   ctx.strokeStyle = p.accent;
   ctx.fillStyle = p.secondary;
-  ctx.shadowBlur = 8;
-  ctx.shadowColor = p.accent;
   forEachAmbient(scene, animation, width, height, (x, y, index) => {
     const radius = 5 + ((animation.frame + index) % 4) * 3;
     ctx.globalAlpha = 0.08 + scene.stage * 0.018;
@@ -165,13 +157,11 @@ function drawSolarDust(ctx, scene, animation, width, height) {
   const p = scene.palette;
   ctx.save();
   ctx.lineWidth = 2;
-  ctx.shadowBlur = 8;
   for (let index = 0; index < scene.ambientCount; index += 1) {
     const y = 38 + index * (height - 76) / Math.max(1, scene.ambientCount - 1);
     const x = (animation.scanOffset * 8 + index * 97) % (width + 80) - 40;
     ctx.globalAlpha = 0.12 + (index % 3) * 0.06;
     ctx.strokeStyle = index % 4 === 0 ? p.secondary : p.accent;
-    ctx.shadowColor = ctx.strokeStyle;
     ctx.beginPath();
     ctx.moveTo(x - 16, y + 6);
     ctx.lineTo(x + 18, y - 6);
@@ -185,8 +175,6 @@ function drawHeatShimmer(ctx, scene, animation, width, height) {
   ctx.save();
   ctx.strokeStyle = p.accent;
   ctx.fillStyle = p.secondary;
-  ctx.shadowBlur = 9;
-  ctx.shadowColor = p.accent;
   forEachAmbient(scene, animation, width, height, (x, y, index) => {
     const rise = (y - animation.ambientOffsetY * (1 + index % 2) + height) % height;
     ctx.globalAlpha = 0.12 + (index % 4) * 0.04;
@@ -205,8 +193,6 @@ function drawAnchorEchoes(ctx, scene, animation, width, height) {
   ctx.save();
   ctx.strokeStyle = p.accent;
   ctx.fillStyle = p.secondary;
-  ctx.shadowBlur = 8;
-  ctx.shadowColor = p.accent;
   for (const [index, anchor] of anchors.entries()) {
     const radius = 13 + ((animation.frame + index * 2) % 8) * 3;
     ctx.globalAlpha = 0.07 + scene.stage * 0.02;
@@ -226,8 +212,6 @@ function drawMemoryCurrent(ctx, scene, animation, width, height) {
   ctx.strokeStyle = p.accent;
   ctx.fillStyle = p.secondary;
   ctx.lineWidth = 2;
-  ctx.shadowBlur = 8;
-  ctx.shadowColor = p.accent;
   ctx.globalAlpha = 0.08 + scene.stage * 0.025;
   ctx.beginPath();
   for (const [index, point] of points.entries()) {
@@ -248,14 +232,12 @@ function drawMemoryCurrent(ctx, scene, animation, width, height) {
 function drawPolarStardust(ctx, scene, animation, width, height) {
   const p = scene.palette;
   ctx.save();
-  ctx.shadowBlur = 8;
   for (let index = 0; index < scene.ambientCount; index += 1) {
     const x = (index * 83 + animation.scanOffset * 5) % width;
     const top = index % 2 === 0;
     const travel = (animation.ambientOffsetY * (1 + index % 3)) % (height * 0.34);
     const y = top ? 30 + travel : height - 30 - travel;
     ctx.fillStyle = top ? p.accent : p.secondary;
-    ctx.shadowColor = ctx.fillStyle;
     ctx.globalAlpha = 0.14 + (index % 3) * 0.06;
     drawCanvasDiamond(ctx, x, y, index % 4 === 0 ? 5 : 3);
   }
@@ -266,8 +248,6 @@ function drawGateShift(ctx, scene, animation, width, height) {
   const p = scene.palette;
   ctx.save();
   ctx.fillStyle = p.secondary;
-  ctx.shadowBlur = 6;
-  ctx.shadowColor = p.secondary;
   for (let lane = 0; lane < 4; lane += 1) {
     const y = lane < 2 ? 48 + lane * 42 : height - 48 - (lane - 2) * 42;
     const direction = lane % 2 === 0 ? 1 : -1;
@@ -284,11 +264,9 @@ function drawGateShift(ctx, scene, animation, width, height) {
 function drawEntropyCinders(ctx, scene, animation, width, height) {
   const p = scene.palette;
   ctx.save();
-  ctx.shadowBlur = 10;
   forEachAmbient(scene, animation, width, height, (x, y, index) => {
     const rise = (y - animation.ambientOffsetY * (1.2 + index % 3 * 0.25) + height) % height;
     ctx.fillStyle = index % 5 === 0 ? p.secondary : index % 3 === 0 ? p.danger : p.accent;
-    ctx.shadowColor = ctx.fillStyle;
     ctx.globalAlpha = 0.16 + (index % 3) * 0.06;
     ctx.fillRect(x, rise, index % 4 === 0 ? 4 : 2, index % 4 === 0 ? 4 : 3);
   }, 0.8);
@@ -302,13 +280,11 @@ function drawProtocolScan(ctx, scene, animation, width, height) {
   ctx.fillStyle = p.secondary;
   const scanY = animation.scanOffset / 96 * height;
   ctx.fillRect(0, scanY, width, 2);
-  ctx.shadowBlur = 7;
   for (let index = 0; index < scene.ambientCount; index += 1) {
     const anchor = AMBIENT_ANCHORS[index];
     const x = anchor[0] / 400 * width + animation.ambientOffsetX * (index % 2 ? -1 : 1);
     const y = anchor[1] / 300 * height;
     ctx.fillStyle = index % 3 === 0 ? p.accent : index % 3 === 1 ? p.secondary : p.danger;
-    ctx.shadowColor = ctx.fillStyle;
     ctx.globalAlpha = 0.16;
     ctx.fillRect(Math.round(x), Math.round(y), 4 + index % 3 * 3, 3);
   }
@@ -318,10 +294,8 @@ function drawProtocolScan(ctx, scene, animation, width, height) {
 function drawNullShards(ctx, scene, animation, width, height) {
   const p = scene.palette;
   ctx.save();
-  ctx.shadowBlur = 10;
   forEachAmbient(scene, animation, width, height, (x, y, index) => {
     ctx.fillStyle = index % 5 === 0 ? p.danger : index % 2 === 0 ? p.accent : p.secondary;
-    ctx.shadowColor = ctx.fillStyle;
     ctx.globalAlpha = 0.12 + (index % 4) * 0.05;
     ctx.save();
     ctx.translate(x, y);
@@ -338,8 +312,6 @@ function drawBossInfluence(ctx, scene, animation, width, height) {
   ctx.globalAlpha = 0.1 + animation.pulse * 0.22;
   ctx.strokeStyle = p.danger;
   ctx.lineWidth = 4;
-  ctx.shadowBlur = 10;
-  ctx.shadowColor = p.danger;
   const inward = 52 + animation.structureShift * 7;
   for (const y of [height * 0.28, height * 0.72]) {
     ctx.beginPath();
@@ -357,8 +329,6 @@ function drawBossArenaPulse(ctx, scene, animation, width, height) {
   ctx.globalAlpha = 0.18 + animation.arenaInfluence * 0.34;
   ctx.strokeStyle = p.secondary;
   ctx.lineWidth = 2 + animation.arenaInfluence * 3;
-  ctx.shadowBlur = 16;
-  ctx.shadowColor = p.secondary;
   ctx.setLineDash([16, 24]);
   ctx.lineDashOffset = -animation.frame * 4;
   ctx.beginPath();

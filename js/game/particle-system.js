@@ -6,6 +6,7 @@ export class ParticleSystem {
     this.floaters = [];
     this.rings = [];
     this.maxParticles = 240;
+    this.particleCursor = 0;
   }
 
   burst(x, y, color, count = 12, options = {}) {
@@ -52,11 +53,7 @@ export class ParticleSystem {
   }
 
   emit(particle) {
-    if (this.particles.length >= this.maxParticles) {
-      this.particles.shift();
-    }
-
-    this.particles.push({
+    const nextParticle = {
       x: particle.x,
       y: particle.y,
       vx: particle.vx ?? 0,
@@ -65,7 +62,14 @@ export class ParticleSystem {
       color: particle.color ?? '#ffffff',
       lifeMs: particle.lifeMs ?? 500,
       maxLifeMs: particle.lifeMs ?? 500
-    });
+    };
+    if (this.particles.length >= this.maxParticles) {
+      this.particles[this.particleCursor] = nextParticle;
+      this.particleCursor = (this.particleCursor + 1) % this.maxParticles;
+      return;
+    }
+
+    this.particles.push(nextParticle);
   }
 
   text(x, y, value, color = '#ffffff') {
@@ -97,6 +101,7 @@ export class ParticleSystem {
     }
 
     this.particles = this.particles.filter((particle) => particle.lifeMs > 0);
+    if (this.particles.length < this.maxParticles) this.particleCursor = 0;
     this.floaters = this.floaters.filter((floater) => floater.lifeMs > 0);
     this.rings = this.rings.filter((ring) => ring.lifeMs > 0);
   }

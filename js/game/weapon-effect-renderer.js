@@ -76,7 +76,7 @@ export function drawWeaponProjectile(ctx, projectile, options = {}) {
   }
 
   drawProjectileTrail(ctx, projectile);
-  drawer(ctx, projectile);
+  drawer(ctx, projectile, options);
   return true;
 }
 
@@ -126,6 +126,11 @@ export function drawWeaponEffects(ctx, effects = [], layer = 'combat') {
   }
 }
 
+function setProjectileShadow(ctx, blur, color, options) {
+  ctx.shadowBlur = options.reducedEffects ? 0 : blur;
+  ctx.shadowColor = color;
+}
+
 function drawProjectileTrail(ctx, projectile) {
   const maxSegments = projectile.trailMaxSegments ?? 0;
   const samples = Array.isArray(projectile.trail) ? projectile.trail.slice(-maxSegments) : [];
@@ -146,12 +151,11 @@ function drawProjectileTrail(ctx, projectile) {
   ctx.restore();
 }
 
-function drawRuneBlade(ctx, projectile) {
+function drawRuneBlade(ctx, projectile, options = {}) {
   withProjectileTransform(ctx, projectile, () => {
     const size = Math.max(15, projectile.width * 3.8) * (projectile.visualScale ?? 1);
     ctx.rotate((projectile.ageMs ?? 0) / 95);
-    ctx.shadowBlur = 12;
-    ctx.shadowColor = projectile.color;
+    setProjectileShadow(ctx, 12, projectile.color, options);
     ctx.fillStyle = projectile.color;
     ctx.strokeStyle = WHITE;
     ctx.lineWidth = 1.5;
@@ -210,7 +214,7 @@ function drawPrismCrescent(ctx, projectile) {
   ctx.restore();
 }
 
-function drawSunLance(ctx, projectile) {
+function drawSunLance(ctx, projectile, options = {}) {
   if (projectile.shape === 'radius') {
     drawRadialBurst(ctx, { ...projectileCenter(projectile), radius: projectile.radius, lifeRatio: 1 }, '#ffb84a', 8);
     return;
@@ -221,8 +225,7 @@ function drawSunLance(ctx, projectile) {
     : { x: projectile.endX, y: projectile.endY };
   ctx.save();
   ctx.lineCap = 'round';
-  ctx.shadowBlur = 16;
-  ctx.shadowColor = '#ffb84a';
+  setProjectileShadow(ctx, 16, '#ffb84a', options);
   ctx.strokeStyle = '#ff8a3d';
   ctx.lineWidth = 9;
   drawLine(ctx, start.x, start.y, end.x, end.y);
@@ -256,11 +259,10 @@ function drawEchoSaw(ctx, projectile) {
   });
 }
 
-function drawFangPellet(ctx, projectile) {
+function drawFangPellet(ctx, projectile, options = {}) {
   withProjectileTransform(ctx, projectile, () => {
     const size = Math.max(9, projectile.width * 2.4);
-    ctx.shadowBlur = 9;
-    ctx.shadowColor = projectile.color;
+    setProjectileShadow(ctx, 9, projectile.color, options);
     ctx.fillStyle = projectile.color;
     ctx.strokeStyle = WHITE;
     ctx.lineWidth = 1.5;
@@ -270,11 +272,10 @@ function drawFangPellet(ctx, projectile) {
   });
 }
 
-function drawPulseBolt(ctx, projectile) {
+function drawPulseBolt(ctx, projectile, options = {}) {
   withProjectileTransform(ctx, projectile, () => {
     const size = Math.max(7, projectile.width * 1.8) * (projectile.visualScale ?? 1);
-    ctx.shadowBlur = 10;
-    ctx.shadowColor = projectile.color;
+    setProjectileShadow(ctx, 10, projectile.color, options);
     ctx.fillStyle = projectile.color;
     ctx.fillRect(-size, -size * 0.55, size, size * 1.1);
     ctx.fillStyle = WHITE;
@@ -287,7 +288,7 @@ function drawPulseBolt(ctx, projectile) {
   });
 }
 
-function drawVoidShard(ctx, projectile) {
+function drawVoidShard(ctx, projectile, options = {}) {
   withProjectileTransform(ctx, projectile, () => {
     const size = Math.max(9, projectile.width * 2.4);
     ctx.save();
@@ -297,8 +298,7 @@ function drawVoidShard(ctx, projectile) {
     ctx.lineWidth = 3;
     polygon(ctx, [[size, -2], [1, -size * 0.7], [-size, -2], [-2, size * 0.76]], false, true);
     ctx.restore();
-    ctx.shadowBlur = 14;
-    ctx.shadowColor = projectile.color;
+    setProjectileShadow(ctx, 14, projectile.color, options);
     ctx.fillStyle = INK;
     ctx.strokeStyle = projectile.color;
     ctx.lineWidth = 3;
@@ -309,11 +309,10 @@ function drawVoidShard(ctx, projectile) {
   });
 }
 
-function drawThunderArrow(ctx, projectile) {
+function drawThunderArrow(ctx, projectile, options = {}) {
   withProjectileTransform(ctx, projectile, () => {
     const length = Math.max(24, projectile.height * 3.2) * (projectile.visualScale ?? 1);
-    ctx.shadowBlur = 13;
-    ctx.shadowColor = projectile.color;
+    setProjectileShadow(ctx, 13, projectile.color, options);
     ctx.strokeStyle = WHITE;
     ctx.lineWidth = 3;
     drawLine(ctx, -length * 0.55, 0, length * 0.45, 0);
@@ -330,12 +329,11 @@ function drawThunderArrow(ctx, projectile) {
   });
 }
 
-function drawChronoShell(ctx, projectile) {
+function drawChronoShell(ctx, projectile, options = {}) {
   withProjectileTransform(ctx, projectile, () => {
     const length = Math.max(24, projectile.width * 2.3);
     const radius = Math.max(7, projectile.height * 0.55);
-    ctx.shadowBlur = 18;
-    ctx.shadowColor = projectile.color;
+    setProjectileShadow(ctx, 18, projectile.color, options);
     ctx.strokeStyle = projectile.color;
     ctx.fillStyle = INK;
     ctx.lineWidth = 5;
@@ -361,12 +359,11 @@ function drawChronoShell(ctx, projectile) {
   });
 }
 
-function drawLotusPetal(ctx, projectile) {
+function drawLotusPetal(ctx, projectile, options = {}) {
   withProjectileTransform(ctx, projectile, () => {
     const size = Math.max(11, projectile.height * 1.8);
     ctx.rotate((projectile.spiralPhase ?? 0) * 0.22);
-    ctx.shadowBlur = 12;
-    ctx.shadowColor = '#b56cff';
+    setProjectileShadow(ctx, 12, '#b56cff', options);
     ctx.fillStyle = projectile.color;
     ctx.strokeStyle = '#d6a8ff';
     ctx.lineWidth = 1.5;
@@ -396,7 +393,7 @@ function drawMeteor(ctx, projectile) {
   });
 }
 
-function drawPrismBeam(ctx, projectile) {
+function drawPrismBeam(ctx, projectile, options = {}) {
   const direction = projectile.direction ?? { x: 1, y: 0 };
   const directionLength = Math.hypot(direction.x, direction.y) || 1;
   const unit = { x: direction.x / directionLength, y: direction.y / directionLength };
@@ -412,8 +409,7 @@ function drawPrismBeam(ctx, projectile) {
   const edgeOffset = Math.max(3, thickness * 0.34);
   ctx.save();
   ctx.lineCap = 'butt';
-  ctx.shadowBlur = 24;
-  ctx.shadowColor = '#96fff0';
+  setProjectileShadow(ctx, 24, '#96fff0', options);
   ctx.globalAlpha = 0.26 * pulse;
   ctx.strokeStyle = '#96fff0';
   ctx.lineWidth = thickness * 1.65;
@@ -472,11 +468,10 @@ function drawRuneZone(ctx, projectile) {
   ctx.restore();
 }
 
-function drawSpirit(ctx, projectile) {
+function drawSpirit(ctx, projectile, options = {}) {
   withProjectileTransform(ctx, projectile, () => {
     const size = Math.max(9, projectile.width * 0.75);
-    ctx.shadowBlur = 15;
-    ctx.shadowColor = projectile.color;
+    setProjectileShadow(ctx, 15, projectile.color, options);
     ctx.fillStyle = projectile.color;
     ctx.beginPath();
     ctx.arc(size * 0.3, 0, size, Math.PI * 0.35, Math.PI * 1.65);
@@ -505,7 +500,7 @@ function drawSpiritBolt(ctx, projectile) {
   });
 }
 
-function drawHexBottle(ctx, projectile) {
+function drawHexBottle(ctx, projectile, options = {}) {
   const center = projectileCenter(projectile);
   ctx.save();
   ctx.globalAlpha = 0.25;
@@ -517,8 +512,7 @@ function drawHexBottle(ctx, projectile) {
   withProjectileTransform(ctx, projectile, () => {
     const width = Math.max(10, projectile.width * 1.8);
     const height = Math.max(15, projectile.height * 1.9);
-    ctx.shadowBlur = 12;
-    ctx.shadowColor = projectile.color;
+    setProjectileShadow(ctx, 12, projectile.color, options);
     ctx.fillStyle = '#17321d';
     ctx.strokeStyle = WHITE;
     ctx.lineWidth = 1.5;

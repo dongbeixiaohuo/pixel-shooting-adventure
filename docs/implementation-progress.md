@@ -38,7 +38,7 @@
 - 原创 WAV：75 条，其中武器音效 45 条、共享反馈音效 24 条、循环背景音乐 6 首。
 - 战场背景：11 张 1536x1024 GPT Image 母图、55 张 400x300 递进像素场景、最多 48 色、严格 2x2 像素网格、11 类世界时间环境动态。
 - 结局内容：1 个战役结局、1 个隐藏结局；隐藏试炼共 3 阶段，最终 Boss 为 `裂隙锚点 洛恩`，使用独立 `rift_trial` 攻击规则。
-- 自动测试：359 项，当前全部通过。
+- 自动测试：387 项，当前全部通过。
 
 ## Boss 发布级视觉进度
 
@@ -122,7 +122,7 @@ npm run balance:measure
 
 - 结局/试炼专项：10 passed，0 failed；另有战场裂隙层绘制断言纳入背景测试。
 - `npm audit --audit-level=low`：0 vulnerabilities。
-- `npm test`：359 passed，0 failed。
+- `npm test`：387 passed，0 failed。
 - `npm run build`：生成 `dist/server/index.js`、完整 `dist/client`、D1 hosting 配置和迁移。
 - `npm run qa:mobile`：390x844 与 844x390 两个视口均为 7 个触控按钮、0 重叠、0 横向溢出；画布采样 81 色，双指移动与发射同时有效。
 - `assets:backgrounds`：11 kits，55 scenes，单张 400x300、最多 48 色、严格 2x2 像素网格；生成全战役五阶段联络图。

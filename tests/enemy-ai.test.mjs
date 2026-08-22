@@ -69,6 +69,16 @@ test('support healing affects nearby enemies and caps at max health', () => {
   assert.equal(far.health, 50);
 });
 
+test('support healing measures range from entity centers', () => {
+  const source = { x: 0, y: 0, width: 200, height: 20 };
+  const nearby = { x: 190, y: 0, width: 20, height: 20, health: 50, maxHealth: 100 };
+
+  const healed = healNearbyEnemies(source, [source, nearby]);
+
+  assert.equal(healed, 1);
+  assert.equal(nearby.health, 62);
+});
+
 test('sniper enemy telegraphs before firing', () => {
   const enemies = [{
     type: 'sniper',

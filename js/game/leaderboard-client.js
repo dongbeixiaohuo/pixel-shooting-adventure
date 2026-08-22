@@ -3,6 +3,7 @@ export class LeaderboardClient {
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
     this.endpoint = options.endpoint ?? '/api/leaderboard';
     this.runsEndpoint = options.runsEndpoint ?? '/api/runs';
+    this.timeoutMs = Number.isFinite(options.timeoutMs) ? Math.max(0, options.timeoutMs) : 10000;
   }
 
   async load(board = 'weekly') {
@@ -38,10 +39,24 @@ export class LeaderboardClient {
     }
 
     const { endpoint = this.endpoint, ...requestOptions } = options;
-    const response = await this.fetchImpl(endpoint, requestOptions);
-    if (!response.ok) {
-      throw new Error(`Leaderboard request failed: ${response.status ?? 'unknown'}`);
+    const controller = !requestOptions.signal && globalThis.AbortController
+      ? new AbortController()
+      : null;
+    const timeoutId = controller && this.timeoutMs > 0
+      ? setTimeout(() => controller.abort(), this.timeoutMs)
+      : null;
+
+    try {
+      const response = await this.fetchImpl(endpoint, {
+        ...requestOptions,
+        ...(controller ? { signal: controller.signal } : {})
+      });
+      if (!response.ok) {
+        throw new Error(`Leaderboard request failed: ${response.status ?? 'unknown'}`);
+      }
+      return response.json();
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
     }
-    return response.json();
   }
 }

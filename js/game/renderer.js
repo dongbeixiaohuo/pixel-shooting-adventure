@@ -5,6 +5,8 @@ import { getBossSprite, getEnemySprite, getPlayerSprite } from './sprite-assets.
 import { drawWeaponEffects, drawWeaponProjectile, drawWeaponProjectileLinks } from './weapon-effect-renderer.js';
 import { resolvePlayerWeaponFrame, resolveWeaponIconFrame } from './weapon-presentation-data.js';
 
+const REDUCED_EFFECT_ENTITY_THRESHOLD = 48;
+
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -16,10 +18,19 @@ export class Renderer {
     this.characterSprites = new CharacterSpriteRenderer();
     this.playerWeaponAtlas = createImage('assets/sprites/player-weapons.png');
     this.weaponIconAtlas = createImage('assets/sprites/weapon-icons.png');
+    this.backgroundGradients = new Map();
+    this.focusGradient = null;
+    this.reducedEffects = false;
   }
 
   render(state) {
     const { ctx } = this;
+    this.reducedEffects = (
+      state.enemyProjectiles.length
+      + state.playerProjectiles.length
+      + state.enemies.length
+      + state.gemsOnMap.length
+    ) >= REDUCED_EFFECT_ENTITY_THRESHOLD;
     const impactRatio = state.impact?.remainingMs > 0
       ? clamp(state.impact.remainingMs / Math.max(1, state.impact.durationMs), 0, 1)
       : 0;
@@ -67,10 +78,16 @@ export class Renderer {
     const authoredBackground = this.battlefieldBackgrounds?.draw(ctx, state, width, height) ?? false;
 
     if (!authoredBackground) {
-      const gradient = ctx.createLinearGradient(0, 0, width, height);
-      gradient.addColorStop(0, theme.backgroundA);
-      gradient.addColorStop(0.58, '#12152c');
-      gradient.addColorStop(1, theme.backgroundB);
+      const gradientKey = `${width}:${height}:${theme.backgroundA}:${theme.backgroundB}`;
+      this.backgroundGradients ??= new Map();
+      let gradient = this.backgroundGradients.get(gradientKey);
+      if (!gradient) {
+        gradient = ctx.createLinearGradient(0, 0, width, height);
+        gradient.addColorStop(0, theme.backgroundA);
+        gradient.addColorStop(0.58, '#12152c');
+        gradient.addColorStop(1, theme.backgroundB);
+        this.backgroundGradients.set(gradientKey, gradient);
+      }
       ctx.fillStyle = gradient;
       ctx.fillRect(0, 0, width, height);
 
@@ -137,9 +154,15 @@ export class Renderer {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    const vignette = ctx.createRadialGradient(x, y, 80, x, y, Math.max(width, height) * 0.72);
-    vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    vignette.addColorStop(1, state.presentation?.cinematic ? 'rgba(0, 0, 0, 0.42)' : 'rgba(0, 0, 0, 0.22)');
+    const cinematic = Boolean(state.presentation?.cinematic);
+    const gradientKey = `${x}:${y}:${width}:${height}:${cinematic}`;
+    let vignette = this.focusGradient?.key === gradientKey ? this.focusGradient.value : null;
+    if (!vignette) {
+      vignette = ctx.createRadialGradient(x, y, 80, x, y, Math.max(width, height) * 0.72);
+      vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      vignette.addColorStop(1, cinematic ? 'rgba(0, 0, 0, 0.42)' : 'rgba(0, 0, 0, 0.22)');
+      this.focusGradient = { key: gradientKey, value: vignette };
+    }
     ctx.fillStyle = vignette;
     ctx.fillRect(0, 0, width, height);
     ctx.restore();
@@ -261,7 +284,7 @@ export class Renderer {
   }
 
   drawPlayerProjectile(projectile) {
-    drawWeaponProjectile(this.ctx, projectile);
+    drawWeaponProjectile(this.ctx, projectile, { reducedEffects: this.reducedEffects });
   }
 
   drawEnemyProjectile(projectile) {
@@ -275,7 +298,7 @@ export class Renderer {
     ctx.translate(projectile.x + projectile.width / 2, projectile.y + projectile.height / 2);
     ctx.rotate(angle);
 
-    ctx.shadowBlur = 14;
+    ctx.shadowBlur = this.reducedEffects ? 0 : 14;
     ctx.shadowColor = coreColor;
     ctx.fillStyle = '#21040a';
     ctx.strokeStyle = '#fff1d6';
@@ -314,7 +337,7 @@ export class Renderer {
       ctx.save();
       ctx.translate(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2);
       if (!authored) {
-        ctx.shadowBlur = enemy.rank === 'elite' ? 18 : 8;
+        ctx.shadowBlur = this.reducedEffects ? 0 : enemy.rank === 'elite' ? 18 : 8;
         ctx.shadowColor = sprite.glow ?? enemy.color;
         ctx.save();
         ctx.translate(0, layout.centerY);
@@ -391,7 +414,7 @@ export class Renderer {
       ctx.save();
       ctx.translate(gem.x + gem.width / 2, gem.y + gem.height / 2);
       ctx.rotate(gem.rotation);
-      ctx.shadowBlur = 8;
+      ctx.shadowBlur = this.reducedEffects ? 0 : 8;
       ctx.shadowColor = gem.color;
 
       if (gem.type === 'weapon') {

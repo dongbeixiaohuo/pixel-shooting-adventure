@@ -121,11 +121,12 @@ export function resolvePlayerProjectileHits(options) {
     ) {
       hit = true;
       recordProjectileHit(bullet, boss);
-      boss.health -= bullet.damage;
+      const damage = getProjectileDamageAgainstEnemy(boss, bullet.damage);
+      boss.health -= damage;
       bullet.pierceLeft -= 1;
-      onDamageText?.(boss, bullet.damage, bullet);
-      onWeaponHit?.({ projectile: bullet, target: boss, damage: bullet.damage });
-      onImpactEffect?.({ kind: 'weapon_hit', target: boss, projectile: bullet, damage: bullet.damage });
+      onDamageText?.(boss, damage, bullet);
+      onWeaponHit?.({ projectile: bullet, target: boss, damage });
+      onImpactEffect?.({ kind: 'weapon_hit', target: boss, projectile: bullet, damage });
       applyDirectProjectileEffects(boss, bullet, onImpactEffect);
       applyChainDamage({
         projectile: bullet,
@@ -434,8 +435,9 @@ function applyBlastDamage({
   }
 
   if (boss && boss !== source && !bossDefeated && getCenterDistance(source, boss) <= radius) {
-    boss.health -= splashDamage;
-    onDamageText?.(boss, splashDamage);
+    const damage = getProjectileDamageAgainstEnemy(boss, splashDamage);
+    boss.health -= damage;
+    onDamageText?.(boss, damage);
     if (boss.health <= 0) {
       bossDefeated = true;
       onBossDefeated?.(boss);
@@ -496,8 +498,9 @@ function applyZoneDamage({
   }
 
   if (boss && !bossDefeated && getCenterDistance(projectile, boss) <= radius) {
-    boss.health -= projectile.damage;
-    onDamageText?.(boss, projectile.damage);
+    const damage = getProjectileDamageAgainstEnemy(boss, projectile.damage);
+    boss.health -= damage;
+    onDamageText?.(boss, damage);
     onImpactEffect?.({ kind: 'zone', source: projectile, target: boss, projectile });
     applyDirectProjectileEffects(boss, projectile, onImpactEffect);
     if (boss.health <= 0) {

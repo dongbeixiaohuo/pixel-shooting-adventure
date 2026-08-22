@@ -1135,10 +1135,11 @@ export function createEnemyShot(enemy, player, speed, damage, color, size = 7) {
 
 export function healNearbyEnemies(source, enemies, onHealText) {
   let healed = 0;
+  const sourceCenter = getEntityCenter(source);
 
   for (const enemy of enemies) {
     if (enemy === source) continue;
-    if (distance(source, enemy) < 110) {
+    if (distance(sourceCenter, getEntityCenter(enemy)) < 110) {
       const before = enemy.health;
       enemy.health = Math.min(enemy.maxHealth, enemy.health + 12);
       if (enemy.health > before) {
@@ -1153,8 +1154,8 @@ export function healNearbyEnemies(source, enemies, onHealText) {
 
 function getEntityCenter(entity) {
   return {
-    x: entity.x + entity.width / 2,
-    y: entity.y + entity.height / 2
+    x: entity.x + (entity.width ?? 0) / 2,
+    y: entity.y + (entity.height ?? 0) / 2
   };
 }
 

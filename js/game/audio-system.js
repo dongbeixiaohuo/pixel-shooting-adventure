@@ -25,6 +25,7 @@ const REVEAL_FREQUENCIES = {
   summon: 740,
   curse: 250
 };
+const AUDIO_HISTORY_LIMIT = 200;
 
 export class AudioFeedback {
   constructor(options = {}) {
@@ -194,6 +195,9 @@ export class AudioFeedback {
 
   playCue(name, frequency, durationSeconds, gainValue) {
     this.history.push({ name, frequency, durationSeconds });
+    if (this.history.length > AUDIO_HISTORY_LIMIT) {
+      this.history.splice(0, this.history.length - AUDIO_HISTORY_LIMIT);
+    }
     if (!this.enabled || !this.context) return false;
 
     const now = this.context.currentTime ?? 0;

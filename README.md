@@ -26,7 +26,9 @@ http://localhost:5173
 
 也可以双击 `start-complete-game.bat`，它会打开浏览器并启动本地服务。
 
-`npm run serve` 会同时提供游戏静态文件、`/api/runs` 赛程票和 `/api/leaderboard` 共享榜单接口。榜单默认写入 `.data/leaderboard.json`；部署同一个服务实例的玩家会读取同一份周榜/总榜 Top10。无法连接 API 时，浏览器自动退回 LocalStorage 本地榜单。公开站点使用 D1 持久化同一套接口。
+`npm run serve` 会同时提供游戏静态文件、`/api/runs` 赛程票和 `/api/leaderboard` 共享榜单接口。榜单默认写入 `.data/leaderboard.json`；部署同一个服务实例的玩家会读取同一份周榜/总榜 Top10。领票按设备限制为每小时 20 次，并叠加每个客户端 IP 每小时 60 次的上限。无法连接 API 时，浏览器自动退回 LocalStorage 本地榜单。公开站点使用 D1 持久化同一套接口。
+
+本地服务默认只监听 `127.0.0.1`。确需让局域网设备访问时，可先设置 `$env:HOST = '0.0.0.0'` 再运行 `npm run serve`。
 
 ## 测试
 
@@ -34,7 +36,7 @@ http://localhost:5173
 npm test
 ```
 
-当前工作区验证基线为 359 项测试全部通过。
+当前工作区验证基线为 387 项测试全部通过。
 
 测试覆盖当前规则层和遭遇生成：
 

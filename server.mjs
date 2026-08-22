@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { dirname, extname, join, resolve, sep } from 'node:path';
+import { dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
+  DEVICE_TICKET_LIMIT,
+  IP_TICKET_LIMIT,
   SCORE_ARCHIVE_LIMIT,
+  TICKET_RATE_WINDOW_MS,
   calculateWeeklyRankScore,
   createBuildCode,
   createRuleError,
@@ -18,6 +21,8 @@ import {
 
 const MODULE_ROOT = dirname(fileURLToPath(import.meta.url));
 const BODY_LIMIT = 32 * 1024;
+const PUBLIC_FILES = new Set(['index.html', 'style.css']);
+const PUBLIC_DIRECTORIES = ['assets/', 'js/'];
 const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.html': 'text/html; charset=utf-8',
@@ -57,6 +62,10 @@ export function createGameServer(options = {}) {
       }
       await serveStaticFile(url.pathname, response, rootDir);
     } catch (error) {
+      if (response.headersSent) {
+        response.destroy();
+        return;
+      }
       sendJson(response, error.statusCode ?? 500, {
         error: error.statusCode ? error.message : '服务器暂时无法处理请求。'
       });
@@ -85,15 +94,22 @@ class LeaderboardStore {
     return sortLeaderboardEntries(this.entries, board, challenge.id);
   }
 
-  async start(payload) {
+  async start(payload, clientIp = 'unknown') {
     await this.load();
     const now = this.now();
-    const ticket = createRunTicket(payload, { now, runId: this.createId() });
+    const ticket = {
+      ...createRunTicket(payload, { now, runId: this.createId() }),
+      clientIp: normalizeClientIp(clientIp)
+    };
     const recentDeviceTickets = this.tickets.filter((candidate) => (
       candidate.deviceId === ticket.deviceId
-      && candidate.issuedAt >= now - 60 * 60 * 1000
+      && candidate.issuedAt >= now - TICKET_RATE_WINDOW_MS
     ));
-    if (recentDeviceTickets.length >= 20) {
+    const recentIpTickets = this.tickets.filter((candidate) => (
+      candidate.clientIp === ticket.clientIp
+      && candidate.issuedAt >= now - TICKET_RATE_WINDOW_MS
+    ));
+    if (recentDeviceTickets.length >= DEVICE_TICKET_LIMIT || recentIpTickets.length >= IP_TICKET_LIMIT) {
       throw createRuleError(429, '该设备创建赛程过于频繁，请稍后重试。');
     }
     this.tickets = [ticket, ...this.tickets]
@@ -120,13 +136,14 @@ class LeaderboardStore {
       .sort((left, right) => right.score - left.score || left.createdAt - right.createdAt)
       .slice(0, SCORE_ARCHIVE_LIMIT);
     await this.persist();
+    const entries = await this.list('weekly');
+    const rankIndex = entries.findIndex((candidate) => candidate.id === entry.id);
     return {
       entry,
-      rank: sortLeaderboardEntries(this.entries, 'weekly', entry.challengeId)
-        .findIndex((candidate) => candidate.id === entry.id) + 1,
+      rank: rankIndex >= 0 ? rankIndex + 1 : null,
       board: 'weekly',
       challenge: this.getChallenge(),
-      entries: await this.list('weekly')
+      entries
     };
   }
 
@@ -136,7 +153,7 @@ class LeaderboardStore {
       return;
     }
 
-    this.loading = (async () => {
+    const loading = (async () => {
       try {
         const parsed = JSON.parse(await readFile(this.dataFile, 'utf8'));
         const storedEntries = Array.isArray(parsed) ? parsed : parsed.entries;
@@ -146,14 +163,26 @@ class LeaderboardStore {
           : [];
         this.tickets = storedTickets.map(normalizeStoredTicket).filter(Boolean);
       } catch (error) {
-        if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) {
+        if (error instanceof SyntaxError) {
+          try {
+            await rename(this.dataFile, `${this.dataFile}.corrupt-${this.now()}`);
+          } catch (renameError) {
+            if (renameError.code !== 'ENOENT') throw renameError;
+          }
+        } else if (error.code !== 'ENOENT') {
           throw error;
         }
         this.entries = [];
         this.tickets = [];
       }
     })();
-    await this.loading;
+    this.loading = loading;
+    try {
+      await loading;
+    } catch (error) {
+      if (this.loading === loading) this.loading = null;
+      throw error;
+    }
   }
 
   async persist() {
@@ -162,7 +191,7 @@ class LeaderboardStore {
       entries: this.entries,
       tickets: this.tickets
     }, null, 2);
-    this.writeQueue = this.writeQueue.then(async () => {
+    this.writeQueue = this.writeQueue.catch(() => {}).then(async () => {
       await mkdir(dirname(this.dataFile), { recursive: true });
       const temporaryFile = `${this.dataFile}.tmp`;
       await writeFile(temporaryFile, snapshot, 'utf8');
@@ -178,7 +207,7 @@ async function handleRunRequest(request, response, store) {
     sendJson(response, 405, { error: '不支持该请求方式。' });
     return;
   }
-  sendJson(response, 201, await store.start(await readJsonBody(request)));
+  sendJson(response, 201, await store.start(await readJsonBody(request), getRequestClientIp(request)));
 }
 
 async function handleLeaderboardRequest(request, response, store, url) {
@@ -241,6 +270,7 @@ function normalizeStoredTicket(ticket) {
     runId: ticket.runId,
     mode: ticket.mode === 'survival' ? 'survival' : 'normal',
     deviceId: sanitizeText(ticket.deviceId, 80, 'anonymous-device'),
+    clientIp: normalizeClientIp(ticket.clientIp),
     challengeId: typeof ticket.challengeId === 'string'
       ? ticket.challengeId
       : getWeeklyChallenge(issuedAt).id,
@@ -251,6 +281,7 @@ function normalizeStoredTicket(ticket) {
 }
 
 async function readJsonBody(request) {
+  validateJsonRequest(request);
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
@@ -269,20 +300,34 @@ async function readJsonBody(request) {
 }
 
 async function serveStaticFile(pathname, response, rootDir) {
-  const requestedPath = pathname === '/' ? '/index.html' : decodeURIComponent(pathname);
+  let requestedPath;
+  try {
+    requestedPath = pathname === '/' ? '/index.html' : decodeURIComponent(pathname);
+  } catch (error) {
+    if (error instanceof URIError) throw httpError(400, '请求路径编码无效。');
+    throw error;
+  }
   const filePath = resolve(rootDir, `.${requestedPath}`);
   const rootPrefix = rootDir.endsWith(sep) ? rootDir : `${rootDir}${sep}`;
   if (filePath !== rootDir && !filePath.startsWith(rootPrefix)) {
     throw httpError(403, '禁止访问该路径。');
   }
 
+  const publicPath = relative(rootDir, filePath).split(sep).join('/');
+  if (!PUBLIC_FILES.has(publicPath) && !PUBLIC_DIRECTORIES.some((prefix) => publicPath.startsWith(prefix))) {
+    throw httpError(404, '文件不存在。');
+  }
+
+  let fileHandle;
   try {
-    const details = await stat(filePath);
+    fileHandle = await open(filePath, 'r');
+    const details = await fileHandle.stat();
     if (!details.isFile()) {
       throw httpError(404, '文件不存在。');
     }
   } catch (error) {
-    if (error.code === 'ENOENT') {
+    await fileHandle?.close().catch(() => {});
+    if (error.code === 'ENOENT' || error.code === 'EISDIR') {
       throw httpError(404, '文件不存在。');
     }
     throw error;
@@ -290,15 +335,17 @@ async function serveStaticFile(pathname, response, rootDir) {
 
   response.writeHead(200, {
     'content-type': MIME_TYPES[extname(filePath).toLowerCase()] ?? 'application/octet-stream',
-    'cache-control': 'no-cache'
+    'cache-control': 'no-cache',
+    'x-content-type-options': 'nosniff'
   });
-  createReadStream(filePath).pipe(response);
+  await pipeline(fileHandle.createReadStream(), response);
 }
 
 function sendJson(response, statusCode, payload) {
   response.writeHead(statusCode, {
     'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store'
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff'
   });
   response.end(JSON.stringify(payload));
 }
@@ -315,11 +362,39 @@ function httpError(statusCode, message) {
   return error;
 }
 
+function validateJsonRequest(request) {
+  const contentType = request.headers['content-type'] ?? '';
+  if (!/^application\/json(?:\s*;|$)/i.test(contentType)) {
+    throw httpError(415, '请求必须使用 application/json。');
+  }
+
+  const origin = request.headers.origin;
+  if (!origin) return;
+  try {
+    if (new URL(origin).host !== request.headers.host) {
+      throw httpError(403, '禁止跨站提交成绩。');
+    }
+  } catch (error) {
+    if (error.statusCode) throw error;
+    throw httpError(403, '禁止跨站提交成绩。');
+  }
+}
+
+function getRequestClientIp(request) {
+  return normalizeClientIp(request.socket?.remoteAddress);
+}
+
+function normalizeClientIp(value) {
+  const normalized = String(value ?? '').trim();
+  return normalized ? normalized.slice(0, 64) : 'unknown';
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT) || 5173;
+  const host = process.env.HOST || '127.0.0.1';
   const dataFile = process.env.PRISM_LEADERBOARD_FILE || join(MODULE_ROOT, '.data', 'leaderboard.json');
   const server = createGameServer({ rootDir: MODULE_ROOT, dataFile });
-  server.listen(port, '0.0.0.0', () => {
-    console.log(`棱镜纪元服务已启动：http://localhost:${port}`);
+  server.listen(port, host, () => {
+    console.log(`棱镜纪元服务已启动：http://${host}:${port}`);
   });
 }

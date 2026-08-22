@@ -587,6 +587,19 @@ test('basic knife follows its authored damage and multishot growth curve', () =>
   assert.ok(bullets[1].vy > 0);
 });
 
+test('projectile damage stays finite when an invalid damage scale reaches the builder', () => {
+  const [projectile] = createProjectiles({
+    weaponId: 'basic_knife',
+    level: 1,
+    origin: { x: 100, y: 200 },
+    direction: { x: 1, y: 0 },
+    owner: 'player',
+    damageScale: Number.NaN
+  });
+
+  assert.equal(projectile.damage, 0.25);
+});
+
 test('weapon families fire distinct projectile patterns beyond renamed stats', () => {
   const scatter = createProjectiles({
     weaponId: 'scatter_fang',
@@ -1058,6 +1071,24 @@ test('particle system supports shockwaves for readable high-impact hits', () => 
   assert.equal(particles.rings.length, 0);
 });
 
+test('particle replacement avoids shifting the full array at capacity', () => {
+  const particles = new ParticleSystem();
+  particles.maxParticles = 2;
+  particles.emit({ x: 0, y: 0 });
+  particles.emit({ x: 1, y: 0 });
+  let shifts = 0;
+  particles.particles.shift = function shift() {
+    shifts += 1;
+    return Array.prototype.shift.call(this);
+  };
+
+  particles.emit({ x: 2, y: 0 });
+
+  assert.equal(shifts, 0);
+  assert.equal(particles.particles.length, 2);
+  assert.equal(particles.particles.some((particle) => particle.x === 2), true);
+});
+
 test('audio feedback records distinct cues for shooting, impacts, and build highlights', () => {
   const audio = new AudioFeedback({ contextFactory: () => null });
 
@@ -1075,6 +1106,18 @@ test('audio feedback records distinct cues for shooting, impacts, and build high
     'reveal:impact',
     'reveal:shimmer'
   ]);
+});
+
+test('audio feedback keeps a bounded diagnostic cue history', () => {
+  const audio = new AudioFeedback({ contextFactory: () => null });
+
+  for (let index = 0; index < 300; index += 1) {
+    audio.playCue(`cue-${index}`, 440, 0.05, 0.05);
+  }
+
+  assert.equal(audio.history.length, 200);
+  assert.equal(audio.history[0].name, 'cue-100');
+  assert.equal(audio.history.at(-1).name, 'cue-299');
 });
 
 test('game engine routes charge thresholds and pulse followups into layered weapon audio', () => {
@@ -1230,6 +1273,31 @@ test('weapon ownership and hidden rift progress persist across game instances', 
 
   assert.ok(second.unlockedWeapons.includes('starfall_staff'));
   assert.equal(second.hiddenRift.progress, 1);
+});
+
+test('persistent hidden rift ignores invalid stored counters and flags', () => {
+  const storage = createMemoryStorage();
+  storage.setItem('prism-era-collection-profile-v1', JSON.stringify({
+    hiddenRift: {
+      opened: 'yes',
+      progress: -8,
+      requiredRelics: 0,
+      pity: 'bad',
+      rarePityLimit: -1,
+      openedAtLevel: 'bad'
+    }
+  }));
+
+  const engine = makePersistentGameEngine(storage);
+
+  assert.deepEqual(engine.hiddenRift, {
+    opened: false,
+    progress: 0,
+    requiredRelics: 3,
+    pity: 0,
+    rarePityLimit: 4,
+    openedAtLevel: null
+  });
 });
 
 test('duplicate weapon gems build permanent resonance for the collection', () => {
@@ -1404,6 +1472,31 @@ test('armory state exposes unlocked, locked, rarity, and leaderboard build data'
   assert.ok(armory.weapons.some((weapon) => weapon.id === 'singularity_lotus' && !weapon.unlocked && weapon.displayName === '未解锁武器'));
   assert.ok(armory.leaderboard.length >= 3);
   assert.ok(armory.leaderboard[0].build.includes('末秒炮'));
+});
+
+test('closed armory snapshots skip armory rebuilds and repeated leaderboard reads', () => {
+  let reads = 0;
+  const storage = {
+    getItem() {
+      reads += 1;
+      return null;
+    },
+    setItem() {}
+  };
+  const engine = makePersistentGameEngine(storage);
+  const readsAfterConstruction = reads;
+
+  const first = engine.getSnapshot();
+  const second = engine.getSnapshot();
+
+  assert.equal(first.armory, null);
+  assert.equal(second.armory, null);
+  assert.equal(reads, readsAfterConstruction);
+
+  engine.armoryOpen = true;
+  assert.equal(engine.getSnapshot().armory.weapons.length, WEAPON_ORDER.length);
+  assert.equal(engine.getSnapshot().armory.weapons.length, WEAPON_ORDER.length);
+  assert.equal(reads, readsAfterConstruction);
 });
 
 test('armory state exposes illustration metadata for every weapon card', () => {
@@ -2450,6 +2543,57 @@ test('frames advance death visuals after game over but not while paused', () => 
     engine.frame(180);
     assert.equal(engine.deathVisuals[0].visual.elapsedMs, 40);
   } finally {
+    if (previousRequestAnimationFrame) {
+      globalThis.requestAnimationFrame = previousRequestAnimationFrame;
+    } else {
+      delete globalThis.requestAnimationFrame;
+    }
+  }
+});
+
+test('hidden document frames skip game work while keeping the loop scheduled', () => {
+  const engine = Object.create(GameEngine.prototype);
+  let workCalls = 0;
+  let scheduledFrames = 0;
+  engine.lastFrameAt = 0;
+  engine.fps = 0;
+  engine.state = 'menu';
+  engine.deathVisuals = [];
+  engine.handleGlobalInput = () => { workCalls += 1; };
+  engine.areGameplayControlsEnabled = () => false;
+  engine.getSnapshot = () => {
+    workCalls += 1;
+    return { armory: null };
+  };
+  engine.renderer = { render() { workCalls += 1; } };
+  engine.ui = {
+    updateHud() { workCalls += 1; },
+    updateArmory() { workCalls += 1; },
+    updateDiagnostics() { workCalls += 1; }
+  };
+  engine.input = {
+    releaseVirtualControls() { workCalls += 1; },
+    endFrame() { workCalls += 1; }
+  };
+
+  const previousDocument = globalThis.document;
+  const previousRequestAnimationFrame = globalThis.requestAnimationFrame;
+  globalThis.document = { visibilityState: 'hidden' };
+  globalThis.requestAnimationFrame = () => {
+    scheduledFrames += 1;
+    return 0;
+  };
+  try {
+    engine.frame(100);
+    assert.equal(workCalls, 0);
+    assert.equal(scheduledFrames, 1);
+    assert.equal(engine.lastFrameAt, 100);
+  } finally {
+    if (previousDocument) {
+      globalThis.document = previousDocument;
+    } else {
+      delete globalThis.document;
+    }
     if (previousRequestAnimationFrame) {
       globalThis.requestAnimationFrame = previousRequestAnimationFrame;
     } else {
