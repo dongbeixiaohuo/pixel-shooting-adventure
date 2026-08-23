@@ -1616,6 +1616,45 @@ test('curve, return, split, and homing updates are deterministic and one-shot', 
   assertClose(angleDelta(Math.atan2(homing.vy, homing.vx), homingAngle), 0);
 });
 
+test('a zero-delay return redirects once even when no frame time elapses', () => {
+  const returning = spawnFixture(ATTACK_PRIMITIVE.RETURN, {
+    speed: 100,
+    returnAfterMs: 0,
+    returnSpeed: 120,
+    lifeMs: 1800,
+    size: 10
+  }).entities[0];
+  returning.x += 30;
+  returning.y -= 40;
+  const before = {
+    x: returning.x,
+    y: returning.y,
+    ageMs: returning.ageMs,
+    lifeMs: returning.lifeMs
+  };
+  const expectedAngle = Math.atan2(
+    returning.sourceSnapshot.y - (returning.y + returning.height / 2),
+    returning.sourceSnapshot.x - (returning.x + returning.width / 2)
+  );
+
+  updateHostileAttackEntity(returning, 0, { x: 0, y: 0, width: 20, height: 20 });
+
+  assert.equal(returning.motionPhase, 'return');
+  assertClose(Math.hypot(returning.vx, returning.vy), 120, 1e-7);
+  assertClose(angleDelta(Math.atan2(returning.vy, returning.vx), expectedAngle), 0);
+  assert.deepEqual({
+    x: returning.x,
+    y: returning.y,
+    ageMs: returning.ageMs,
+    lifeMs: returning.lifeMs
+  }, before);
+
+  const redirectedVelocity = { vx: returning.vx, vy: returning.vy };
+  returning.sourceSnapshot = { x: 9999, y: 9999 };
+  updateHostileAttackEntity(returning, 0, { x: -9999, y: -9999, width: 20, height: 20 });
+  assert.deepEqual({ vx: returning.vx, vy: returning.vy }, redirectedVelocity);
+});
+
 test('life ending before or at split wins and advances only to the life boundary', () => {
   const parent = spawnFixture(ATTACK_PRIMITIVE.SPLIT, {
     speed: 180,

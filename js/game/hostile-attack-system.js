@@ -702,11 +702,13 @@ function advanceHoming(entity, durationMs, player) {
 }
 
 function advancePrimitive(entity, durationMs, player) {
+  if (entity.primitive === ATTACK_PRIMITIVE.RETURN) {
+    advanceReturn(entity, durationMs);
+    return;
+  }
   if (durationMs <= 0) return;
   if (entity.primitive === ATTACK_PRIMITIVE.CURVE) {
     advanceCurve(entity, durationMs);
-  } else if (entity.primitive === ATTACK_PRIMITIVE.RETURN) {
-    advanceReturn(entity, durationMs);
   } else if (entity.primitive === ATTACK_PRIMITIVE.HOMING) {
     advanceHoming(entity, durationMs, player);
   } else {
