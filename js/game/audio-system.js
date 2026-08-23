@@ -157,7 +157,12 @@ export class AudioFeedback {
     }
     this.lastPlayedAt.set(key, now);
 
-    const frequency = HOSTILE_CUE_FREQUENCIES[counter]?.[cueStage] ?? 260;
+    const counterFrequencies = Object.hasOwn(HOSTILE_CUE_FREQUENCIES, counter)
+      ? HOSTILE_CUE_FREQUENCIES[counter]
+      : null;
+    const frequency = counterFrequencies && Object.hasOwn(counterFrequencies, cueStage)
+      ? counterFrequencies[cueStage]
+      : 260;
     const durationSeconds = cueStage === 'telegraph' ? 0.1 : 0.07;
     return this.playCue(key, frequency, durationSeconds, 0.045);
   }

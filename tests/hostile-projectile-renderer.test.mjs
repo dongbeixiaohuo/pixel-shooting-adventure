@@ -114,7 +114,7 @@ test('all six telegraph kinds draw real geometry with bounded charge presentatio
     width: 4, x1: 0, y1: 0, x2: 100, y2: 100
   });
   assert.equal(end.strokes[0].alpha, 0.9);
-  assert.equal(end.strokes[0].lineWidth, 5);
+  assert.equal(end.strokes[0].lineWidth, 6);
 
   const fullCircle = createRecordingContext();
   const reducedCircle = createRecordingContext();
@@ -124,6 +124,22 @@ test('all six telegraph kinds draw real geometry with bounded charge presentatio
   assert.ok(fullCircle.arcs.length > reducedCircle.arcs.length, 'full effects add the growing charge ring');
   assert.ok(fullCircle.fills.some((entry) => entry.style === 'rgba(184,108,255,0.18)'));
   assert.ok(fullCircle.lineDashes.some((dash) => dash.length > 0), 'reposition uses a grid/boundary dash');
+});
+
+test('known telegraph counters keep their contract stroke while unknown counters may use authored color', () => {
+  const known = createRecordingContext();
+  new HostileProjectileRenderer(known.ctx).drawTelegraph({
+    kind: 'line', counterKind: 'parry', color: '#ff00ff', ageMs: 0, chargeMs: 100,
+    x1: 0, y1: 0, x2: 100, y2: 100
+  });
+  assert.equal(known.strokes[0].style, '#7ffcff');
+
+  const fallback = createRecordingContext();
+  new HostileProjectileRenderer(fallback.ctx).drawTelegraph({
+    kind: 'line', counterKind: 'unknown', color: '#12ab34', ageMs: 0, chargeMs: 100,
+    x1: 0, y1: 0, x2: 100, y2: 100
+  });
+  assert.equal(fallback.strokes[0].style, '#12ab34');
 });
 
 test('invalid telegraph geometry skips safely and always restores canvas state', () => {
@@ -239,6 +255,21 @@ test('glyph stroke extents and reposition grid stay inside even a two-pixel coll
     assert.ok(point.y <= entity.y + entity.height - halfStroke + 1e-9);
   }
   assert.ok(recorder.strokes.length >= 2, 'reposition keeps an internal grid as well as its boundary');
+});
+
+test('candidate-6 uses a bounded round join so its right tip stroke stays inside collision bounds', () => {
+  const recorder = createRecordingContext();
+  const entity = { ...BASE_ATTACK, visualKind: 'candidate-6' };
+  assert.equal(new HostileProjectileRenderer(recorder.ctx).drawAttack(entity, { reducedEffects: true }), true);
+  const stroke = recorder.strokes[0];
+  assert.equal(stroke.lineJoin, 'round');
+  const halfStroke = stroke.lineWidth / 2;
+  for (const point of recorder.paths[0].points) {
+    assert.ok(point.x >= entity.x + halfStroke - 1e-9);
+    assert.ok(point.x <= entity.x + entity.width - halfStroke + 1e-9);
+    assert.ok(point.y >= entity.y + halfStroke - 1e-9);
+    assert.ok(point.y <= entity.y + entity.height - halfStroke + 1e-9);
+  }
 });
 
 test('trail drawing is bounded, mutation-free, and reduced effects never enable blur', () => {
@@ -381,6 +412,7 @@ function createRecordingContext() {
     fillStyle: '',
     strokeStyle: '',
     lineWidth: 1,
+    lineJoin: 'miter',
     shadowBlur: 0,
     shadowColor: '',
     save() { state.saveCount += 1; },
@@ -414,6 +446,7 @@ function createRecordingContext() {
       state.strokes.push({
         style: target.strokeStyle,
         lineWidth: target.lineWidth,
+        lineJoin: target.lineJoin,
         alpha: target.globalAlpha,
         role: 'path'
       });

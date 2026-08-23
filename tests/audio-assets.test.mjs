@@ -149,6 +149,7 @@ test('hostile cues encode counter and stage with independent 120ms throttles', (
   assert.equal(audio.playHostileCue('reposition', 'release'), false);
   assert.equal(audio.playHostileCue('unknown', 'telegraph'), false);
   assert.equal(audio.playHostileCue('parry', 'warning'), false);
+  assert.equal(audio.playHostileCue('parry', 'toString'), false);
   assert.deepEqual(audio.history.map(({ name, frequency, durationSeconds }) => ({ name, frequency, durationSeconds })), [
     { name: 'hostile:parry:telegraph', frequency: 880, durationSeconds: 0.1 },
     { name: 'hostile:parry:release', frequency: 1040, durationSeconds: 0.07 },
@@ -157,15 +158,16 @@ test('hostile cues encode counter and stage with independent 120ms throttles', (
     { name: 'hostile:reposition:telegraph', frequency: 240, durationSeconds: 0.1 },
     { name: 'hostile:reposition:release', frequency: 190, durationSeconds: 0.07 },
     { name: 'hostile:unknown:telegraph', frequency: 260, durationSeconds: 0.1 },
-    { name: 'hostile:parry:warning', frequency: 260, durationSeconds: 0.07 }
+    { name: 'hostile:parry:warning', frequency: 260, durationSeconds: 0.07 },
+    { name: 'hostile:parry:toString', frequency: 260, durationSeconds: 0.07 }
   ]);
 
   now += 119;
   audio.playHostileCue('parry', 'telegraph');
-  assert.equal(audio.history.length, 8);
+  assert.equal(audio.history.length, 9);
   now += 1;
   audio.playHostileCue('parry', 'telegraph');
-  assert.equal(audio.history.length, 9);
+  assert.equal(audio.history.length, 10);
 });
 
 test('hostile cue synthesis uses the authored gain and survives non-finite or rewound clocks without spam', () => {

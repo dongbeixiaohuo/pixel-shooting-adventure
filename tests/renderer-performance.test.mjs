@@ -165,16 +165,20 @@ test('renderer dispatches hostile telegraphs without duplicating legacy entries'
   };
   const enemyHostile = { kind: 'circle', x: 100, y: 100, radius: 20 };
   const bossHostile = { kind: 'cone', x1: 20, y1: 20, leftX: 80, leftY: 10, rightX: 70, rightY: 80 };
+  const legacyShared = {
+    type: 'line', kind: 'line', ageMs: 10, chargeMs: 100, color: '#abc', width: 2,
+    x1: 0, y1: 0, x2: 20, y2: 20
+  };
 
   renderer.drawTelegraphs({
     enemies: [{
-      telegraph: { type: 'line', ageMs: 10, chargeMs: 100, color: '#abc', width: 2, x1: 0, y1: 0, x2: 20, y2: 20 },
+      telegraph: legacyShared,
       familyTelegraphs: [],
-      attackTelegraphs: [enemyHostile]
+      attackTelegraphs: [legacyShared, enemyHostile, bossHostile]
     }],
     boss: {
       telegraphs: [{ type: 'line', ageMs: 10, chargeMs: 100, color: '#def', width: 2, x1: 0, y1: 20, x2: 20, y2: 0 }],
-      attackTelegraphs: [bossHostile]
+      attackTelegraphs: [bossHostile, enemyHostile, bossHostile]
     }
   });
 
@@ -183,6 +187,55 @@ test('renderer dispatches hostile telegraphs without duplicating legacy entries'
     { telegraph: bossHostile, options: { reducedEffects: false } }
   ]);
   assert.equal(recorder.strokeCount, 2, 'the two legacy line telegraphs still draw exactly once');
+});
+
+test('renderer hostile integration treats missing snapshot arrays as empty collections', () => {
+  const recorder = createContextRecorder();
+  const renderer = Object.create(Renderer.prototype);
+  renderer.ctx = recorder.ctx;
+  renderer.width = 800;
+  renderer.height = 600;
+  renderer.reducedEffects = false;
+  renderer.hostileProjectileRenderer = { drawTelegraph() {}, drawEdgeIndicator() {} };
+
+  assert.doesNotThrow(() => renderer.drawTelegraphs({}));
+  assert.doesNotThrow(() => renderer.drawProjectiles());
+  assert.doesNotThrow(() => renderer.drawHostileEdgeIndicators());
+
+  const received = [];
+  renderer.drawBackground = () => {};
+  renderer.drawFocusField = () => {};
+  renderer.drawGems = (items) => received.push(['gems', items]);
+  renderer.drawProjectiles = (items) => received.push(['projectiles', items]);
+  renderer.drawEnemies = (items) => received.push(['enemies', items]);
+  renderer.drawDeathVisuals = (items) => received.push(['deaths', items]);
+  renderer.drawPlayer = () => {};
+  renderer.drawParticles = (...items) => received.push(['particles', ...items]);
+  renderer.drawHostileEdgeIndicators = (items) => received.push(['edges', items]);
+  renderer.drawScreenImpact = () => {};
+
+  const state = {
+    ...createRenderState(),
+    enemyProjectiles: undefined,
+    playerProjectiles: undefined,
+    enemies: undefined,
+    gemsOnMap: undefined,
+    weaponEffects: undefined,
+    deathVisuals: undefined,
+    particles: undefined,
+    floaters: undefined,
+    rings: undefined
+  };
+  assert.doesNotThrow(() => renderer.render(state));
+  assert.deepEqual(received, [
+    ['gems', []],
+    ['projectiles', []],
+    ['enemies', []],
+    ['deaths', []],
+    ['projectiles', []],
+    ['particles', [], [], []],
+    ['edges', []]
+  ]);
 });
 
 test('renderer draws hostile edge indicators after enemy and boss world entities', () => {

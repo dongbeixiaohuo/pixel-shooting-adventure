@@ -27,11 +27,20 @@ export class Renderer {
 
   render(state) {
     const { ctx } = this;
+    const enemyProjectiles = Array.isArray(state.enemyProjectiles) ? state.enemyProjectiles : [];
+    const playerProjectiles = Array.isArray(state.playerProjectiles) ? state.playerProjectiles : [];
+    const enemies = Array.isArray(state.enemies) ? state.enemies : [];
+    const gemsOnMap = Array.isArray(state.gemsOnMap) ? state.gemsOnMap : [];
+    const weaponEffects = Array.isArray(state.weaponEffects) ? state.weaponEffects : [];
+    const deathVisuals = Array.isArray(state.deathVisuals) ? state.deathVisuals : [];
+    const particles = Array.isArray(state.particles) ? state.particles : [];
+    const floaters = Array.isArray(state.floaters) ? state.floaters : [];
+    const rings = Array.isArray(state.rings) ? state.rings : [];
     this.reducedEffects = (
-      state.enemyProjectiles.length
-      + state.playerProjectiles.length
-      + state.enemies.length
-      + state.gemsOnMap.length
+      enemyProjectiles.length
+      + playerProjectiles.length
+      + enemies.length
+      + gemsOnMap.length
     ) >= REDUCED_EFFECT_ENTITY_THRESHOLD;
     const impactRatio = state.impact?.remainingMs > 0
       ? clamp(state.impact.remainingMs / Math.max(1, state.impact.durationMs), 0, 1)
@@ -44,20 +53,20 @@ export class Renderer {
     ctx.translate(offsetX, offsetY);
     this.drawBackground(state);
     this.drawFocusField(state);
-    drawWeaponEffects(ctx, state.weaponEffects ?? [], 'ground');
+    drawWeaponEffects(ctx, weaponEffects, 'ground');
     this.drawTelegraphs(state);
-    this.drawGems(state.gemsOnMap);
-    this.drawProjectiles(state.enemyProjectiles);
-    this.drawEnemies(state.enemies);
+    this.drawGems(gemsOnMap);
+    this.drawProjectiles(enemyProjectiles);
+    this.drawEnemies(enemies);
     if (state.boss) this.drawBoss(state.boss);
-    this.drawDeathVisuals(state.deathVisuals ?? []);
-    drawWeaponProjectileLinks(ctx, state.playerProjectiles);
-    this.drawProjectiles(state.playerProjectiles);
-    drawWeaponEffects(ctx, state.weaponEffects ?? [], 'combat');
+    this.drawDeathVisuals(deathVisuals);
+    drawWeaponProjectileLinks(ctx, playerProjectiles);
+    this.drawProjectiles(playerProjectiles);
+    drawWeaponEffects(ctx, weaponEffects, 'combat');
     this.drawPlayer(state.player);
-    drawWeaponEffects(ctx, state.weaponEffects ?? [], 'player');
-    this.drawParticles(state.particles, state.floaters, state.rings);
-    this.drawHostileEdgeIndicators(state.enemyProjectiles);
+    drawWeaponEffects(ctx, weaponEffects, 'player');
+    this.drawParticles(particles, floaters, rings);
+    this.drawHostileEdgeIndicators(enemyProjectiles);
     ctx.restore();
     this.drawScreenImpact(state.impact);
   }
@@ -247,17 +256,22 @@ export class Renderer {
     ctx.restore();
   }
 
-  drawTelegraphs(state) {
+  drawTelegraphs(state = {}) {
+    const enemies = Array.isArray(state?.enemies) ? state.enemies : [];
+    const bossTelegraphs = Array.isArray(state?.boss?.telegraphs) ? state.boss.telegraphs : [];
+    const bossAttackTelegraphs = Array.isArray(state?.boss?.attackTelegraphs)
+      ? state.boss.attackTelegraphs
+      : [];
     const telegraphs = [
-      ...state.enemies.map((enemy) => enemy.telegraph).filter(Boolean),
-      ...state.enemies.flatMap((enemy) => enemy.familyTelegraphs ?? []),
-      ...(state.boss?.telegraphs ?? [])
+      ...enemies.map((enemy) => enemy?.telegraph).filter(Boolean),
+      ...enemies.flatMap((enemy) => Array.isArray(enemy?.familyTelegraphs) ? enemy.familyTelegraphs : []),
+      ...bossTelegraphs
     ];
     const legacyTelegraphs = new Set(telegraphs);
-    const hostileTelegraphs = [
-      ...state.enemies.flatMap((enemy) => enemy.attackTelegraphs ?? []),
-      ...(state.boss?.attackTelegraphs ?? [])
-    ].filter((telegraph) => telegraph && !legacyTelegraphs.has(telegraph));
+    const hostileTelegraphs = [...new Set([
+      ...enemies.flatMap((enemy) => Array.isArray(enemy?.attackTelegraphs) ? enemy.attackTelegraphs : []),
+      ...bossAttackTelegraphs
+    ])].filter((telegraph) => telegraph && !legacyTelegraphs.has(telegraph));
 
     for (const telegraph of telegraphs) {
       if (telegraph.type !== 'line') continue;
@@ -287,7 +301,8 @@ export class Renderer {
     }
   }
 
-  drawProjectiles(projectiles) {
+  drawProjectiles(projectiles = []) {
+    if (!Array.isArray(projectiles)) return;
     for (const projectile of projectiles) {
       if (projectile.owner === 'enemy') {
         this.drawEnemyProjectile(projectile);
@@ -342,6 +357,7 @@ export class Renderer {
   }
 
   drawHostileEdgeIndicators(projectiles = []) {
+    if (!Array.isArray(projectiles)) return;
     const viewport = { x: 0, y: 0, width: this.width, height: this.height };
     for (const projectile of projectiles) {
       if (projectile?.hostileAttack !== true) continue;

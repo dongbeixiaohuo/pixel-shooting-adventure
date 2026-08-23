@@ -52,20 +52,24 @@ export class HostileProjectileRenderer {
   drawTelegraph(telegraph, options = {}) {
     return withCanvas(this.ctx, (ctx) => {
       const reducedEffects = options?.reducedEffects === true;
-      const visual = resolveCounterVisual(telegraph?.counterKind);
+      const counterKind = telegraph?.counterKind;
+      const hasCounterVisual = typeof counterKind === 'string'
+        && Object.hasOwn(COUNTER_VISUALS, counterKind);
+      const visual = resolveCounterVisual(counterKind);
       const ageMs = finiteOr(telegraph?.ageMs, 0);
       const chargeMs = finiteOr(telegraph?.chargeMs, 1);
       const progress = clamp01(ageMs / Math.max(1, chargeMs));
       const baseWidth = clamp(finiteOr(telegraph?.width, 2), 1, 96);
-      const color = typeof telegraph?.color === 'string' && telegraph.color.length > 0
+      const authoredColor = typeof telegraph?.color === 'string' && telegraph.color.length > 0
         ? telegraph.color
-        : visual.stroke;
+        : null;
+      const color = hasCounterVisual ? visual.stroke : (authoredColor ?? visual.stroke);
 
       ctx.shadowBlur = 0;
       ctx.globalAlpha = 0.35 + progress * 0.55;
       ctx.strokeStyle = color;
       ctx.fillStyle = visual.fill;
-      ctx.lineWidth = baseWidth + progress;
+      ctx.lineWidth = clamp(baseWidth + progress * 2, 1, 98);
       ctx.setLineDash?.(telegraph?.counterKind === 'reposition' ? [6, 5] : [14, 8]);
 
       const kind = telegraph?.kind;
@@ -546,6 +550,7 @@ function drawProjectileGlyph(ctx, entity, visual) {
   ctx.fillStyle = visual.fill;
   ctx.strokeStyle = visual.stroke;
   ctx.lineWidth = lineWidth;
+  ctx.lineJoin = 'round';
   if (!isHollowVisual(visual)) ctx.fill();
   ctx.stroke();
   if (visual === COUNTER_VISUALS.reposition) drawRepositionGrid(ctx, rect, lineWidth);
