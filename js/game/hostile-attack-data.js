@@ -1,0 +1,323 @@
+export const ATTACK_PRIMITIVE = Object.freeze({
+  AIMED: 'aimed',
+  SPREAD: 'spread',
+  RADIAL: 'radial',
+  CURVE: 'curve',
+  RETURN: 'return',
+  SPLIT: 'split',
+  HOMING: 'homing',
+  BEAM: 'beam',
+  ZONE: 'zone',
+  CHARGE: 'charge',
+  ATTACHMENT: 'attachment',
+  WALL: 'wall'
+});
+
+export const COUNTER_KIND = Object.freeze({
+  PARRY: 'parry',
+  DODGE: 'dodge',
+  REPOSITION: 'reposition'
+});
+
+export const THREAT_LIMITS = Object.freeze({
+  normal: 16,
+  boss: 22
+});
+
+export const THREAT_COSTS = Object.freeze({
+  light: 1,
+  heavy: 2,
+  field: 3,
+  fullScreen: 4
+});
+
+export const ALL_HOSTILE_SOURCE_IDS = Object.freeze([
+  'thorn_hound', 'vine_duelist', 'spore_chanter', 'rhythm_gatekeeper',
+  'bark_colossus', 'rebirth_pod', 'sap_caretaker', 'forest_guardian',
+  'sunline_acolyte', 'heliostat_wisp', 'flare_bloom', 'solar_sniper_array',
+  'cinder_debtor', 'furnace_guard', 'heat_auditor', 'helion',
+  'anchor_skater', 'echo_lancer', 'mooring_warden', 'seventh_anchor',
+  'memory_fry', 'recall_scribe', 'archive_maw', 'mnemosyne',
+  'northstar_raider', 'southstar_dancer', 'binary_shard', 'fallen_star_twins',
+  'fault_ram', 'gate_bastion', 'lattice_marksman', 'atlas_gatekeeper',
+  'slag_runner', 'entropy_bladder', 'furnace_mender', 'vulcan_executor',
+  'protocol_warden', 'protocol_seer', 'protocol_rewriter', 'null_vanguard',
+  'null_knight', 'zero_cantor', 'whiteout_mimic', 'null_regent'
+]);
+
+export class HostileAttackProfileError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'HostileAttackProfileError';
+  }
+}
+
+const PRIMITIVES = new Set(Object.values(ATTACK_PRIMITIVE));
+const COUNTERS = new Set(Object.values(COUNTER_KIND));
+
+function fail(message) {
+  throw new HostileAttackProfileError(message);
+}
+
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function deepClone(value) {
+  if (Array.isArray(value)) return value.map(deepClone);
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, deepClone(item)]));
+}
+
+function deepFreeze(value, seen = new WeakSet()) {
+  if (value === null || typeof value !== 'object' || seen.has(value)) return value;
+  seen.add(value);
+  for (const child of Object.values(value)) deepFreeze(child, seen);
+  return Object.freeze(value);
+}
+
+function frozenCopy(value) {
+  return deepFreeze(deepClone(value));
+}
+
+function requireRecord(value, label) {
+  if (!isRecord(value)) fail(`${label} must be an object`);
+  return value;
+}
+
+function requireArray(value, label) {
+  if (!Array.isArray(value)) fail(`${label} must be an array`);
+  return value;
+}
+
+function requireFinite(value, label) {
+  if (!Number.isFinite(value)) fail(`${label} must be finite`);
+  return value;
+}
+
+function requireString(value, label) {
+  if (typeof value !== 'string' || value.length === 0) fail(`${label} is required`);
+  return value;
+}
+
+export function defineAction(input = {}) {
+  requireRecord(input, 'action');
+  const atMs = input.atMs === undefined ? 0 : input.atMs;
+  const maxHits = input.maxHits === undefined ? 1 : input.maxHits;
+  const params = input.params === undefined ? {} : input.params;
+
+  if (!PRIMITIVES.has(input.primitive)) fail(`unknown attack primitive: ${input.primitive}`);
+  if (!COUNTERS.has(input.counterKind)) fail(`unknown counter kind: ${input.counterKind}`);
+  requireFinite(atMs, 'action.atMs');
+  if (atMs < 0) fail('action.atMs must be non-negative');
+  requireFinite(input.damageShare, 'action.damageShare');
+  if (input.damageShare < 0 || input.damageShare > 1) fail('action.damageShare must be between 0 and 1');
+  if (!Number.isInteger(maxHits) || maxHits < 1 || maxHits > 12) fail('action.maxHits must be an integer from 1 to 12');
+  requireString(input.visualKind, 'action.visualKind');
+  requireRecord(params, 'action.params');
+
+  return frozenCopy({
+    atMs,
+    primitive: input.primitive,
+    counterKind: input.counterKind,
+    visualKind: input.visualKind,
+    damageShare: input.damageShare,
+    maxHits,
+    params
+  });
+}
+
+export function definePattern(input = {}) {
+  requireRecord(input, 'pattern');
+  const id = requireString(input.id, 'pattern.id');
+  const actionsInput = input.actions === undefined ? [] : requireArray(input.actions, 'pattern.actions');
+  const actions = actionsInput.map(defineAction);
+  const telegraphMs = input.telegraphMs;
+  const repeatTelegraphScale = input.repeatTelegraphScale === undefined ? 0.75 : input.repeatTelegraphScale;
+  const recoverMs = input.recoverMs;
+  const threatCost = input.threatCost;
+  const fullScreen = input.fullScreen === undefined ? false : input.fullScreen;
+  const trigger = input.trigger === undefined ? {} : input.trigger;
+  const telegraph = input.telegraph === undefined ? {} : input.telegraph;
+
+  requireFinite(telegraphMs, 'pattern.telegraphMs');
+  const minimumTelegraphMs = actions.some((action) => action.counterKind === COUNTER_KIND.REPOSITION) ? 700 : 550;
+  if (telegraphMs < minimumTelegraphMs) fail(`pattern.telegraphMs must be at least ${minimumTelegraphMs}`);
+  requireFinite(repeatTelegraphScale, 'pattern.repeatTelegraphScale');
+  if (repeatTelegraphScale < 0.75 || repeatTelegraphScale > 1) fail('pattern.repeatTelegraphScale must be between 0.75 and 1');
+  requireFinite(recoverMs, 'pattern.recoverMs');
+  if (recoverMs < 0) fail('pattern.recoverMs must be non-negative');
+  if (!Number.isInteger(threatCost) || threatCost < 1 || threatCost > 4) fail('pattern.threatCost must be an integer from 1 to 4');
+  if (typeof fullScreen !== 'boolean') fail('pattern.fullScreen must be boolean');
+  requireRecord(trigger, 'pattern.trigger');
+  requireRecord(telegraph, 'pattern.telegraph');
+  if (actions.reduce((sum, action) => sum + action.damageShare, 0) > 1.000001) {
+    fail('pattern action damageShare total must not exceed 1');
+  }
+  for (const action of actions) {
+    if (action.primitive !== ATTACK_PRIMITIVE.WALL) continue;
+    const gapSize = action.params.gapSize;
+    if (!Number.isFinite(gapSize) || gapSize < 64) fail('wall action gapSize must be at least 64');
+    if (telegraph.safeGap !== undefined && (!Number.isFinite(telegraph.safeGap) || telegraph.safeGap < 64)) {
+      fail('wall telegraph safeGap must be at least 64');
+    }
+  }
+
+  return frozenCopy({
+    id,
+    telegraphMs,
+    repeatTelegraphScale,
+    recoverMs,
+    threatCost,
+    fullScreen,
+    trigger: { type: 'cooldown', ...trigger },
+    telegraph,
+    actions
+  });
+}
+
+function normalizePhase(phase) {
+  requireRecord(phase, 'profile phase');
+  const normalized = deepClone(phase);
+  if (normalized.rotation === undefined) normalized.rotation = [];
+  requireArray(normalized.rotation, 'phase.rotation');
+  normalized.rotation = [...normalized.rotation];
+  return frozenCopy(normalized);
+}
+
+function normalizePatterns(patternsInput) {
+  const patterns = Array.isArray(patternsInput)
+    ? patternsInput
+    : isRecord(patternsInput) ? Object.values(patternsInput) : null;
+  requireArray(patterns, 'profile.patterns');
+  const normalized = {};
+  for (const patternInput of patterns) {
+    const pattern = definePattern(patternInput);
+    if (normalized[pattern.id]) fail(`duplicate pattern ID: ${pattern.id}`);
+    normalized[pattern.id] = pattern;
+  }
+  return normalized;
+}
+
+function assertPatternReferences(rotation, patterns, label) {
+  for (const patternId of rotation) {
+    if (typeof patternId !== 'string' || !patterns[patternId]) fail(`${label} references missing pattern: ${patternId}`);
+  }
+}
+
+export function defineAttackProfile(input = {}) {
+  requireRecord(input, 'attack profile');
+  const id = requireString(input.id, 'profile.id');
+  const name = requireString(input.name, 'profile.name');
+  const boss = input.boss === undefined ? false : input.boss;
+  const initialCooldownMs = input.initialCooldownMs === undefined ? 600 : input.initialCooldownMs;
+  const rotation = input.rotation === undefined ? [] : requireArray(input.rotation, 'profile.rotation');
+  const patterns = normalizePatterns(input.patterns);
+  const phasesInput = input.phases === undefined ? [] : input.phases;
+  const phases = Array.isArray(phasesInput)
+    ? phasesInput.map(normalizePhase)
+    : isRecord(phasesInput)
+      ? Object.fromEntries(Object.entries(phasesInput).map(([key, phase]) => [key, normalizePhase(phase)]))
+      : null;
+
+  if (typeof boss !== 'boolean') fail('profile.boss must be boolean');
+  if (phases === null) fail('profile.phases must be an array or object');
+  requireFinite(initialCooldownMs, 'profile.initialCooldownMs');
+  if (initialCooldownMs < 0) fail('profile.initialCooldownMs must be non-negative');
+  const frozenRotation = [...rotation];
+  assertPatternReferences(frozenRotation, patterns, 'profile.rotation');
+  const phaseValues = Array.isArray(phases) ? phases : Object.values(phases ?? {});
+  for (const phase of phaseValues) assertPatternReferences(phase.rotation, patterns, 'phase.rotation');
+  if (boss) {
+    for (const pattern of Object.values(patterns)) {
+      if (pattern.telegraphMs < 800) fail(`boss pattern ${pattern.id} requires telegraphMs of at least 800`);
+    }
+  }
+
+  return frozenCopy({
+    id,
+    name,
+    boss,
+    initialCooldownMs,
+    rotation: frozenRotation,
+    phases,
+    patterns
+  });
+}
+
+function canonicalize(value) {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(
+    Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])
+  );
+}
+
+export function getAttackFingerprint(profile) {
+  const patterns = Object.fromEntries(
+    Object.keys(profile.patterns).sort().map((id) => {
+      const pattern = profile.patterns[id];
+      return [id, {
+        telegraphMs: pattern.telegraphMs,
+        repeatTelegraphScale: pattern.repeatTelegraphScale,
+        recoverMs: pattern.recoverMs,
+        threatCost: pattern.threatCost,
+        fullScreen: pattern.fullScreen,
+        trigger: pattern.trigger,
+        telegraph: pattern.telegraph,
+        actions: pattern.actions
+      }];
+    })
+  );
+  return JSON.stringify(canonicalize({
+    rotation: profile.rotation,
+    phases: profile.phases,
+    patterns
+  }));
+}
+
+export function getPatternTelegraphMs(pattern, firstUse) {
+  if (firstUse) return pattern.telegraphMs;
+  const minimum = pattern.actions.some((action) => action.counterKind === COUNTER_KIND.REPOSITION) ? 700 : 550;
+  return Math.max(minimum, pattern.telegraphMs * pattern.repeatTelegraphScale);
+}
+
+export function createHostileAttackRegistry(definitions, options = {}) {
+  const sourceDefinitions = Array.isArray(definitions)
+    ? definitions
+    : isRecord(definitions) ? Object.values(definitions) : null;
+  requireArray(sourceDefinitions, 'hostile attack definitions');
+  const registry = {};
+  const fingerprints = new Map();
+  for (const definition of sourceDefinitions) {
+    const profile = defineAttackProfile(definition);
+    if (registry[profile.id]) fail(`duplicate profile ID: ${profile.id}`);
+    const fingerprint = getAttackFingerprint(profile);
+    if (fingerprints.has(fingerprint)) fail(`duplicate attack fingerprint: ${profile.id}`);
+    fingerprints.set(fingerprint, profile.id);
+    registry[profile.id] = profile;
+  }
+  if (options.requireAll) {
+    const expected = new Set(ALL_HOSTILE_SOURCE_IDS);
+    const actual = new Set(Object.keys(registry));
+    const missing = ALL_HOSTILE_SOURCE_IDS.filter((id) => !actual.has(id));
+    const extra = Object.keys(registry).filter((id) => !expected.has(id));
+    if (missing.length || extra.length) {
+      fail(`hostile attack source IDs mismatch (missing: ${missing.join(', ') || 'none'}; extra: ${extra.join(', ') || 'none'})`);
+    }
+  }
+  return deepFreeze(registry);
+}
+
+const PROFILE_DEFINITIONS = [];
+export const HOSTILE_ATTACK_PROFILES = createHostileAttackRegistry(PROFILE_DEFINITIONS);
+
+export function getHostileAttackProfile(sourceOrId) {
+  if (typeof sourceOrId === 'string') return HOSTILE_ATTACK_PROFILES[sourceOrId] ?? null;
+  if (!isRecord(sourceOrId)) return null;
+  for (const key of ['attackProfileId', 'visualId', 'type', 'archetype']) {
+    const value = sourceOrId[key];
+    if (typeof value === 'string' && HOSTILE_ATTACK_PROFILES[value]) return HOSTILE_ATTACK_PROFILES[value];
+  }
+  return null;
+}
