@@ -66,7 +66,9 @@ function isRecord(value) {
 function deepClone(value) {
   if (Array.isArray(value)) return value.map(deepClone);
   if (!isRecord(value)) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, deepClone(item)]));
+  const clone = Object.create(Object.getPrototypeOf(value) === null ? null : Object.prototype);
+  for (const [key, item] of Object.entries(value)) clone[key] = deepClone(item);
+  return clone;
 }
 
 function deepFreeze(value, seen = new WeakSet()) {
@@ -190,10 +192,10 @@ function normalizePatterns(patternsInput) {
     ? patternsInput
     : isRecord(patternsInput) ? Object.values(patternsInput) : null;
   requireArray(patterns, 'profile.patterns');
-  const normalized = {};
+  const normalized = Object.create(null);
   for (const patternInput of patterns) {
     const pattern = definePattern(patternInput);
-    if (normalized[pattern.id]) fail(`duplicate pattern ID: ${pattern.id}`);
+    if (Object.prototype.hasOwnProperty.call(normalized, pattern.id)) fail(`duplicate pattern ID: ${pattern.id}`);
     normalized[pattern.id] = pattern;
   }
   return normalized;
@@ -201,7 +203,9 @@ function normalizePatterns(patternsInput) {
 
 function assertPatternReferences(rotation, patterns, label) {
   for (const patternId of rotation) {
-    if (typeof patternId !== 'string' || !patterns[patternId]) fail(`${label} references missing pattern: ${patternId}`);
+    if (typeof patternId !== 'string' || !Object.prototype.hasOwnProperty.call(patterns, patternId)) {
+      fail(`${label} references missing pattern: ${patternId}`);
+    }
   }
 }
 
@@ -287,11 +291,11 @@ export function createHostileAttackRegistry(definitions, options = {}) {
     ? definitions
     : isRecord(definitions) ? Object.values(definitions) : null;
   requireArray(sourceDefinitions, 'hostile attack definitions');
-  const registry = {};
+  const registry = Object.create(null);
   const fingerprints = new Map();
   for (const definition of sourceDefinitions) {
     const profile = defineAttackProfile(definition);
-    if (registry[profile.id]) fail(`duplicate profile ID: ${profile.id}`);
+    if (Object.prototype.hasOwnProperty.call(registry, profile.id)) fail(`duplicate profile ID: ${profile.id}`);
     const fingerprint = getAttackFingerprint(profile);
     if (fingerprints.has(fingerprint)) fail(`duplicate attack fingerprint: ${profile.id}`);
     fingerprints.set(fingerprint, profile.id);
@@ -313,11 +317,17 @@ const PROFILE_DEFINITIONS = [];
 export const HOSTILE_ATTACK_PROFILES = createHostileAttackRegistry(PROFILE_DEFINITIONS);
 
 export function getHostileAttackProfile(sourceOrId) {
-  if (typeof sourceOrId === 'string') return HOSTILE_ATTACK_PROFILES[sourceOrId] ?? null;
+  if (typeof sourceOrId === 'string') {
+    return Object.prototype.hasOwnProperty.call(HOSTILE_ATTACK_PROFILES, sourceOrId)
+      ? HOSTILE_ATTACK_PROFILES[sourceOrId]
+      : null;
+  }
   if (!isRecord(sourceOrId)) return null;
   for (const key of ['attackProfileId', 'visualId', 'type', 'archetype']) {
     const value = sourceOrId[key];
-    if (typeof value === 'string' && HOSTILE_ATTACK_PROFILES[value]) return HOSTILE_ATTACK_PROFILES[value];
+    if (typeof value === 'string' && Object.prototype.hasOwnProperty.call(HOSTILE_ATTACK_PROFILES, value)) {
+      return HOSTILE_ATTACK_PROFILES[value];
+    }
   }
   return null;
 }

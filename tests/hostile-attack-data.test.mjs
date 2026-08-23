@@ -37,6 +37,20 @@ function validProfile(id = 'fixture') {
   };
 }
 
+function validTwoPatternProfile(id = 'fixture') {
+  const profile = validProfile(id);
+  const secondPattern = {
+    ...profile.patterns[0],
+    id: 'burst',
+    actions: [{ ...profile.patterns[0].actions[0], visualKind: 'fixture_burst' }]
+  };
+  return {
+    ...profile,
+    rotation: ['shot', 'burst'],
+    patterns: [profile.patterns[0], secondPattern]
+  };
+}
+
 test('profile helpers return deeply frozen definitions', () => {
   const profile = defineAttackProfile(validProfile());
 
@@ -59,14 +73,37 @@ test('constructors reject unsafe timing, damage, threat, and wall gaps', () => {
       telegraphMs: 699,
       recoverMs: 100,
       threatCost: 4,
-      telegraph: { kind: 'wall', safeGap: 63 },
+      telegraph: { kind: 'wall', safeGap: 64 },
       actions: [{
         primitive: ATTACK_PRIMITIVE.WALL,
         counterKind: COUNTER_KIND.DODGE,
         visualKind: 'fixture_wall',
-        damageShare: 1.01,
+        damageShare: 1,
         params: { gapSize: 63 }
       }]
+    }),
+    HostileAttackProfileError
+  );
+  assert.throws(
+    () => definePattern({
+      id: 'over-budget',
+      telegraphMs: 550,
+      recoverMs: 0,
+      threatCost: 1,
+      actions: [
+        {
+          primitive: ATTACK_PRIMITIVE.AIMED,
+          counterKind: COUNTER_KIND.PARRY,
+          visualKind: 'fixture_one',
+          damageShare: 0.6
+        },
+        {
+          primitive: ATTACK_PRIMITIVE.SPREAD,
+          counterKind: COUNTER_KIND.DODGE,
+          visualKind: 'fixture_two',
+          damageShare: 0.6
+        }
+      ]
     }),
     HostileAttackProfileError
   );
@@ -76,6 +113,15 @@ test('constructors reject unsafe timing, damage, threat, and wall gaps', () => {
       counterKind: COUNTER_KIND.PARRY,
       visualKind: 'bad_damage',
       damageShare: 1.01
+    }),
+    HostileAttackProfileError
+  );
+  assert.throws(
+    () => defineAction({
+      primitive: ATTACK_PRIMITIVE.AIMED,
+      counterKind: COUNTER_KIND.PARRY,
+      visualKind: 'negative_damage',
+      damageShare: -0.01
     }),
     HostileAttackProfileError
   );
@@ -129,4 +175,52 @@ test('fingerprints ignore profile identity but retain mechanic order and timing'
   assert.equal(getPatternTelegraphMs(first.patterns.shot, true), 550);
   assert.equal(getPatternTelegraphMs(first.patterns.shot, false), 550);
   assert.equal(getHostileAttackProfile({ attackProfileId: 'missing', visualId: 'first' }), null);
+});
+
+test('fingerprints change for each mechanic and phase mutation', () => {
+  const baseInput = validTwoPatternProfile();
+  const base = defineAttackProfile(baseInput);
+  const fingerprintOf = (mutate) => {
+    const input = validTwoPatternProfile();
+    mutate(input);
+    return getAttackFingerprint(defineAttackProfile(input));
+  };
+
+  assert.notEqual(fingerprintOf((input) => {
+    input.patterns[0].actions[0].primitive = ATTACK_PRIMITIVE.SPREAD;
+  }), getAttackFingerprint(base));
+  assert.notEqual(fingerprintOf((input) => {
+    input.patterns[0].actions[0].visualKind = 'fixture_changed_visual';
+  }), getAttackFingerprint(base));
+  assert.notEqual(fingerprintOf((input) => {
+    input.patterns[0].actions[0].counterKind = COUNTER_KIND.DODGE;
+  }), getAttackFingerprint(base));
+  assert.notEqual(fingerprintOf((input) => {
+    input.rotation = ['burst', 'shot'];
+  }), getAttackFingerprint(base));
+  assert.notEqual(fingerprintOf((input) => {
+    input.phases = [{ id: 'phase-one', rotation: ['shot'] }];
+  }), getAttackFingerprint(base));
+
+  const withPhase = defineAttackProfile({
+    ...baseInput,
+    phases: [{ id: 'phase-one', rotation: ['shot', 'burst'] }]
+  });
+  const phaseRotationChanged = defineAttackProfile({
+    ...baseInput,
+    phases: [{ id: 'phase-one', rotation: ['burst', 'shot'] }]
+  });
+  assert.notEqual(getAttackFingerprint(withPhase), getAttackFingerprint(phaseRotationChanged));
+});
+
+test('profile IDs and lookups are safe against inherited property names', () => {
+  assert.throws(
+    () => defineAttackProfile({ ...validProfile(), rotation: ['toString'] }),
+    HostileAttackProfileError
+  );
+  assert.equal(getHostileAttackProfile('toString'), null);
+
+  const registry = createHostileAttackRegistry([validProfile('toString')]);
+  assert.equal(Object.prototype.hasOwnProperty.call(registry, 'toString'), true);
+  assert.equal(registry.toString.id, 'toString');
 });
