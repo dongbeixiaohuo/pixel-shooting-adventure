@@ -4038,3 +4038,227 @@ test('task 5 director push failures release only uncommitted capacity', () => {
   assert.equal(partialRetry.length, 153);
   assert.equal(cancelHostileSpawnReservation(partialRetry), true);
 });
+
+test('task 5 commit requires every original entity despite returned-array mutation', () => {
+  const frame = { projectiles: [] };
+  let ids = 0;
+  const fullAction = primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    lineCount: 160, safeLane: 0, length: 900, width: 18, activeMs: 420
+  });
+  const oneAction = primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    length: 900, width: 18, activeMs: 420
+  });
+  const entities = spawnCapacityAction(frame, fullAction, () => ++ids);
+  const originalEntities = entities.slice();
+
+  assert.equal(commitHostileSpawnReservation(entities), false);
+  assert.equal(spawnCapacityAction(frame, oneAction, () => ++ids), null);
+  assert.equal(ids, 160);
+
+  frame.projectiles.push(...originalEntities.slice(0, 7));
+  entities.splice(0, entities.length);
+  assert.equal(commitHostileSpawnReservation(entities), false);
+  assert.equal(spawnCapacityAction(frame, oneAction, () => ++ids), null);
+  assert.equal(ids, 160);
+
+  frame.projectiles.push(...originalEntities.slice(7));
+  assert.equal(commitHostileSpawnReservation(entities), true);
+  assert.equal(commitHostileSpawnReservation(entities), false);
+  assert.equal(cancelHostileSpawnReservation(entities), false);
+  assert.equal(frame.projectiles.length, 160);
+  assert.equal(spawnCapacityAction(frame, oneAction, () => ++ids), null);
+  assert.equal(ids, 160);
+});
+
+test('task 5 cancel invalidates only snapshot entities absent from the original container', () => {
+  const fullAction = primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    lineCount: 160, safeLane: 0, length: 900, width: 18, activeMs: 420
+  });
+
+  const emptyFrame = { projectiles: [] };
+  const uncommitted = spawnCapacityAction(emptyFrame, fullAction, () => 1);
+  const uncommittedSnapshot = uncommitted.slice();
+  uncommitted.splice(0, uncommitted.length);
+  assert.equal(cancelHostileSpawnReservation(uncommitted), true);
+  assert.ok(uncommittedSnapshot.every((entity) => (
+    entity.removed === true && entity.expired === true && entity.collides === false
+  )));
+  emptyFrame.projectiles.push(...uncommittedSnapshot);
+  const emptyRetry = spawnCapacityAction(emptyFrame, fullAction, () => 2);
+  assert.equal(emptyRetry.length, 160);
+  assert.equal(cancelHostileSpawnReservation(emptyRetry), true);
+
+  const partialFrame = { projectiles: [] };
+  const partial = spawnCapacityAction(partialFrame, fullAction, () => 3);
+  const partialSnapshot = partial.slice();
+  partialFrame.projectiles.push(...partialSnapshot.slice(0, 7));
+  partial.length = 1;
+  assert.equal(cancelHostileSpawnReservation(partial), true);
+  assert.ok(partialSnapshot.slice(0, 7).every((entity) => (
+    entity.removed === false && entity.expired !== true
+  )));
+  assert.ok(partialSnapshot.slice(7).every((entity) => (
+    entity.removed === true && entity.expired === true && entity.collides === false
+  )));
+  const partialRetry = spawnCapacityAction(partialFrame, primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    lineCount: 153, safeLane: 0, length: 900, width: 18, activeMs: 420
+  }), () => 4);
+  assert.equal(partialRetry.length, 153);
+  assert.equal(cancelHostileSpawnReservation(partialRetry), true);
+});
+
+test('task 5 capacity domains span normal proxy views and explicit fallback tokens', () => {
+  const cases = [
+    {
+      name: 'proxy-proxy',
+      create() {
+        const backing = [];
+        return {
+          backing,
+          outer: new Proxy(backing, {}),
+          nested: new Proxy(backing, {})
+        };
+      }
+    },
+    {
+      name: 'raw-proxy',
+      create() {
+        const backing = [];
+        return { backing, outer: backing, nested: new Proxy(backing, {}) };
+      }
+    },
+    {
+      name: 'proxy-raw',
+      create() {
+        const backing = [];
+        return { backing, outer: new Proxy(backing, {}), nested: backing };
+      }
+    },
+    {
+      name: 'explicit-fallback',
+      create() {
+        const backing = Object.preventExtensions([]);
+        const hostileCapacityDomain = {};
+        return {
+          backing,
+          outer: new Proxy(backing, {}),
+          nested: new Proxy(backing, {}),
+          hostileCapacityDomain,
+          cancelOnly: true
+        };
+      }
+    }
+  ];
+
+  for (const { name, create } of cases) {
+    const {
+      backing, outer, nested, hostileCapacityDomain, cancelOnly = false
+    } = create();
+    const outerFrame = { projectiles: outer, hostileCapacityDomain };
+    const nestedFrame = { projectiles: nested, hostileCapacityDomain };
+    let outerIds = 0;
+    let nestedIds = 0;
+    const outerEntities = spawnCapacityAction(outerFrame, primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+      lineCount: 160, safeLane: 0, length: 900, width: 18, activeMs: 420
+    }), () => {
+      outerIds += 1;
+      if (outerIds === 1) {
+        const nestedEntities = spawnCapacityAction(
+          nestedFrame,
+          primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+            length: 900, width: 18, activeMs: 420
+          }),
+          () => ++nestedIds
+        );
+        if (nestedEntities !== null) cancelHostileSpawnReservation(nestedEntities);
+      }
+      return `${name}-${outerIds}`;
+    });
+
+    assert.equal(outerEntities.length, 160, name);
+    assert.equal(outerIds, 160, name);
+    assert.equal(nestedIds, 0, name);
+    assert.deepEqual([...backing], [], name);
+    assert.equal(JSON.stringify(backing), '[]', name);
+    assert.ok(Object.getOwnPropertySymbols(backing).every((symbol) => (
+      Object.getOwnPropertyDescriptor(backing, symbol)?.enumerable === false
+    )), name);
+    if (cancelOnly) {
+      assert.equal(cancelHostileSpawnReservation(outerEntities), true, name);
+    } else {
+      outer.push(...outerEntities);
+      assert.equal(commitHostileSpawnReservation(outerEntities), true, name);
+      assert.equal(backing.length, 160, name);
+    }
+  }
+});
+
+test('task 5 director reservations span raw and normal proxy container views', () => {
+  const cases = [
+    ['proxy-proxy', () => {
+      const backing = [];
+      return { backing, outer: new Proxy(backing, {}), nested: new Proxy(backing, {}) };
+    }],
+    ['raw-proxy', () => {
+      const backing = [];
+      return { backing, outer: backing, nested: new Proxy(backing, {}) };
+    }]
+  ];
+
+  for (const [name, create] of cases) {
+    const { backing, outer, nested } = create();
+    const outerAction = primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+      lineCount: 160, safeLane: 0, length: 900, width: 18, activeMs: 420
+    });
+    const nestedAction = primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+      length: 900, width: 18, activeMs: 420
+    });
+    const pattern = definePattern({
+      id: `${name}-director-domain`, telegraphMs: 550, recoverMs: 700,
+      threatCost: 1, actions: [outerAction]
+    });
+    const profile = attackProfile({
+      id: `${name}-director-profile`, initialCooldownMs: 0, patterns: [pattern]
+    });
+    const source = sourceFor(profile, { id: `${name}-director-source` });
+    const frame = frameFor(source, { deltaMs: 0, projectiles: outer });
+    const nestedFrame = { ...frame, projectiles: nested };
+    const director = new HostileAttackDirector({ profileLookup: () => profile });
+    let nextEntityId = 1;
+    let reentered = false;
+    let nestedIds = 0;
+    Object.defineProperty(director, 'nextEntityId', {
+      configurable: true,
+      get() {
+        if (!reentered) {
+          reentered = true;
+          const nestedEntities = spawnHostileActionEntities({
+            source,
+            profile,
+            pattern,
+            action: nestedAction,
+            actionIndex: 1,
+            state: source.attackState,
+            frame: nestedFrame,
+            allocateEntityId: () => `nested-${++nestedIds}`
+          });
+          if (nestedEntities !== null) {
+            nested.push(...nestedEntities);
+            commitHostileSpawnReservation(nestedEntities);
+          }
+        }
+        return nextEntityId;
+      },
+      set(value) {
+        nextEntityId = value;
+      }
+    });
+
+    director.update(frame);
+    frame.deltaMs = 550;
+    director.update(frame);
+    assert.equal(backing.length, 160, name);
+    assert.equal(nestedIds, 0, name);
+    assert.equal(nextEntityId, 161, name);
+  }
+});
