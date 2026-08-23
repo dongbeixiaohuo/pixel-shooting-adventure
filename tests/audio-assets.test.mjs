@@ -126,6 +126,83 @@ test('high-rate shots respect their weapon retrigger cooldown', () => {
   assert.equal(played.length, 2);
 });
 
+test('hostile cues encode counter and stage with independent 120ms throttles', () => {
+  let now = 1000;
+  const audio = new AudioFeedback({
+    clock: () => now,
+    contextFactory: () => null,
+    assetPlayer: { activate: () => false }
+  });
+
+  assert.equal(audio.activate(), false);
+  assert.equal(audio.playHostileCue('parry', 'telegraph'), false);
+  assert.deepEqual(audio.history.at(-1), {
+    name: 'hostile:parry:telegraph', frequency: 880, durationSeconds: 0.1
+  });
+  assert.equal(audio.playHostileCue('parry', 'telegraph'), false);
+  assert.equal(audio.history.length, 1, 'throttled calls do not enter history');
+
+  assert.equal(audio.playHostileCue('parry', 'release'), false);
+  assert.equal(audio.playHostileCue('dodge', 'telegraph'), false);
+  assert.equal(audio.playHostileCue('dodge', 'release'), false);
+  assert.equal(audio.playHostileCue('reposition', 'telegraph'), false);
+  assert.equal(audio.playHostileCue('reposition', 'release'), false);
+  assert.equal(audio.playHostileCue('unknown', 'telegraph'), false);
+  assert.equal(audio.playHostileCue('parry', 'warning'), false);
+  assert.deepEqual(audio.history.map(({ name, frequency, durationSeconds }) => ({ name, frequency, durationSeconds })), [
+    { name: 'hostile:parry:telegraph', frequency: 880, durationSeconds: 0.1 },
+    { name: 'hostile:parry:release', frequency: 1040, durationSeconds: 0.07 },
+    { name: 'hostile:dodge:telegraph', frequency: 150, durationSeconds: 0.1 },
+    { name: 'hostile:dodge:release', frequency: 96, durationSeconds: 0.07 },
+    { name: 'hostile:reposition:telegraph', frequency: 240, durationSeconds: 0.1 },
+    { name: 'hostile:reposition:release', frequency: 190, durationSeconds: 0.07 },
+    { name: 'hostile:unknown:telegraph', frequency: 260, durationSeconds: 0.1 },
+    { name: 'hostile:parry:warning', frequency: 260, durationSeconds: 0.07 }
+  ]);
+
+  now += 119;
+  audio.playHostileCue('parry', 'telegraph');
+  assert.equal(audio.history.length, 8);
+  now += 1;
+  audio.playHostileCue('parry', 'telegraph');
+  assert.equal(audio.history.length, 9);
+});
+
+test('hostile cue synthesis uses the authored gain and survives non-finite or rewound clocks without spam', () => {
+  let now = Number.NaN;
+  const gains = [];
+  const context = createCueContext(gains);
+  const audio = new AudioFeedback({ clock: () => now, assetPlayer: { activate: () => false } });
+  audio.context = context;
+  audio.enabled = true;
+
+  assert.equal(audio.playHostileCue('dodge', 'telegraph'), true);
+  assert.equal(audio.playHostileCue('dodge', 'telegraph'), false);
+  assert.equal(audio.history.length, 1);
+  assert.equal(gains[0], 0.045);
+
+  now = 1000;
+  assert.equal(audio.playHostileCue('dodge', 'release'), true);
+  now = 900;
+  assert.equal(audio.playHostileCue('dodge', 'release'), false);
+  assert.equal(audio.history.length, 2);
+  assert.equal(gains[1], 0.045);
+});
+
+test('hostile cue history retains the existing 200 entry ceiling', () => {
+  let now = 0;
+  const audio = new AudioFeedback({
+    clock: () => (now += 121),
+    contextFactory: () => null,
+    assetPlayer: { activate: () => false }
+  });
+  for (let index = 0; index < 205; index += 1) {
+    audio.playHostileCue(`counter-${index}`, 'telegraph');
+  }
+  assert.equal(audio.history.length, 200);
+  assert.equal(audio.history[0].name, 'hostile:counter-5:telegraph');
+});
+
 test('charge thresholds change playback rate and burst followups reduce gain', () => {
   const calls = [];
   const audio = new AudioFeedback({
@@ -303,6 +380,30 @@ function createMemoryStorage() {
   return {
     getItem: (key) => data.get(key) ?? null,
     setItem: (key, value) => data.set(key, String(value))
+  };
+}
+
+function createCueContext(gains) {
+  return {
+    currentTime: 1,
+    destination: {},
+    createOscillator() {
+      return {
+        frequency: { setValueAtTime() {} },
+        connect() {},
+        start() {},
+        stop() {}
+      };
+    },
+    createGain() {
+      return {
+        gain: {
+          setValueAtTime(value) { gains.push(value); },
+          exponentialRampToValueAtTime() {}
+        },
+        connect() {}
+      };
+    }
   };
 }
 

@@ -1,6 +1,7 @@
 import { clamp } from '../core/math.js';
 import { BattlefieldBackgroundRenderer } from './battlefield-background-renderer.js';
 import { CharacterSpriteRenderer } from './character-sprite-renderer.js';
+import { HostileProjectileRenderer } from './hostile-projectile-renderer.js';
 import { getBossSprite, getEnemySprite, getPlayerSprite } from './sprite-assets.js';
 import { drawWeaponEffects, drawWeaponProjectile, drawWeaponProjectileLinks } from './weapon-effect-renderer.js';
 import { resolvePlayerWeaponFrame, resolveWeaponIconFrame } from './weapon-presentation-data.js';
@@ -16,6 +17,7 @@ export class Renderer {
     this.height = canvas.height;
     this.battlefieldBackgrounds = new BattlefieldBackgroundRenderer();
     this.characterSprites = new CharacterSpriteRenderer();
+    this.hostileProjectileRenderer = new HostileProjectileRenderer(this.ctx);
     this.playerWeaponAtlas = createImage('assets/sprites/player-weapons.png');
     this.weaponIconAtlas = createImage('assets/sprites/weapon-icons.png');
     this.backgroundGradients = new Map();
@@ -55,6 +57,7 @@ export class Renderer {
     this.drawPlayer(state.player);
     drawWeaponEffects(ctx, state.weaponEffects ?? [], 'player');
     this.drawParticles(state.particles, state.floaters, state.rings);
+    this.drawHostileEdgeIndicators(state.enemyProjectiles);
     ctx.restore();
     this.drawScreenImpact(state.impact);
   }
@@ -250,6 +253,11 @@ export class Renderer {
       ...state.enemies.flatMap((enemy) => enemy.familyTelegraphs ?? []),
       ...(state.boss?.telegraphs ?? [])
     ];
+    const legacyTelegraphs = new Set(telegraphs);
+    const hostileTelegraphs = [
+      ...state.enemies.flatMap((enemy) => enemy.attackTelegraphs ?? []),
+      ...(state.boss?.attackTelegraphs ?? [])
+    ].filter((telegraph) => telegraph && !legacyTelegraphs.has(telegraph));
 
     for (const telegraph of telegraphs) {
       if (telegraph.type !== 'line') continue;
@@ -271,6 +279,12 @@ export class Renderer {
       this.ctx.fill();
       this.ctx.restore();
     }
+
+    for (const telegraph of hostileTelegraphs) {
+      this.hostileProjectileRenderer.drawTelegraph(telegraph, {
+        reducedEffects: this.reducedEffects
+      });
+    }
   }
 
   drawProjectiles(projectiles) {
@@ -288,6 +302,12 @@ export class Renderer {
   }
 
   drawEnemyProjectile(projectile) {
+    if (projectile.hostileAttack === true) {
+      return this.hostileProjectileRenderer.drawAttack(projectile, {
+        reducedEffects: this.reducedEffects
+      });
+    }
+
     const { ctx } = this;
     const radius = Math.max(projectile.width, projectile.height) / 2 + 4;
     const angle = Math.atan2(projectile.vy, projectile.vx);
@@ -319,6 +339,14 @@ export class Renderer {
     ctx.fillStyle = '#21040a';
     ctx.fillRect(-radius - 2, -1, radius * 2 + 4, 2);
     ctx.restore();
+  }
+
+  drawHostileEdgeIndicators(projectiles = []) {
+    const viewport = { x: 0, y: 0, width: this.width, height: this.height };
+    for (const projectile of projectiles) {
+      if (projectile?.hostileAttack !== true) continue;
+      this.hostileProjectileRenderer.drawEdgeIndicator(projectile, viewport);
+    }
   }
 
   drawEnemies(enemies) {

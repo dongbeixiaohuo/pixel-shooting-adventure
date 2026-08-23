@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { createProjectiles } from '../js/core/weapon-system.js';
 import { BattlefieldBackgroundRenderer } from '../js/game/battlefield-background-renderer.js';
+import { HostileProjectileRenderer } from '../js/game/hostile-projectile-renderer.js';
 import { Renderer } from '../js/game/renderer.js';
 
 test('fallback background gradients are reused while theme and canvas stay unchanged', () => {
@@ -129,6 +130,105 @@ test('reduced effects remove per-entity blur from projectiles and gems', () => {
   assert.deepEqual(recorder.positiveShadowBlurs, []);
 });
 
+test('renderer constructs one hostile renderer and delegates hostile attacks before the legacy enemy projectile path', () => {
+  const recorder = createContextRecorder();
+  const renderer = new Renderer({
+    width: 800,
+    height: 600,
+    getContext: () => recorder.ctx
+  });
+  const instance = renderer.hostileProjectileRenderer;
+  assert.ok(instance instanceof HostileProjectileRenderer);
+
+  renderer.reducedEffects = true;
+  renderer.drawEnemyProjectile({
+    owner: 'enemy', hostileAttack: true, primitive: 'aimed', counterKind: 'parry',
+    visualKind: 'integration-hostile', x: 10, y: 20, width: 12, height: 12,
+    vx: 100, vy: 0, trail: [], collisionShapes: []
+  });
+  assert.equal(renderer.hostileProjectileRenderer, instance);
+  assert.equal(recorder.fillStyles.includes('#21040a'), false, 'hostile attack must return before generic enemy projectile styling');
+  assert.deepEqual(recorder.positiveShadowBlurs, []);
+
+  renderer.drawEnemyProjectile({ x: 10, y: 20, width: 12, height: 12, vx: 100, vy: 0 });
+  assert.equal(recorder.fillStyles.includes('#21040a'), true, 'legacy projectile output remains intact');
+});
+
+test('renderer dispatches hostile telegraphs without duplicating legacy entries', () => {
+  const recorder = createContextRecorder();
+  const renderer = Object.create(Renderer.prototype);
+  renderer.ctx = recorder.ctx;
+  renderer.reducedEffects = false;
+  const hostileCalls = [];
+  renderer.hostileProjectileRenderer = {
+    drawTelegraph: (telegraph, options) => hostileCalls.push({ telegraph, options })
+  };
+  const enemyHostile = { kind: 'circle', x: 100, y: 100, radius: 20 };
+  const bossHostile = { kind: 'cone', x1: 20, y1: 20, leftX: 80, leftY: 10, rightX: 70, rightY: 80 };
+
+  renderer.drawTelegraphs({
+    enemies: [{
+      telegraph: { type: 'line', ageMs: 10, chargeMs: 100, color: '#abc', width: 2, x1: 0, y1: 0, x2: 20, y2: 20 },
+      familyTelegraphs: [],
+      attackTelegraphs: [enemyHostile]
+    }],
+    boss: {
+      telegraphs: [{ type: 'line', ageMs: 10, chargeMs: 100, color: '#def', width: 2, x1: 0, y1: 20, x2: 20, y2: 0 }],
+      attackTelegraphs: [bossHostile]
+    }
+  });
+
+  assert.deepEqual(hostileCalls, [
+    { telegraph: enemyHostile, options: { reducedEffects: false } },
+    { telegraph: bossHostile, options: { reducedEffects: false } }
+  ]);
+  assert.equal(recorder.strokeCount, 2, 'the two legacy line telegraphs still draw exactly once');
+});
+
+test('renderer draws hostile edge indicators after enemy and boss world entities', () => {
+  const recorder = createContextRecorder();
+  const renderer = Object.create(Renderer.prototype);
+  renderer.ctx = recorder.ctx;
+  renderer.width = 800;
+  renderer.height = 600;
+  renderer.reducedEffects = false;
+  const order = [];
+  renderer.drawBackground = () => {};
+  renderer.drawFocusField = () => {};
+  renderer.drawTelegraphs = () => {};
+  renderer.drawGems = () => {};
+  renderer.drawProjectiles = () => {};
+  renderer.drawEnemies = () => order.push('enemies');
+  renderer.drawBoss = () => order.push('boss');
+  renderer.drawDeathVisuals = () => order.push('death');
+  renderer.drawPlayer = () => order.push('player');
+  renderer.drawParticles = () => order.push('particles');
+  renderer.drawScreenImpact = () => {};
+  renderer.hostileProjectileRenderer = {
+    drawEdgeIndicator(entity, viewport) {
+      order.push(`edge:${entity.attackEntityId}`);
+      assert.deepEqual(viewport, { x: 0, y: 0, width: 800, height: 600 });
+      return true;
+    }
+  };
+
+  renderer.render({
+    ...createRenderState(),
+    boss: { attackTelegraphs: [] },
+    enemyProjectiles: [{ hostileAttack: true, attackEntityId: 'outside' }],
+    playerProjectiles: [],
+    enemies: [],
+    gemsOnMap: [],
+    weaponEffects: [],
+    deathVisuals: [],
+    particles: [],
+    floaters: [],
+    rings: []
+  });
+
+  assert.deepEqual(order, ['enemies', 'boss', 'death', 'player', 'particles', 'edge:outside']);
+});
+
 function createRenderState() {
   return {
     level: 1,
@@ -156,7 +256,9 @@ function createContextRecorder() {
   const state = {
     linearGradients: 0,
     radialGradients: 0,
-    positiveShadowBlurs: []
+    positiveShadowBlurs: [],
+    fillStyles: [],
+    strokeCount: 0
   };
   const gradient = () => ({ addColorStop() {} });
   const target = {
@@ -173,7 +275,8 @@ function createContextRecorder() {
     createRadialGradient() {
       state.radialGradients += 1;
       return gradient();
-    }
+    },
+    stroke() { state.strokeCount += 1; }
   };
   const ctx = new Proxy(target, {
     get(object, name) {
@@ -182,6 +285,7 @@ function createContextRecorder() {
     },
     set(object, name, value) {
       if (name === 'shadowBlur' && value > 0) state.positiveShadowBlurs.push(value);
+      if (name === 'fillStyle') state.fillStyles.push(value);
       object[name] = value;
       return true;
     }
@@ -190,6 +294,8 @@ function createContextRecorder() {
     ctx,
     get linearGradients() { return state.linearGradients; },
     get radialGradients() { return state.radialGradients; },
-    get positiveShadowBlurs() { return state.positiveShadowBlurs; }
+    get positiveShadowBlurs() { return state.positiveShadowBlurs; },
+    get fillStyles() { return state.fillStyles; },
+    get strokeCount() { return state.strokeCount; }
   };
 }

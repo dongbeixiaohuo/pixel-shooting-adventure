@@ -1,0 +1,466 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  BOSS_SIGNATURES,
+  COUNTER_VISUALS,
+  HostileProjectileRenderer
+} from '../js/game/hostile-projectile-renderer.js';
+
+const BASE_ATTACK = Object.freeze({
+  hostileAttack: true,
+  primitive: 'aimed',
+  visualKind: 'fixture-bolt',
+  counterKind: 'dodge',
+  x: 100,
+  y: 120,
+  width: 32,
+  height: 24,
+  vx: 120,
+  vy: 0,
+  trail: [],
+  collisionShapes: []
+});
+
+test('counter visuals and boss signatures expose the authored presentation contract', () => {
+  assert.equal(Object.isFrozen(COUNTER_VISUALS), true);
+  assert.equal(Object.isFrozen(BOSS_SIGNATURES), true);
+  assert.deepEqual(COUNTER_VISUALS.parry, {
+    stroke: '#7ffcff',
+    fill: 'transparent',
+    lineWidth: 2
+  });
+  assert.equal(COUNTER_VISUALS.dodge.fill, '#ff6b45');
+  assert.equal(COUNTER_VISUALS.dodge.stroke, '#ffd0a8');
+  assert.equal(COUNTER_VISUALS.reposition.stroke, '#b86cff');
+  assert.equal(COUNTER_VISUALS.reposition.fill, 'rgba(184,108,255,0.18)');
+  assert.deepEqual(BOSS_SIGNATURES, {
+    rhythm_gatekeeper: 'crown',
+    forest_guardian: 'tree',
+    solar_sniper_array: 'sun',
+    helion: 'furnace',
+    seventh_anchor: 'anchor',
+    mnemosyne: 'wave',
+    fallen_star_twins: 'twin',
+    atlas_gatekeeper: 'gate',
+    vulcan_executor: 'anvil',
+    null_vanguard: 'protocol',
+    null_regent: 'throne'
+  });
+});
+
+test('parry stays hollow while dodge and reposition retain their counter colors across visual kinds', () => {
+  for (const [counterKind, visualKind] of [
+    ['parry', 'not-a-cyan-name'],
+    ['dodge', 'not-an-orange-name'],
+    ['reposition', 'not-a-violet-name']
+  ]) {
+    const recorder = createRecordingContext();
+    const renderer = new HostileProjectileRenderer(recorder.ctx);
+
+    assert.equal(renderer.drawAttack({ ...BASE_ATTACK, counterKind, visualKind }), true);
+    assert.equal(recorder.saveCount, 1);
+    assert.equal(recorder.restoreCount, 1);
+    assert.ok(recorder.strokes.some((entry) => entry.style === COUNTER_VISUALS[counterKind].stroke));
+
+    const coreFills = recorder.fills.filter((entry) => entry.role === 'path');
+    if (counterKind === 'parry') {
+      assert.equal(coreFills.length, 0, 'parry projectile core must remain hollow');
+    } else {
+      assert.ok(coreFills.some((entry) => entry.style === COUNTER_VISUALS[counterKind].fill));
+    }
+  }
+});
+
+test('all six telegraph kinds draw real geometry with bounded charge presentation', () => {
+  const fixtures = [
+    { kind: 'line', x1: 10, y1: 20, x2: 110, y2: 120 },
+    { kind: 'cone', x1: 20, y1: 30, leftX: 100, leftY: 20, rightX: 90, rightY: 120 },
+    { kind: 'circle', x: 90, y: 80, radius: 34 },
+    { kind: 'lane', x1: 0, y1: 160, x2: 800, y2: 160 },
+    { kind: 'path', points: [{ x: 10, y: 10 }, { x: 30, y: 50 }, { x: 90, y: 70 }] },
+    {
+      kind: 'wall', x1: 210, y1: 0, x2: 210, y2: 600,
+      gapStartX: 210, gapStartY: 240, gapEndX: 210, gapEndY: 340
+    }
+  ];
+
+  for (const fixture of fixtures) {
+    const recorder = createRecordingContext();
+    const renderer = new HostileProjectileRenderer(recorder.ctx);
+    assert.equal(renderer.drawTelegraph({
+      ...fixture,
+      counterKind: fixture.kind === 'wall' ? 'reposition' : 'dodge',
+      ageMs: 250,
+      chargeMs: 500,
+      width: 3
+    }), true, fixture.kind);
+    assert.ok(recorder.strokes.length > 0, `${fixture.kind} should stroke geometry`);
+    assert.equal(recorder.saveCount, 1);
+    assert.equal(recorder.restoreCount, 1);
+  }
+
+  const start = createRecordingContext();
+  new HostileProjectileRenderer(start.ctx).drawTelegraph({
+    kind: 'line', counterKind: 'parry', ageMs: -500, chargeMs: 100,
+    width: 4, x1: 0, y1: 0, x2: 100, y2: 100
+  });
+  assert.equal(start.strokes[0].alpha, 0.35);
+  assert.equal(start.strokes[0].lineWidth, 4);
+
+  const end = createRecordingContext();
+  new HostileProjectileRenderer(end.ctx).drawTelegraph({
+    kind: 'line', counterKind: 'parry', ageMs: 500, chargeMs: 100,
+    width: 4, x1: 0, y1: 0, x2: 100, y2: 100
+  });
+  assert.equal(end.strokes[0].alpha, 0.9);
+  assert.equal(end.strokes[0].lineWidth, 5);
+
+  const fullCircle = createRecordingContext();
+  const reducedCircle = createRecordingContext();
+  const circle = { kind: 'circle', counterKind: 'reposition', ageMs: 50, chargeMs: 100, x: 80, y: 90, radius: 30 };
+  new HostileProjectileRenderer(fullCircle.ctx).drawTelegraph(circle);
+  new HostileProjectileRenderer(reducedCircle.ctx).drawTelegraph(circle, { reducedEffects: true });
+  assert.ok(fullCircle.arcs.length > reducedCircle.arcs.length, 'full effects add the growing charge ring');
+  assert.ok(fullCircle.fills.some((entry) => entry.style === 'rgba(184,108,255,0.18)'));
+  assert.ok(fullCircle.lineDashes.some((dash) => dash.length > 0), 'reposition uses a grid/boundary dash');
+});
+
+test('invalid telegraph geometry skips safely and always restores canvas state', () => {
+  const invalid = [
+    { kind: 'line', x1: 0, y1: 0, x2: Number.POSITIVE_INFINITY, y2: 20 },
+    { kind: 'circle', x: 20, y: 20, radius: -1 },
+    { kind: 'path', points: [{ x: 1, y: 1 }] },
+    { kind: 'cone', x1: 0, y1: 0, leftX: 0, leftY: 0, rightX: 0, rightY: 0 }
+  ];
+  for (const telegraph of invalid) {
+    const recorder = createRecordingContext();
+    const renderer = new HostileProjectileRenderer(recorder.ctx);
+    assert.doesNotThrow(() => renderer.drawTelegraph({
+      ...telegraph, counterKind: 'dodge', ageMs: 0, chargeMs: 500
+    }));
+    assert.equal(recorder.strokes.length, 0);
+    assert.equal(recorder.saveCount, recorder.restoreCount);
+  }
+});
+
+test('beam, zone, wall, attachment and ordinary projectile render from collision geometry', () => {
+  const beam = createRecordingContext();
+  assert.equal(new HostileProjectileRenderer(beam.ctx).drawAttack({
+    ...BASE_ATTACK,
+    primitive: 'beam',
+    x1: 20, y1: 30, x2: 220, y2: 130, beamWidth: 14
+  }), true);
+  assert.ok(beam.lines.some((line) => line.x === 220 && line.y === 130));
+  assert.ok(beam.strokes.some((entry) => entry.lineWidth === 14));
+
+  const zone = createRecordingContext();
+  const collisionShapes = [
+    { type: 'rect', x: 10, y: 20, width: 30, height: 40 },
+    { type: 'line', x1: 40, y1: 50, x2: 90, y2: 100, width: 6 },
+    { type: 'circle', x: 110, y: 120, radius: 12 },
+    { type: 'ring', x: 150, y: 160, radius: 28, innerRadius: 18 },
+    { type: 'sector-complement', x: 220, y: 200, radius: 35, safeAngle: 0.5, safeRadians: 0.8 },
+    { type: 'rect', x: 260, y: 20, width: 10, height: 12 },
+    { type: 'circle', x: 290, y: 40, radius: 8 },
+    { type: 'line', x1: 300, y1: 50, x2: 320, y2: 70, width: 3 },
+    { type: 'circle', x: 999, y: 999, radius: 99 }
+  ];
+  assert.equal(new HostileProjectileRenderer(zone.ctx).drawAttack({
+    ...BASE_ATTACK, primitive: 'zone', counterKind: 'reposition', collisionShapes
+  }), true);
+  assert.ok(zone.rects.length >= 2);
+  assert.ok(zone.arcs.some((arc) => arc.radius === 28));
+  assert.ok(zone.arcs.some((arc) => arc.radius === 18));
+  assert.ok(zone.arcs.some((arc) => arc.radius === 35));
+  assert.equal(zone.arcs.some((arc) => arc.x === 999), false, 'zone traversal is capped at eight shapes');
+
+  const wall = createRecordingContext();
+  assert.equal(new HostileProjectileRenderer(wall.ctx).drawAttack({
+    ...BASE_ATTACK,
+    primitive: 'wall',
+    counterKind: 'reposition',
+    collisionShapes: [
+      { type: 'rect', x: 200, y: 0, width: 24, height: 220 },
+      { type: 'rect', x: 200, y: 320, width: 24, height: 280 }
+    ]
+  }), true);
+  assert.equal(wall.fillRects.length, 2, 'wall fills the two collision rectangles around its gap');
+
+  const attachment = createRecordingContext();
+  assert.equal(new HostileProjectileRenderer(attachment.ctx).drawAttack({
+    ...BASE_ATTACK, primitive: 'attachment', centerX: 130, centerY: 150, radius: 18
+  }), true);
+  assert.ok(attachment.paths.some((path) => path.closed && path.points.length === 4), 'attachment is a diamond');
+});
+
+test('all eight visual hash variants remain inside the projectile rectangle', () => {
+  const signatures = new Set();
+  for (let index = 0; index < 512 && signatures.size < 8; index += 1) {
+    const recorder = createRecordingContext();
+    const renderer = new HostileProjectileRenderer(recorder.ctx);
+    assert.equal(renderer.drawAttack({
+      ...BASE_ATTACK,
+      visualKind: `candidate-${index}`
+    }, { reducedEffects: true }), true);
+
+    for (const point of recorder.geometryPoints) {
+      assert.ok(point.x >= BASE_ATTACK.x - 1e-9 && point.x <= BASE_ATTACK.x + BASE_ATTACK.width + 1e-9, `${point.x} outside x bounds`);
+      assert.ok(point.y >= BASE_ATTACK.y - 1e-9 && point.y <= BASE_ATTACK.y + BASE_ATTACK.height + 1e-9, `${point.y} outside y bounds`);
+    }
+    for (const arc of recorder.arcs) {
+      assert.ok(arc.x - arc.radius >= BASE_ATTACK.x - 1e-9);
+      assert.ok(arc.x + arc.radius <= BASE_ATTACK.x + BASE_ATTACK.width + 1e-9);
+      assert.ok(arc.y - arc.radius >= BASE_ATTACK.y - 1e-9);
+      assert.ok(arc.y + arc.radius <= BASE_ATTACK.y + BASE_ATTACK.height + 1e-9);
+    }
+    signatures.add(recorder.pathSignature);
+  }
+  assert.equal(signatures.size, 8);
+});
+
+test('glyph stroke extents and reposition grid stay inside even a two-pixel collision rectangle', () => {
+  const recorder = createRecordingContext();
+  const entity = {
+    ...BASE_ATTACK,
+    counterKind: 'reposition',
+    x: 10,
+    y: 20,
+    width: 2,
+    height: 2,
+    visualKind: 'tiny-grid'
+  };
+  assert.equal(new HostileProjectileRenderer(recorder.ctx).drawAttack(entity, { reducedEffects: true }), true);
+  const halfStroke = Math.max(...recorder.strokes.map((stroke) => stroke.lineWidth)) / 2;
+  for (const point of recorder.geometryPoints) {
+    assert.ok(point.x >= entity.x + halfStroke - 1e-9);
+    assert.ok(point.x <= entity.x + entity.width - halfStroke + 1e-9);
+    assert.ok(point.y >= entity.y + halfStroke - 1e-9);
+    assert.ok(point.y <= entity.y + entity.height - halfStroke + 1e-9);
+  }
+  assert.ok(recorder.strokes.length >= 2, 'reposition keeps an internal grid as well as its boundary');
+});
+
+test('trail drawing is bounded, mutation-free, and reduced effects never enable blur', () => {
+  const trail = Object.freeze(Array.from({ length: 20 }, (_, index) => Object.freeze({
+    x: -100 - index,
+    y: -200 - index
+  })));
+  const entity = Object.freeze({ ...BASE_ATTACK, trail });
+
+  for (const [reducedEffects, maximum] of [[false, 12], [true, 4]]) {
+    const recorder = createRecordingContext();
+    assert.equal(new HostileProjectileRenderer(recorder.ctx).drawAttack(entity, { reducedEffects }), true);
+    const trailPoints = recorder.geometryPoints.filter((point) => point.x < 0);
+    assert.ok(trailPoints.length <= maximum);
+    assert.deepEqual(entity.trail, trail);
+    if (reducedEffects) assert.deepEqual(recorder.positiveShadowBlurs, []);
+  }
+});
+
+test('offscreen attacks draw exactly one clamped edge triangle while onscreen attacks draw none', () => {
+  const viewport = { x: 0, y: 0, width: 800, height: 600 };
+  const offscreen = createRecordingContext();
+  const renderer = new HostileProjectileRenderer(offscreen.ctx);
+  assert.equal(renderer.drawEdgeIndicator({
+    ...BASE_ATTACK, x: 900, y: 250, counterKind: 'parry'
+  }, viewport), true);
+  assert.equal(offscreen.fills.length, 1);
+  assert.equal(offscreen.paths.filter((path) => path.closed && path.points.length === 3).length, 1);
+  for (const point of offscreen.geometryPoints) {
+    assert.ok(point.x >= 10 && point.x <= 790);
+    assert.ok(point.y >= 10 && point.y <= 590);
+  }
+  assert.equal(offscreen.fills[0].style, '#7ffcff');
+
+  const onscreen = createRecordingContext();
+  assert.equal(new HostileProjectileRenderer(onscreen.ctx).drawEdgeIndicator(BASE_ATTACK, viewport), false);
+  assert.equal(onscreen.fills.length, 0);
+});
+
+test('boss signatures add a lightweight accent only outside reduced effects', () => {
+  const full = createRecordingContext();
+  const reduced = createRecordingContext();
+  const entity = { ...BASE_ATTACK, profileId: 'null_regent' };
+  new HostileProjectileRenderer(full.ctx).drawAttack(entity);
+  new HostileProjectileRenderer(reduced.ctx).drawAttack(entity, { reducedEffects: true });
+  assert.ok(full.strokes.length > reduced.strokes.length);
+  assert.deepEqual(full.positiveShadowBlurs, []);
+  assert.deepEqual(reduced.positiveShadowBlurs, []);
+});
+
+test('all authored boss signatures produce distinct lightweight accents', () => {
+  const signatures = new Set();
+  for (const profileId of Object.keys(BOSS_SIGNATURES)) {
+    const recorder = createRecordingContext();
+    new HostileProjectileRenderer(recorder.ctx).drawAttack({ ...BASE_ATTACK, profileId });
+    signatures.add(JSON.stringify(recorder.paths.slice(1).map((path) => path.operations)));
+  }
+  assert.equal(signatures.size, Object.keys(BOSS_SIGNATURES).length);
+});
+
+test('polluted and revoked inputs fail closed without breaking canvas restore balance', () => {
+  const recorder = createRecordingContext();
+  const renderer = new HostileProjectileRenderer(recorder.ctx);
+  const { proxy, revoke } = Proxy.revocable({}, {});
+  revoke();
+
+  assert.doesNotThrow(() => renderer.drawAttack(proxy));
+  assert.doesNotThrow(() => renderer.drawTelegraph(proxy));
+  assert.doesNotThrow(() => renderer.drawEdgeIndicator(proxy, { width: 800, height: 600 }));
+  assert.doesNotThrow(() => renderer.drawAttack({ ...BASE_ATTACK, trail: proxy }));
+  assert.doesNotThrow(() => renderer.drawAttack({ ...BASE_ATTACK, primitive: 'zone', collisionShapes: proxy }));
+  assert.equal(recorder.saveCount, recorder.restoreCount);
+});
+
+test('invalid viewports and mixed-invalid attack geometry fail closed before drawing', () => {
+  const viewportRecorder = createRecordingContext();
+  const viewportRenderer = new HostileProjectileRenderer(viewportRecorder.ctx);
+  assert.equal(viewportRenderer.drawEdgeIndicator(
+    { ...BASE_ATTACK, x: 900 },
+    { x: Number.NaN, y: 0, width: 800, height: 600 }
+  ), false);
+  assert.equal(viewportRecorder.fills.length, 0);
+
+  const zoneRecorder = createRecordingContext();
+  const zoneRenderer = new HostileProjectileRenderer(zoneRecorder.ctx);
+  assert.equal(zoneRenderer.drawAttack({
+    ...BASE_ATTACK,
+    primitive: 'zone',
+    collisionShapes: [
+      { type: 'rect', x: 10, y: 10, width: 20, height: 20 },
+      { type: 'circle', x: 50, y: 50, radius: Number.POSITIVE_INFINITY }
+    ]
+  }), false);
+  assert.equal(zoneRecorder.fills.length, 0);
+  assert.equal(zoneRecorder.strokes.length, 0);
+
+  const attachmentRecorder = createRecordingContext();
+  assert.equal(new HostileProjectileRenderer(attachmentRecorder.ctx).drawAttack({
+    ...BASE_ATTACK,
+    primitive: 'attachment',
+    x: Number.NaN,
+    y: Number.NaN,
+    centerX: undefined,
+    centerY: undefined,
+    radius: 10
+  }), false);
+  assert.equal(attachmentRecorder.paths.length, 0);
+});
+
+test('inherited counter and boss keys use fallback styling without phantom signature accents', () => {
+  for (const inheritedKey of ['toString', 'constructor', '__proto__']) {
+    const recorder = createRecordingContext();
+    assert.equal(new HostileProjectileRenderer(recorder.ctx).drawAttack({
+      ...BASE_ATTACK,
+      counterKind: inheritedKey,
+      profileId: inheritedKey
+    }), true);
+    assert.ok(recorder.strokes.some((stroke) => stroke.style === '#ff6b45'));
+    assert.equal(recorder.strokes.length, 1, `${inheritedKey} must not resolve as a boss signature`);
+  }
+});
+
+function createRecordingContext() {
+  const state = {
+    saveCount: 0,
+    restoreCount: 0,
+    positiveShadowBlurs: [],
+    strokes: [],
+    fills: [],
+    fillRects: [],
+    rects: [],
+    arcs: [],
+    lines: [],
+    lineDashes: [],
+    paths: [],
+    currentPath: null
+  };
+  const target = {
+    globalAlpha: 1,
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    shadowBlur: 0,
+    shadowColor: '',
+    save() { state.saveCount += 1; },
+    restore() { state.restoreCount += 1; },
+    beginPath() {
+      state.currentPath = { points: [], closed: false, operations: [] };
+      state.paths.push(state.currentPath);
+    },
+    moveTo(x, y) {
+      state.currentPath?.points.push({ x, y });
+      state.currentPath?.operations.push(['moveTo', x, y]);
+    },
+    lineTo(x, y) {
+      state.lines.push({ x, y });
+      state.currentPath?.points.push({ x, y });
+      state.currentPath?.operations.push(['lineTo', x, y]);
+    },
+    rect(x, y, width, height) {
+      state.rects.push({ x, y, width, height });
+      state.currentPath?.operations.push(['rect', x, y, width, height]);
+    },
+    arc(x, y, radius, startAngle, endAngle, anticlockwise = false) {
+      state.arcs.push({ x, y, radius, startAngle, endAngle, anticlockwise });
+      state.currentPath?.operations.push(['arc', x, y, radius, startAngle, endAngle, anticlockwise]);
+    },
+    closePath() {
+      if (state.currentPath) state.currentPath.closed = true;
+      state.currentPath?.operations.push(['closePath']);
+    },
+    stroke() {
+      state.strokes.push({
+        style: target.strokeStyle,
+        lineWidth: target.lineWidth,
+        alpha: target.globalAlpha,
+        role: 'path'
+      });
+    },
+    fill() {
+      state.fills.push({ style: target.fillStyle, alpha: target.globalAlpha, role: 'path' });
+    },
+    fillRect(x, y, width, height) {
+      state.fillRects.push({ x, y, width, height, style: target.fillStyle });
+      state.fills.push({ style: target.fillStyle, alpha: target.globalAlpha, role: 'rect' });
+    },
+    strokeRect(x, y, width, height) {
+      state.rects.push({ x, y, width, height, stroke: true });
+      state.strokes.push({ style: target.strokeStyle, lineWidth: target.lineWidth, alpha: target.globalAlpha, role: 'rect' });
+    },
+    setLineDash(value) { state.lineDashes.push([...value]); }
+  };
+  const ctx = new Proxy(target, {
+    get(object, name) {
+      if (!(name in object)) object[name] = () => {};
+      return object[name];
+    },
+    set(object, name, value) {
+      if (name === 'shadowBlur' && Number.isFinite(value) && value > 0) state.positiveShadowBlurs.push(value);
+      object[name] = value;
+      return true;
+    }
+  });
+  return {
+    ctx,
+    get saveCount() { return state.saveCount; },
+    get restoreCount() { return state.restoreCount; },
+    get positiveShadowBlurs() { return state.positiveShadowBlurs; },
+    get strokes() { return state.strokes; },
+    get fills() { return state.fills; },
+    get fillRects() { return state.fillRects; },
+    get rects() { return state.rects; },
+    get arcs() { return state.arcs; },
+    get lines() { return state.lines; },
+    get lineDashes() { return state.lineDashes; },
+    get paths() { return state.paths; },
+    get geometryPoints() { return state.paths.flatMap((path) => path.points); },
+    get pathSignature() {
+      return JSON.stringify(state.paths.map((path) => ({
+        closed: path.closed,
+        operations: path.operations
+      })));
+    }
+  };
+}
