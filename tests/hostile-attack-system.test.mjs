@@ -234,6 +234,9 @@ test('director advances cooldown through telegraph and releases at a frozen aim 
   assert.equal(source.attackState.rotationIndex, 1);
   assert.equal(source.attackState.castId, null);
   assert.deepEqual(Object.keys(source.attackState).sort(), LOCKED_ATTACK_STATE_KEYS);
+  assert.equal(director.budget.reserved, 1);
+  director.onEntityRemoved(frame.projectiles[0]);
+  director.reconcile(frame);
   assert.equal(director.budget.reserved, 0);
 });
 
@@ -530,6 +533,64 @@ test('boss pattern selection follows its current health phase after healing', ()
   assert.equal(source.attackState.phaseIndex, 1);
 });
 
+test('an active cast keeps its reserved pattern when health changes during telegraph', () => {
+  const healthyAction = defineAction({
+    primitive: ATTACK_PRIMITIVE.AIMED,
+    counterKind: COUNTER_KIND.DODGE,
+    visualKind: 'healthy-shot',
+    damageShare: 1,
+    params: { speed: 250, lifeMs: 1800, size: 10, targetMode: 'snapshot' }
+  });
+  const patterns = [
+    definePattern({
+      id: 'healthy-heavy', telegraphMs: 800, recoverMs: 700, threatCost: 4, fullScreen: true,
+      actions: [healthyAction]
+    }),
+    definePattern({
+      id: 'wounded-light', telegraphMs: 840, recoverMs: 700, threatCost: 1,
+      actions: [aimedAction()]
+    })
+  ];
+  const profile = attackProfile({
+    id: 'frozen-cast-boss',
+    boss: true,
+    initialCooldownMs: 0,
+    phases: [
+      { minHealthRatio: 0.67, rotation: ['healthy-heavy'] },
+      { minHealthRatio: 0, rotation: ['wounded-light'] }
+    ],
+    patterns
+  });
+  const source = sourceFor(profile, { health: 50 });
+  const cues = [];
+  const frame = frameFor(source, { deltaMs: 0, onCue: (cue) => cues.push(cue) });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  assert.equal(source.attackState.patternId, 'wounded-light');
+  assert.equal(director.budget.reservations.get(source.attackState.castId).cost, 1);
+
+  source.health = 100;
+  frame.deltaMs = 839;
+  director.update(frame);
+  assert.equal(source.attackState.phase, 'telegraph');
+  assert.equal(source.attackState.patternId, 'wounded-light');
+  assert.equal(frame.projectiles.length, 0);
+
+  frame.deltaMs = 1;
+  director.update(frame);
+  assert.equal(frame.projectiles.length, 1);
+  assert.deepEqual(cues.map(({ stage, counterKind }) => ({ stage, counterKind })), [
+    { stage: 'telegraph', counterKind: 'parry' },
+    { stage: 'release', counterKind: 'parry' }
+  ]);
+  assert.deepEqual(source.attackState.firstUsePatternIds, ['wounded-light']);
+  assert.equal(frame.projectiles[0].patternId, 'wounded-light');
+  assert.equal(frame.projectiles[0].threatCost, 1);
+  assert.equal(frame.projectiles[0].counterKind, 'parry');
+  assert.equal(director.budget.reservations.get(frame.projectiles[0].castId).cost, 1);
+});
+
 test('missing profile disables one source and warns only once', () => {
   const warnings = [];
   const source = sourceFor({ id: 'missing' });
@@ -544,7 +605,13 @@ test('missing profile disables one source and warns only once', () => {
 
   assert.equal(source.attackState.disabledReason, 'missing-profile');
   assert.equal(warnings.length, 1);
+  assert.equal(director.loggedProfileErrors.size, 1);
   assert.equal(frame.projectiles.length, 0);
+
+  director.clear(frame);
+  assert.equal(director.loggedProfileErrors.size, 0);
+  director.update(frame);
+  assert.equal(warnings.length, 2);
 });
 
 test('malformed lookup result is isolated as an invalid profile', () => {
@@ -563,6 +630,105 @@ test('malformed lookup result is isolated as an invalid profile', () => {
   assert.equal(source.attackState.disabledReason, 'invalid-profile');
   assert.equal(warnings.length, 1);
   assert.equal(frame.projectiles.length, 0);
+});
+
+test('runtime validation rejects a profile action with zero maxHits', () => {
+  const valid = attackProfile({ id: 'zero-hits-profile', initialCooldownMs: 0 });
+  const pattern = valid.patterns['aimed-shot'];
+  const broken = {
+    ...valid,
+    patterns: {
+      ...valid.patterns,
+      [pattern.id]: {
+        ...pattern,
+        actions: [{ ...pattern.actions[0], maxHits: 0 }]
+      }
+    }
+  };
+  const source = sourceFor(valid);
+  const frame = frameFor(source);
+  const director = new HostileAttackDirector({ profileLookup: () => broken, logger: { warn() {} } });
+
+  director.update(frame);
+
+  assert.equal(source.attackState.disabledReason, 'invalid-profile');
+  assert.equal(frame.projectiles.length, 0);
+});
+
+test('aimed entity generation isolates non-finite authored and runtime numbers', () => {
+  const fixtures = [
+    {
+      name: 'speed',
+      prepare(profile, source, frame) {
+        const pattern = profile.patterns['aimed-shot'];
+        return {
+          ...profile,
+          patterns: {
+            ...profile.patterns,
+            [pattern.id]: {
+              ...pattern,
+              actions: [{
+                ...pattern.actions[0],
+                params: { ...pattern.actions[0].params, speed: Number.NaN }
+              }]
+            }
+          }
+        };
+      }
+    },
+    {
+      name: 'source damage',
+      prepare(profile, source) {
+        source.damage = Number.NaN;
+        return profile;
+      }
+    },
+    {
+      name: 'source coordinate',
+      prepare(profile, source) {
+        source.x = Number.NaN;
+        return profile;
+      }
+    },
+    {
+      name: 'target coordinate',
+      prepare(profile, source, frame) {
+        frame.player.x = Number.POSITIVE_INFINITY;
+        return profile;
+      }
+    }
+  ];
+
+  for (const fixture of fixtures) {
+    const profile = attackProfile({ id: `non-finite-${fixture.name}`, initialCooldownMs: 0 });
+    const source = sourceFor(profile);
+    const frame = frameFor(source, { deltaMs: 0 });
+    const runtimeProfile = fixture.prepare(profile, source, frame);
+    const director = new HostileAttackDirector({
+      profileLookup: () => runtimeProfile,
+      logger: { warn() {} }
+    });
+
+    director.update(frame);
+    frame.deltaMs = 550;
+    director.update(frame);
+
+    assert.equal(source.attackState.disabledReason, 'invalid-profile', fixture.name);
+    assert.equal(frame.projectiles.length, 0, fixture.name);
+  }
+});
+
+test('non-finite frame delta is treated as zero', () => {
+  const profile = attackProfile({ id: 'finite-delta-profile' });
+  const source = sourceFor(profile);
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frameFor(source, { deltaMs: Number.NaN }));
+
+  assert.equal(source.attackState.phase, 'cooldown');
+  assert.equal(source.attackState.cooldownMs, 600);
+  assert.equal(Number.isFinite(source.attackState.historySampleMs), true);
+  assert.equal(Number.isFinite(director.majorAttackPauseMs), true);
 });
 
 test('profile warnings are deduplicated by attackProfileId across sources and error types', () => {
@@ -844,7 +1010,31 @@ test('source defeat cleans up its cast and schedules a deterministic detached de
   assert.equal(detached.attackSignals.defeated, true);
   assert.equal(Object.hasOwn(detached.attackSignals, 'source_death'), false);
   assert.equal(Object.hasOwn(detached, 'forcedPatternId'), false);
+  assert.equal(detached.detachedPatternId, 'death');
   assert.deepEqual(detached.attackTelegraphs, []);
+
+  frame.sources = [];
+  frame.deltaMs = 0;
+  director.update(frame);
+  assert.equal(detached.attackState.patternId, 'death');
+  assert.equal(detached.attackState.phase, 'telegraph');
+
+  frame.deltaMs = 550;
+  director.update(frame);
+  const deathEntities = frame.projectiles.filter((entity) => entity.patternId === 'death');
+  assert.equal(deathEntities.length, 1);
+  assert.equal(frame.projectiles.some((entity) => entity.patternId === 'normal'), false);
+  assert.equal(detached.attackSignals.defeated, false);
+  assert.equal(detached.attackState.phase, 'cooldown');
+
+  for (const entity of frame.projectiles) director.onEntityRemoved(entity);
+  director.reconcile(frame);
+  assert.equal(director.detachedCasts.size, 0);
+  const projectileCount = frame.projectiles.length;
+
+  frame.deltaMs = 1000;
+  director.update(frame);
+  assert.equal(frame.projectiles.length, projectileCount);
 });
 
 test('source defeat resolves hosted spores, heals nearby living allies, and releases owned casts', () => {
@@ -952,6 +1142,69 @@ test('major attack pause delays heavy patterns but not their cooldown clock', ()
   director.update(frame);
   assert.equal(source.attackState.phase, 'telegraph');
   assert.equal(director.budget.reserved, 2);
+});
+
+test('a live full-screen projectile retains its reservation after source recovery', () => {
+  const fullScreen = definePattern({
+    id: 'full-screen-shot',
+    telegraphMs: 550,
+    recoverMs: 700,
+    threatCost: 4,
+    fullScreen: true,
+    actions: [aimedAction({ lifeMs: 1800 })]
+  });
+  const profile = attackProfile({ id: 'full-screen-lifecycle', initialCooldownMs: 0, patterns: [fullScreen] });
+  const source = sourceFor(profile);
+  const frame = frameFor(source, { deltaMs: 0 });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  const castId = source.attackState.castId;
+  frame.deltaMs = 550;
+  director.update(frame);
+  frame.deltaMs = 700;
+  director.update(frame);
+
+  assert.equal(source.attackState.phase, 'cooldown');
+  assert.equal(source.attackState.castId, null);
+  assert.equal(director.budget.reserved, 4);
+  assert.equal(director.budget.fullScreenCastId, castId);
+  assert.equal(director.budget.reserve({ castId: 'competing-full-screen', cost: 4, fullScreen: true }), false);
+
+  director.onEntityRemoved(frame.projectiles[0]);
+  director.reconcile(frame);
+  assert.equal(director.budget.reserved, 0);
+  assert.equal(director.budget.fullScreenCastId, null);
+  assert.equal(director.budget.reserve({ castId: 'competing-full-screen', cost: 4, fullScreen: true }), true);
+});
+
+test('threat budget rejects malformed reservations without mutating its state', () => {
+  const budget = new HostileThreatBudget();
+  assert.equal(budget.reserve({ castId: 'seed', cost: 2 }), true);
+  const invalidReservations = [
+    { castId: '', cost: 1 },
+    { castId: 12, cost: 1 },
+    { castId: 'nan', cost: Number.NaN },
+    { castId: 'infinity', cost: Number.POSITIVE_INFINITY },
+    { castId: 'zero', cost: 0 },
+    { castId: 'negative', cost: -1 },
+    { castId: 'string-cost', cost: '1' },
+    { castId: 'fraction', cost: 1.5 },
+    { castId: 'too-large', cost: 5 },
+    { castId: 'string-fullscreen', cost: 1, fullScreen: 'false' },
+    { castId: 'null-fullscreen', cost: 1, fullScreen: null }
+  ];
+  const snapshot = () => ({
+    reserved: budget.reserved,
+    fullScreenCastId: budget.fullScreenCastId,
+    reservations: [...budget.reservations].map(([castId, reservation]) => [castId, { ...reservation }])
+  });
+
+  for (const reservation of invalidReservations) {
+    const before = snapshot();
+    assert.equal(budget.reserve(reservation), false, JSON.stringify(reservation));
+    assert.deepEqual(snapshot(), before, JSON.stringify(reservation));
+  }
 });
 
 test('threat budget enforces normal and boss limits plus one full-screen cast', () => {

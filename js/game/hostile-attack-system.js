@@ -1,6 +1,9 @@
 import { ATTACK_PRIMITIVE, COUNTER_KIND, THREAT_LIMITS, getHostileAttackProfile, getPatternTelegraphMs } from './hostile-attack-data.js';
 import { clamp, normalize } from '../core/math.js';
 
+const ATTACK_PRIMITIVES = new Set(Object.values(ATTACK_PRIMITIVE));
+const COUNTER_KINDS = new Set(Object.values(COUNTER_KIND));
+
 export class HostileThreatBudget {
   constructor() {
     this.limit = THREAT_LIMITS.normal;
@@ -14,7 +17,10 @@ export class HostileThreatBudget {
   }
 
   reserve({ castId, cost, fullScreen = false }) {
-    if (!castId || this.reservations.has(castId)) return false;
+    if (typeof castId !== 'string' || castId.length === 0) return false;
+    if (!Number.isInteger(cost) || cost < 1 || cost > 4) return false;
+    if (typeof fullScreen !== 'boolean') return false;
+    if (this.reservations.has(castId)) return false;
     if (fullScreen && this.fullScreenCastId !== null) return false;
     if (this.fullScreenCastId !== null && cost > 1) return false;
 
@@ -86,6 +92,7 @@ function selectPhaseIndex(profile, source) {
 }
 
 function selectPattern(profile, source, state) {
+  if (source.detached) return profile.patterns[source.detachedPatternId];
   const phases = Array.isArray(profile.phases) ? profile.phases : Object.values(profile.phases ?? {});
   const rotation = phases.length > 0
     ? phases[selectPhaseIndex(profile, source)].rotation
@@ -99,19 +106,45 @@ function isRecord(value) {
 }
 
 function isValidProfile(profile) {
-  if (!isRecord(profile) || typeof profile.id !== 'string' || !Number.isFinite(profile.initialCooldownMs)) return false;
+  if (!isRecord(profile) || typeof profile.id !== 'string' || profile.id.length === 0) return false;
+  if (!Number.isFinite(profile.initialCooldownMs) || profile.initialCooldownMs < 0) return false;
+  if (typeof profile.boss !== 'boolean') return false;
   if (!Array.isArray(profile.rotation) || !isRecord(profile.patterns)) return false;
   const phases = Array.isArray(profile.phases) ? profile.phases : Object.values(profile.phases ?? {});
   if (!Array.isArray(profile.phases) && !isRecord(profile.phases)) return false;
+  if (phases.some((phase) => !isRecord(phase))) return false;
   const rotations = [profile.rotation, ...phases.map((phase) => phase?.rotation)];
   if (rotations.some((rotation) => !Array.isArray(rotation))) return false;
-  for (const patternId of rotations.flat()) {
-    const pattern = profile.patterns[patternId];
+  if (rotations.flat().some((patternId) => !Object.hasOwn(profile.patterns, patternId))) return false;
+  for (const pattern of Object.values(profile.patterns)) {
     if (!isRecord(pattern) || !Array.isArray(pattern.actions)) return false;
-    if (!Number.isFinite(pattern.telegraphMs) || !Number.isFinite(pattern.recoverMs)) return false;
-    if (!Number.isInteger(pattern.threatCost) || pattern.threatCost < 1) return false;
+    if (!Number.isFinite(pattern.telegraphMs) || pattern.telegraphMs < 0) return false;
+    if (!Number.isFinite(pattern.repeatTelegraphScale)
+      || pattern.repeatTelegraphScale < 0.75
+      || pattern.repeatTelegraphScale > 1) return false;
+    if (!Number.isFinite(pattern.recoverMs) || pattern.recoverMs < 0) return false;
+    if (!Number.isInteger(pattern.threatCost) || pattern.threatCost < 1 || pattern.threatCost > 4) return false;
+    if (typeof pattern.fullScreen !== 'boolean' || !isRecord(pattern.trigger) || !isRecord(pattern.telegraph)) return false;
+    let damageShare = 0;
+    for (let index = 0; index < pattern.actions.length; index += 1) {
+      if (!Object.hasOwn(pattern.actions, index)) return false;
+      const action = pattern.actions[index];
+      if (!isRecord(action)) return false;
+      if (!ATTACK_PRIMITIVES.has(action.primitive) || !COUNTER_KINDS.has(action.counterKind)) return false;
+      if (!Number.isFinite(action.atMs) || action.atMs < 0) return false;
+      if (!Number.isFinite(action.damageShare) || action.damageShare < 0 || action.damageShare > 1) return false;
+      if (!Number.isInteger(action.maxHits) || action.maxHits < 1 || action.maxHits > 12) return false;
+      if (typeof action.visualKind !== 'string' || action.visualKind.trim().length === 0) return false;
+      if (!isRecord(action.params)) return false;
+      damageShare += action.damageShare;
+    }
+    if (damageShare > 1.000001) return false;
   }
   return rotations.some((rotation) => rotation.length > 0);
+}
+
+function normalizeDeltaMs(value) {
+  return Number.isFinite(value) ? Math.max(0, value) : 0;
 }
 
 function primaryCounter(pattern) {
@@ -238,7 +271,7 @@ export class HostileAttackDirector {
   }
 
   update(frame = {}) {
-    const deltaMs = Math.max(0, frame.deltaMs ?? 0);
+    const deltaMs = normalizeDeltaMs(frame.deltaMs);
     this.majorAttackPauseMs = Math.max(0, this.majorAttackPauseMs - deltaMs);
     const sources = Array.isArray(frame.sources) ? frame.sources : [];
     if (!Array.isArray(frame.projectiles)) frame.projectiles = [];
@@ -270,7 +303,7 @@ export class HostileAttackDirector {
   }
 
   updateSource(source, frame) {
-    const deltaMs = Math.max(0, frame.deltaMs ?? 0);
+    const deltaMs = normalizeDeltaMs(frame.deltaMs);
     source.attackCadenceMs = Math.max(0, (source.attackCadenceMs ?? 0) - deltaMs);
     if (source.attackCadenceMs === 0) source.attackCadenceScale = 1;
     const profile = this.profileLookup(source);
@@ -326,11 +359,17 @@ export class HostileAttackDirector {
       state.phaseTransitionMs = Math.max(0, state.phaseTransitionMs - deltaMs);
       return;
     }
-    const pattern = selectPattern(profile, source, state);
+    const pattern = state.phase === 'cooldown'
+      ? selectPattern(profile, source, state)
+      : profile.patterns[state.patternId];
+    if (!pattern) throw new TypeError(`Missing active hostile attack pattern: ${state.patternId}`);
 
     if (state.phase === 'cooldown') {
       state.cooldownMs = Math.max(0, state.cooldownMs - deltaMs);
-      if (state.cooldownMs > 0 || !triggerReady(pattern)) return;
+      const ready = source.detached
+        ? pattern.trigger?.type === 'source_death' && source.attackSignals?.defeated === true
+        : triggerReady(pattern);
+      if (state.cooldownMs > 0 || !ready) return;
       if (this.majorAttackPauseMs > 0 && pattern.threatCost > 1) return;
       const castId = `cast-${this.nextCastId++}`;
       if (!this.budget.reserve({ castId, cost: pattern.threatCost, fullScreen: pattern.fullScreen })) return;
@@ -412,16 +451,24 @@ export class HostileAttackDirector {
 
     const origin = getCenter(source);
     const targetSnapshot = Object.freeze({ ...state.targetSnapshot });
+    const rawSize = action.params.size ?? 8;
+    const rawSpeed = action.params.speed ?? 0;
+    const rawLifeMs = action.params.lifeMs ?? 1800;
+    if (![source.damage, origin.x, origin.y, targetSnapshot.x, targetSnapshot.y, rawSize, rawSpeed, rawLifeMs]
+      .every(Number.isFinite)) {
+      throw new TypeError('Non-finite aimed hostile attack entity input');
+    }
     const direction = normalize({
       x: targetSnapshot.x - origin.x,
       y: targetSnapshot.y - origin.y
     });
-    const size = clamp(action.params.size ?? 8, 1, 96);
-    const speed = clamp(action.params.speed ?? 0, 0, 2000);
-    const lifeMs = clamp(action.params.lifeMs ?? 1800, 1, 10000);
+    const size = clamp(rawSize, 1, 96);
+    const speed = clamp(rawSpeed, 0, 2000);
+    const lifeMs = clamp(rawLifeMs, 1, 10000);
     const plannedEntityCount = 1;
     const damagePerHit = Math.max(0, (source.damage ?? 0) * action.damageShare)
       / (plannedEntityCount * action.maxHits);
+    if (!Number.isFinite(damagePerHit)) throw new TypeError('Non-finite aimed hostile attack damage');
     return [{
       owner: 'enemy',
       hostileAttack: true,
@@ -463,7 +510,6 @@ export class HostileAttackDirector {
   }
 
   finishCast(source, state, profile, pattern) {
-    if (state.castId) this.budget.release(state.castId);
     state.rotationIndex += 1;
     state.phase = 'cooldown';
     state.elapsedMs = 0;
@@ -500,6 +546,7 @@ export class HostileAttackDirector {
     this.detachedCasts.clear();
     this.majorAttackPauseMs = 0;
     this.tagEvents.clear();
+    this.loggedProfileErrors.clear();
     this.budget.reset();
   }
 
@@ -561,6 +608,7 @@ export class HostileAttackDirector {
     const detached = {
       ...source,
       detached: true,
+      detachedPatternId: deathPattern.id,
       attackSignals: { ...(source.attackSignals ?? {}), defeated: true },
       attackState: createAttackState(0),
       attackTelegraphs: []
