@@ -2487,18 +2487,18 @@ test('ordered zones expose only the current pulse and remain stable across delta
   const oneFrame = spawnFixture(ATTACK_PRIMITIVE.ZONE, params).entities[0];
   const partitioned = spawnFixture(ATTACK_PRIMITIVE.ZONE, params).entities[0];
   assert.equal(oneFrame.lifeMs, 1200);
-  assert.equal(oneFrame.nextPulseMs, 600);
+  assert.equal(oneFrame.nextPulseMs, 900);
   assert.equal(oneFrame.beat, 'downbeat');
   assert.equal(oneFrame.collides, false);
   assert.deepEqual(oneFrame.collisionShapes, []);
 
-  updateHostileAttackEntity(oneFrame, 680, { x: 0, y: 0, width: 1, height: 1 });
-  for (const deltaMs of [113, 207, 360]) {
+  updateHostileAttackEntity(oneFrame, 980, { x: 0, y: 0, width: 1, height: 1 });
+  for (const deltaMs of [113, 207, 360, 300]) {
     updateHostileAttackEntity(partitioned, deltaMs, { x: 0, y: 0, width: 1, height: 1 });
   }
-  assert.equal(oneFrame.ageMs, 680);
+  assert.equal(oneFrame.ageMs, 980);
   assert.equal(oneFrame.pulseCount, 1);
-  assert.equal(oneFrame.nextPulseMs, 900);
+  assert.equal(oneFrame.nextPulseMs, 1200);
   assert.equal(oneFrame.collides, false);
   assert.deepEqual({
     ageMs: partitioned.ageMs,
@@ -2516,26 +2516,26 @@ test('ordered zones expose only the current pulse and remain stable across delta
     collisionShapes: oneFrame.collisionShapes
   });
 
-  updateHostileAttackEntity(oneFrame, 220, { x: 0, y: 0, width: 1, height: 1 });
-  assert.equal(oneFrame.ageMs, 900);
-  assert.equal(oneFrame.pulseCount, 2);
-  assert.equal(oneFrame.collides, true);
-  assert.equal(oneFrame.collisionShapes.length, 1);
-  assert.deepEqual(oneFrame.collisionShapes[0], { type: 'circle', x: 110, y: 210, radius: 52 });
-  oneFrame.damageExhausted = true;
-  updateHostileAttackEntity(oneFrame, 0, { x: 0, y: 0, width: 1, height: 1 });
-  assert.equal(oneFrame.collides, false);
-  assert.deepEqual(oneFrame.collisionShapes, []);
+  const atPulse = spawnFixture(ATTACK_PRIMITIVE.ZONE, params).entities[0];
+  updateHostileAttackEntity(atPulse, 900, { x: 0, y: 0, width: 1, height: 1 });
+  assert.equal(atPulse.pulseCount, 1);
+  assert.equal(atPulse.collides, true);
+  assert.equal(atPulse.collisionShapes.length, 1);
+  assert.deepEqual(atPulse.collisionShapes[0], { type: 'circle', x: 110, y: 210, radius: 52 });
+  atPulse.damageExhausted = true;
+  updateHostileAttackEntity(atPulse, 0, { x: 0, y: 0, width: 1, height: 1 });
+  assert.equal(atPulse.collides, false);
+  assert.deepEqual(atPulse.collisionShapes, []);
 });
 
 test('zone collision variants are finite and expose at most eight current shapes', () => {
   const cases = [
     ['ring', { radius: 60, width: 12 }],
     ['line', { length: 500, width: 20 }],
-    ['petals', { radius: 30, petalCount: Number.POSITIVE_INFINITY, petalDistance: 45 }],
+    ['petals', { radius: 30, petalCount: 20, petalDistance: 45 }],
     ['half_field', { direction: 'right' }],
-    ['lane_complement', { direction: 'horizontal', gapSize: Number.NaN, gapCenter: Number.POSITIVE_INFINITY }],
-    ['sector_complement', { radius: 120, safeAngle: Number.NaN, angle: Number.POSITIVE_INFINITY }],
+    ['lane_complement', { direction: 'horizontal', safeGap: 80, gapCenter: 300 }],
+    ['sector_complement', { radius: 120, safeGap: 60, angle: 0 }],
     ['shrinking_ring', { radius: 120, endRadius: 20, width: 14 }]
   ];
   for (const [shape, extra] of cases) {
@@ -2547,6 +2547,9 @@ test('zone collision variants are finite and expose at most eight current shapes
       pulseActiveMs: 250,
       ...extra
     }).entities[0];
+    assert.equal(zone.collides, false, shape);
+    assert.deepEqual(zone.collisionShapes, [], shape);
+    updateHostileAttackEntity(zone, 250, { x: 0, y: 0, width: 1, height: 1 });
     assert.ok(zone.collisionShapes.length >= 1 && zone.collisionShapes.length <= 8, shape);
     assertFiniteGeometry(zone.collisionShapes);
     updateHostileAttackEntity(zone, 500, { x: 0, y: 0, width: 1, height: 1 });
@@ -2731,18 +2734,18 @@ test('wall count, inverted gaps, source attachment, and hostile geometry sanitiz
   }).entities[0];
   const fixture = spawnFixture(ATTACK_PRIMITIVE.WALL, {
     count: 2,
-    direction: 'invalid',
-    speed: Number.NEGATIVE_INFINITY,
-    thickness: Number.NaN,
-    gapSize: -10,
-    gapCenter: Number.POSITIVE_INFINITY,
-    activeMs: Number.NaN,
+    direction: 'left',
+    speed: 0,
+    thickness: 28,
+    gapSize: 80,
+    gapCenter: 200,
+    activeMs: 1000,
     invertPreviousGap: true,
     attachedToSource: true
   }, { frame: { projectiles: [previous], sources: [] } });
   assert.equal(fixture.entities.length, 2);
   assert.ok(fixture.entities.every((wall) => wall.direction === 'left'));
-  assert.ok(fixture.entities.every((wall) => wall.gapSize >= 64));
+  assert.ok(fixture.entities.every((wall) => wall.gapSize === 80));
   assert.ok(fixture.entities.every((wall) => wall.gapCenter === 500));
   assert.ok(fixture.entities.every((wall) => wall.collisionShapes.length === 2));
   assertFiniteGeometry(fixture.entities);
@@ -2810,11 +2813,11 @@ test('history-ordered zones stagger their first pulse and zero-width pulses neve
   }, { state: { history } }).entities;
 
   assert.equal(zones.length, 3);
-  assert.deepEqual(zones.map((zone) => zone.nextPulseMs), [0, 300, 600]);
+  assert.deepEqual(zones.map((zone) => zone.nextPulseMs), [300, 600, 900]);
   assert.deepEqual(zones.map((zone) => zone.targetSnapshot), history);
   assert.ok(zones.every((zone) => zone.beat === 4 && zone.collides === false));
   updateHostileAttackEntity(zones[2], 900, { x: 0, y: 0, width: 1, height: 1 });
-  assert.equal(zones[2].pulseCount, 2);
+  assert.equal(zones[2].pulseCount, 1);
   assert.equal(zones[2].collides, false);
   assert.deepEqual(zones[2].collisionShapes, []);
 });
@@ -2849,4 +2852,314 @@ test('spatial action damage stays inside one budget and expiration notifies once
   assert.equal(expired.length, 8);
   assert.ok(spawned.every((entity) => entity.expireNotified === true));
   assert.ok(expired.every(([, reason]) => reason === 'life-ended'));
+});
+
+test('task 5 zones wait one cadence before their first pulse across frame partitions', () => {
+  const params = {
+    shape: 'circle', radius: 30, activeMs: 1200, pulseMs: 300, pulseActiveMs: 80, order: 0
+  };
+  const single = spawnFixture(ATTACK_PRIMITIVE.ZONE, params).entities[0];
+  const partitioned = spawnFixture(ATTACK_PRIMITIVE.ZONE, params).entities[0];
+
+  assert.equal(single.nextPulseMs, 300);
+  assert.equal(single.pulseCount, 0);
+  assert.equal(single.collides, false);
+  assert.deepEqual(single.collisionShapes, []);
+
+  updateHostileAttackEntity(single, 300, { x: 0, y: 0, width: 1, height: 1 });
+  for (const deltaMs of [100, 199, 1]) {
+    updateHostileAttackEntity(partitioned, deltaMs, { x: 0, y: 0, width: 1, height: 1 });
+  }
+  assert.equal(single.pulseCount, 1);
+  assert.equal(single.collides, true);
+  assert.deepEqual({
+    ageMs: partitioned.ageMs,
+    lifeMs: partitioned.lifeMs,
+    pulseCount: partitioned.pulseCount,
+    nextPulseMs: partitioned.nextPulseMs,
+    collides: partitioned.collides,
+    collisionShapes: partitioned.collisionShapes
+  }, {
+    ageMs: single.ageMs,
+    lifeMs: single.lifeMs,
+    pulseCount: single.pulseCount,
+    nextPulseMs: single.nextPulseMs,
+    collides: single.collides,
+    collisionShapes: single.collisionShapes
+  });
+});
+
+test('task 5 authored multiplicity is capacity-atomic and not limited by shape slices', () => {
+  const live145 = Array.from({ length: 145 }, (_, index) => ({
+    attackEntityId: `multiplicity-live-${index}`, hostileAttack: true, removed: false
+  }));
+  let blockedBeamIds = 0;
+  let blockedWallIds = 0;
+  const blockedBeam = spawnFixture(ATTACK_PRIMITIVE.BEAM, {
+    lineCount: 20, safeLane: 7, length: 900, width: 12, activeMs: 420
+  }, {
+    frame: { projectiles: live145 },
+    allocateEntityId: () => ++blockedBeamIds
+  }).entities;
+  const blockedWall = spawnFixture(ATTACK_PRIMITIVE.WALL, {
+    count: 20, direction: 'left', speed: 95, thickness: 28, gapSize: 72, activeMs: 5200
+  }, {
+    frame: { projectiles: live145 },
+    allocateEntityId: () => ++blockedWallIds
+  }).entities;
+
+  const live140 = live145.slice(0, 140);
+  let beamIds = 0;
+  let wallIds = 0;
+  const beams = spawnFixture(ATTACK_PRIMITIVE.BEAM, {
+    lineCount: 20, safeLane: 7, length: 900, width: 12, activeMs: 420
+  }, {
+    frame: { projectiles: live140 },
+    allocateEntityId: () => ++beamIds
+  }).entities;
+  const walls = spawnFixture(ATTACK_PRIMITIVE.WALL, {
+    count: 20, direction: 'left', speed: 95, thickness: 28, gapSize: 72, activeMs: 5200
+  }, {
+    frame: { projectiles: live140 },
+    allocateEntityId: () => ++wallIds
+  }).entities;
+
+  assert.deepEqual({ blockedBeam, blockedWall, blockedBeamIds, blockedWallIds }, {
+    blockedBeam: null, blockedWall: null, blockedBeamIds: 0, blockedWallIds: 0
+  });
+  assert.equal(beams.length, 20);
+  assert.equal(walls.length, 20);
+  assert.equal(beamIds, 20);
+  assert.equal(wallIds, 20);
+  assert.ok([...beams, ...walls].every((entity) => entity.collisionShapes.length <= 8));
+  assert.ok(beams.every((entity) => entity.laneTotal === 21 && entity.laneIndex !== 7));
+});
+
+test('task 5 beams freeze an approved or snapshot-matched targetEntityId at spawn', () => {
+  const approved = { id: 'approved-target', x: 300, y: 120, width: 40, height: 20, health: 10 };
+  const approvedBeam = spawnFixture(ATTACK_PRIMITIVE.BEAM, {
+    targetEntityId: approved.id, length: 900, width: 18, activeMs: 420
+  }, { frame: { projectiles: [], sources: [approved] } }).entities[0];
+  assert.equal(approvedBeam.targetEntityId, approved.id);
+  assert.deepEqual(approvedBeam.targetSnapshot, { x: 320, y: 130 });
+
+  const snapshotMatch = { id: 'snapshot-target', x: 100, y: 200, width: 20, height: 20, health: 10 };
+  const matchedBeam = spawnFixture(ATTACK_PRIMITIVE.BEAM, {
+    length: 900, width: 18, activeMs: 420
+  }, { frame: { projectiles: [], sources: [snapshotMatch] } }).entities[0];
+  assert.equal(matchedBeam.targetEntityId, snapshotMatch.id);
+  snapshotMatch.x = 500;
+  updateHostileAttackEntity(matchedBeam, 100, { x: 0, y: 0, width: 1, height: 1 });
+  assert.equal(matchedBeam.targetEntityId, 'snapshot-target');
+  assert.deepEqual(matchedBeam.targetSnapshot, { x: 110, y: 210 });
+});
+
+test('task 5 ally attachments keep a one-time nearest host or null without source fallback', () => {
+  const noHost = spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'spore', health: 20, armMs: 0, activeMs: 2600, radius: 44,
+    tag: 'orphan', hostId: 'direct-source'
+  }, {
+    frame: {
+      projectiles: [],
+      sources: [
+        { id: 'dead', x: 110, y: 210, width: 10, height: 10, health: 0 },
+        { id: 'removed', x: 120, y: 220, width: 10, height: 10, health: 10, removed: true }
+      ]
+    }
+  }).entities[0];
+  assert.equal(noHost.hostId, null);
+
+  const farther = { id: 'farther', x: 300, y: 300, width: 10, height: 10, health: 10 };
+  const nearest = { id: 'nearest', x: 120, y: 220, width: 10, height: 10, health: 10 };
+  const hosted = spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'broadcast', health: 20, armMs: 0, activeMs: 2600, radius: 44, tag: 'hosted'
+  }, { frame: { projectiles: [], sources: [farther, nearest] } }).entities[0];
+  assert.equal(hosted.hostId, nearest.id);
+  updateHostileAttackEntity(hosted, 16, { x: 0, y: 0, width: 1, height: 1 }, [
+    { id: 'new-nearest', x: 110, y: 210, width: 1, height: 1, health: 10 }
+  ]);
+  assert.equal(hosted.hostId, nearest.id);
+});
+
+test('task 5 inverted wall gaps use only the newest live wall from the same source', () => {
+  const wallRecord = (sourceId, gapCenter, overrides = {}) => ({
+    hostileAttack: true,
+    primitive: ATTACK_PRIMITIVE.WALL,
+    direction: 'left',
+    sourceId,
+    gapCenter,
+    removed: false,
+    expired: false,
+    ...overrides
+  });
+  const frame = {
+    projectiles: [
+      wallRecord('direct-source', 100),
+      wallRecord('other-source', 200),
+      wallRecord('direct-source', 300, { removed: true }),
+      wallRecord('direct-source', 400, { expired: true })
+    ]
+  };
+  const inverted = spawnFixture(ATTACK_PRIMITIVE.WALL, {
+    direction: 'left', speed: 95, thickness: 28, gapSize: 72, gapCenter: 250,
+    activeMs: 5200, invertPreviousGap: true
+  }, { frame }).entities[0];
+  assert.equal(inverted.gapCenter, 500);
+
+  const authored = spawnFixture(ATTACK_PRIMITIVE.WALL, {
+    direction: 'left', speed: 95, thickness: 28, gapSize: 72, gapCenter: 250,
+    activeMs: 5200, invertPreviousGap: true
+  }, { frame: { projectiles: [wallRecord('other-source', 200)] } }).entities[0];
+  assert.equal(authored.gapCenter, 250);
+});
+
+test('task 5 complement zones derive their safe geometry from safeGap', () => {
+  const lane = spawnFixture(ATTACK_PRIMITIVE.ZONE, {
+    shape: 'lane_complement', direction: 'horizontal', radius: 50,
+    activeMs: 1000, pulseMs: 250, pulseActiveMs: 250,
+    safeGap: 100, gapSize: 20, gapCenter: 300
+  }).entities[0];
+  updateHostileAttackEntity(lane, 250, { x: 0, y: 0, width: 1, height: 1 });
+  assert.deepEqual(lane.collisionShapes, [
+    { type: 'rect', x: 0, y: 0, width: 800, height: 250 },
+    { type: 'rect', x: 0, y: 350, width: 800, height: 250 }
+  ]);
+
+  const sector = spawnFixture(ATTACK_PRIMITIVE.ZONE, {
+    shape: 'sector_complement', radius: 200, activeMs: 1000, pulseMs: 250,
+    pulseActiveMs: 250, safeGap: 100, safeAngle: 0.1, angle: 1
+  }).entities[0];
+  updateHostileAttackEntity(sector, 250, { x: 0, y: 0, width: 1, height: 1 });
+  assert.equal(sector.collisionShapes.length, 1);
+  assert.equal(sector.collisionShapes[0].type, 'sector_complement');
+  assert.equal(sector.collisionShapes[0].safeRadians, 0.5);
+  assert.equal(Object.hasOwn(sector.collisionShapes[0], 'safeAngle'), false);
+});
+
+test('task 5 rejects invalid authored spatial domains before capacity or ID side effects', () => {
+  const invalidCases = [
+    [ATTACK_PRIMITIVE.BEAM, { length: 900, width: 0, activeMs: 420 }],
+    [ATTACK_PRIMITIVE.BEAM, { length: Number.POSITIVE_INFINITY, width: 18, activeMs: 420 }],
+    [ATTACK_PRIMITIVE.ZONE, { shape: 'circle', radius: 0, activeMs: 1200, pulseMs: 300 }],
+    [ATTACK_PRIMITIVE.CHARGE, { speed: -1, durationMs: 520, width: 28 }],
+    [ATTACK_PRIMITIVE.ATTACHMENT, { activeMs: 0, radius: 44, health: 20 }],
+    [ATTACK_PRIMITIVE.WALL, {
+      direction: 'diagonal', speed: 95, thickness: 28, gapSize: 72, activeMs: 5200
+    }],
+    [ATTACK_PRIMITIVE.WALL, {
+      direction: 'left', speed: 95, thickness: 28, gapSize: 72, gapCenter: -1, activeMs: 5200
+    }]
+  ];
+  const full = Array.from({ length: MAX_HOSTILE_ATTACK_ENTITIES }, (_, index) => ({
+    attackEntityId: `invalid-spatial-live-${index}`, hostileAttack: true, removed: false
+  }));
+  let allocated = 0;
+  const threw = invalidCases.map(([primitive, params]) => {
+    try {
+      spawnFixture(primitive, params, {
+        frame: { projectiles: full },
+        allocateEntityId: () => ++allocated
+      });
+      return false;
+    } catch (error) {
+      return error instanceof TypeError;
+    }
+  });
+  assert.deepEqual(threw, invalidCases.map(() => true));
+  assert.equal(allocated, 0);
+  assert.equal(full.length, MAX_HOSTILE_ATTACK_ENTITIES);
+
+  assert.equal(spawnFixture(ATTACK_PRIMITIVE.CHARGE, {
+    speed: 0, durationMs: 520, width: 28
+  }).entities.length, 1);
+  assert.equal(spawnFixture(ATTACK_PRIMITIVE.ZONE, {
+    radius: 20, activeMs: 1000, pulseMs: 250, pulseActiveMs: 0
+  }).entities.length, 1);
+
+  const invalidAction = primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    length: 900, width: 0, activeMs: 420
+  });
+  const pattern = definePattern({
+    id: 'invalid-spatial-director', telegraphMs: 550, recoverMs: 700,
+    threatCost: 1, actions: [invalidAction]
+  });
+  const profile = attackProfile({
+    id: 'invalid-spatial-director-profile', initialCooldownMs: 0, patterns: [pattern]
+  });
+  const source = sourceFor(profile);
+  const frame = frameFor(source, { deltaMs: 0 });
+  const director = new HostileAttackDirector({ profileLookup: () => profile, logger: { warn() {} } });
+  director.update(frame);
+  frame.deltaMs = 550;
+  director.update(frame);
+  assert.equal(source.attackState.disabledReason, 'invalid-profile');
+  assert.equal(director.nextEntityId, 1);
+  assert.deepEqual(frame.projectiles, []);
+});
+
+test('task 5 update tolerates null runtime and expires all corrupted spatial geometry', () => {
+  const charge = spawnFixture(ATTACK_PRIMITIVE.CHARGE, {
+    speed: 420, durationMs: 520, width: 28
+  }).entities[0];
+  let nullRuntimeError = null;
+  try {
+    updateHostileAttackEntity(
+      charge,
+      16,
+      { x: 0, y: 0, width: 1, height: 1 },
+      [],
+      null
+    );
+  } catch (error) {
+    nullRuntimeError = error;
+  }
+
+  const corruptions = [
+    [ATTACK_PRIMITIVE.BEAM, { lineX1: Number.POSITIVE_INFINITY }],
+    [ATTACK_PRIMITIVE.ZONE, { centerX: Number.NaN }],
+    [ATTACK_PRIMITIVE.CHARGE, { chargeOriginY: Number.NEGATIVE_INFINITY }],
+    [ATTACK_PRIMITIVE.ATTACHMENT, { centerY: Number.POSITIVE_INFINITY }],
+    [ATTACK_PRIMITIVE.WALL, { gapCenter: -1 }]
+  ];
+  const results = corruptions.map(([primitive, corruption]) => {
+    const entity = spawnFixture(primitive, {}).entities[0];
+    Object.assign(entity, corruption);
+    updateHostileAttackEntity(entity, 0, { x: 0, y: 0, width: 1, height: 1 }, [], {});
+    return {
+      primitive,
+      expired: entity.expired,
+      reason: entity.expiredReason,
+      collides: entity.collides,
+      shapes: entity.collisionShapes
+    };
+  });
+
+  assert.equal(nullRuntimeError, null);
+  assert.ok(results.every((result) => (
+    result.expired === true
+    && result.reason === 'invalid-motion'
+    && result.collides === false
+    && result.shapes.length === 0
+  )), JSON.stringify(results));
+});
+
+test('task 5 charge always moves its source even when authored false', () => {
+  const fixture = spawnFixture(ATTACK_PRIMITIVE.CHARGE, {
+    speed: 420, durationMs: 520, width: 28, movesSource: false
+  });
+  const charge = fixture.entities[0];
+  const source = { ...fixture.source };
+  const initial = { x: source.x, y: source.y };
+
+  assert.equal(charge.movesSource, true);
+  updateHostileAttackEntity(
+    charge,
+    100,
+    { x: 0, y: 0, width: 1, height: 1 },
+    [source],
+    {}
+  );
+  assert.notDeepEqual({ x: source.x, y: source.y }, initial);
+  assert.equal(source.x + source.w / 2, charge.x + charge.width / 2);
+  assert.equal(source.y + source.h / 2, charge.y + charge.height / 2);
 });
