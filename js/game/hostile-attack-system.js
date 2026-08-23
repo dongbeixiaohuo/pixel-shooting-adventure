@@ -3,6 +3,17 @@ import { clamp, normalize } from '../core/math.js';
 
 const ATTACK_PRIMITIVES = new Set(Object.values(ATTACK_PRIMITIVE));
 const COUNTER_KINDS = new Set(Object.values(COUNTER_KIND));
+const SPATIAL_PRIMITIVES = new Set([
+  ATTACK_PRIMITIVE.BEAM,
+  ATTACK_PRIMITIVE.ZONE,
+  ATTACK_PRIMITIVE.CHARGE,
+  ATTACK_PRIMITIVE.ATTACHMENT,
+  ATTACK_PRIMITIVE.WALL
+]);
+const WORLD_WIDTH = 800;
+const WORLD_HEIGHT = 600;
+const MAX_COLLISION_SHAPES = 8;
+const MAX_LIVE_TAGS = 8;
 
 export const MAX_HOSTILE_ATTACK_ENTITIES = 160;
 
@@ -284,13 +295,50 @@ function requireBoundedCount(value, name, maximum = MAX_HOSTILE_ATTACK_ENTITIES)
   }
 }
 
+function finiteOr(value, fallback) {
+  return Number.isFinite(value) ? value : fallback;
+}
+
+function boundedFinite(value, fallback, minimum, maximum) {
+  return clamp(finiteOr(value, fallback), minimum, maximum);
+}
+
+function boundedInteger(value, fallback, minimum, maximum) {
+  return Math.round(boundedFinite(value, fallback, minimum, maximum));
+}
+
+function withoutNonFiniteNumbers(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (Array.isArray(value)) {
+    return value.map(withoutNonFiniteNumbers).filter((item) => item !== undefined);
+  }
+  if (!isRecord(value)) return value;
+  const sanitized = {};
+  for (const [key, item] of Object.entries(value)) {
+    const sanitizedItem = withoutNonFiniteNumbers(item);
+    if (sanitizedItem !== undefined) sanitized[key] = sanitizedItem;
+  }
+  return sanitized;
+}
+
 function normalizedPrimitiveParams(action) {
   const params = action.params ?? {};
+  const spatial = SPATIAL_PRIMITIVES.has(action.primitive);
+  const defaultLifeMs = action.primitive === ATTACK_PRIMITIVE.BEAM ? 420
+    : action.primitive === ATTACK_PRIMITIVE.ZONE ? 1200
+      : action.primitive === ATTACK_PRIMITIVE.CHARGE ? 520
+        : action.primitive === ATTACK_PRIMITIVE.ATTACHMENT ? 2600
+          : action.primitive === ATTACK_PRIMITIVE.WALL ? 5200 : 1800;
+  const authoredLifeMs = action.primitive === ATTACK_PRIMITIVE.CHARGE
+    ? params.durationMs ?? params.lifeMs
+    : params.activeMs ?? params.lifeMs;
   const normalized = {
     ...params,
-    speed: params.speed ?? 0,
-    lifeMs: params.lifeMs ?? 1800,
-    size: params.size ?? 8
+    speed: spatial ? boundedFinite(params.speed, 0, 0, 2000) : params.speed ?? 0,
+    lifeMs: spatial
+      ? boundedFinite(authoredLifeMs, defaultLifeMs, 1, 10000)
+      : params.lifeMs ?? 1800,
+    size: spatial ? boundedFinite(params.size, 8, 1, 96) : params.size ?? 8
   };
   requireFiniteParams(normalized, ['speed', 'lifeMs', 'size'], action.primitive);
   if (normalized.speed < 0 || normalized.size <= 0 || normalized.lifeMs <= 0) {
@@ -327,12 +375,52 @@ function normalizedPrimitiveParams(action) {
     if (normalized.turnRate < 0 || normalized.homingMs < 0) {
       throw new TypeError('homing turn rate and duration must be non-negative');
     }
+  } else if (action.primitive === ATTACK_PRIMITIVE.BEAM) {
+    normalized.length = boundedFinite(params.length, 900, 1, 2000);
+    normalized.width = boundedFinite(params.width, 18, 1, 200);
+    normalized.activeMs = normalized.lifeMs;
+    normalized.lineCount = params.lineCount === undefined
+      ? undefined
+      : boundedInteger(params.lineCount, 1, 1, MAX_COLLISION_SHAPES);
+    normalized.safeLane = boundedInteger(params.safeLane, 0, 0, normalized.lineCount ?? 1);
+    normalized.cross = params.cross === true;
+  } else if (action.primitive === ATTACK_PRIMITIVE.ZONE) {
+    normalized.activeMs = normalized.lifeMs;
+    normalized.radius = boundedFinite(params.radius, 48, 1, 1000);
+    normalized.pulseMs = boundedFinite(params.pulseMs, normalized.activeMs, 1, normalized.activeMs);
+    normalized.pulseActiveMs = boundedFinite(params.pulseActiveMs, normalized.pulseMs, 0, normalized.pulseMs);
+    normalized.order = boundedInteger(params.order, 0, 0, MAX_COLLISION_SHAPES - 1);
+    normalized.shape = typeof params.shape === 'string' ? params.shape : 'circle';
+  } else if (action.primitive === ATTACK_PRIMITIVE.CHARGE) {
+    normalized.durationMs = normalized.lifeMs;
+    normalized.width = boundedFinite(params.width, 28, 1, 200);
+    normalized.trailEveryMs = boundedFinite(params.trailEveryMs, 160, 1, normalized.durationMs);
+    normalized.movesSource = params.movesSource !== false;
+  } else if (action.primitive === ATTACK_PRIMITIVE.ATTACHMENT) {
+    normalized.activeMs = normalized.lifeMs;
+    normalized.health = boundedFinite(params.health, 20, 0, 1000000);
+    normalized.armMs = boundedFinite(params.armMs, 0, 0, normalized.activeMs);
+    normalized.radius = boundedFinite(params.radius, 44, 1, 1000);
+    normalized.attachmentKind = typeof params.attachmentKind === 'string' && params.attachmentKind.length > 0
+      ? params.attachmentKind
+      : 'mine';
+    normalized.tag = typeof params.tag === 'string' ? params.tag.slice(0, 80) : '';
+  } else if (action.primitive === ATTACK_PRIMITIVE.WALL) {
+    normalized.activeMs = normalized.lifeMs;
+    normalized.direction = ['left', 'right', 'up', 'down'].includes(params.direction)
+      ? params.direction
+      : 'left';
+    normalized.thickness = boundedFinite(params.thickness, 28, 1, 200);
+    normalized.gapSize = boundedFinite(params.gapSize, 72, 64, Math.max(WORLD_WIDTH, WORLD_HEIGHT));
+    normalized.count = boundedInteger(params.count ?? params.wallCount, 1, 1, MAX_COLLISION_SHAPES);
+    normalized.wallCount = normalized.count;
+    normalized.attachedToSource = params.attachedToSource === true;
   }
-  return normalized;
+  return spatial ? withoutNonFiniteNumbers(normalized) : normalized;
 }
 
 function estimateActionEntityCount(action, state, params) {
-  const targetCount = params.targetRule === 'history_three_stops'
+  const targetCount = params.targetRule === 'history_three_stops' || params.orderFromHistory
     ? Math.max(1, Math.min(3, state.history?.length ?? 0))
     : 1;
   const originCount = params.originRule === 'charge_trail'
@@ -352,7 +440,7 @@ function estimateActionEntityCount(action, state, params) {
     return Math.max(1, params.lineCount ?? Number(params.cross ?? false) * 2) * originCount;
   }
   if (action.primitive === ATTACK_PRIMITIVE.WALL) {
-    return Math.max(1, params.wallCount ?? 1) * originCount;
+    return Math.max(1, params.count ?? params.wallCount ?? 1) * originCount;
   }
   if (action.primitive === ATTACK_PRIMITIVE.ATTACHMENT && params.spawnAtEachHistoryPoint) {
     return targetCount * originCount;
@@ -401,7 +489,7 @@ function createBaseEntity(context, angle) {
     lifeMs,
     sourceSnapshot: { ...origin },
     targetSnapshot: { ...targetSnapshot },
-    params: { ...action.params },
+    params: { ...(SPATIAL_PRIMITIVES.has(action.primitive) ? params : action.params) },
     trail: [],
     collisionShapes: [],
     threatCost: pattern.threatCost,
@@ -490,6 +578,330 @@ function spawnHomingEntities(context) {
   }));
 }
 
+function isFinitePoint(point) {
+  return Number.isFinite(point?.x) && Number.isFinite(point?.y);
+}
+
+function resolveTargetPoint(context) {
+  const targetEntityId = context.params.targetEntityId;
+  if (typeof targetEntityId === 'string') {
+    const matched = (context.frame.sources ?? []).find((entity) => entity?.id === targetEntityId);
+    if (matched) {
+      const center = getCenter(matched);
+      if (isFinitePoint(center)) return center;
+    }
+  }
+  return { ...context.targetSnapshot };
+}
+
+function resolveSpatialTargetPoints(context, useHistory = false) {
+  if (useHistory) {
+    const history = (context.state.history ?? []).filter(isFinitePoint).slice(-3);
+    if (history.length > 0) return history.map((point) => ({ ...point }));
+  }
+  return [resolveTargetPoint(context)];
+}
+
+function configureBeamEntity(entity, context, line, extra = {}) {
+  entity.lifeMs = context.params.activeMs;
+  entity.vx = 0;
+  entity.vy = 0;
+  entity.consumeOnHit = false;
+  entity.hitCooldownMs = context.params.activeMs;
+  entity.width = context.params.width;
+  entity.height = context.params.width;
+  entity.targetSnapshot = { ...line.target };
+  entity.lineX1 = line.x1;
+  entity.lineY1 = line.y1;
+  entity.lineX2 = line.x2;
+  entity.lineY2 = line.y2;
+  entity.beamWidth = context.params.width;
+  Object.assign(entity, extra);
+  refreshSpatialCollisionShapes(entity);
+  return entity;
+}
+
+function spawnBeamEntities(context) {
+  const target = resolveTargetPoint(context);
+  const origin = context.origin;
+  if (context.params.lineCount !== undefined) {
+    const laneTotal = context.params.lineCount + 1;
+    const safeLane = clamp(context.params.safeLane, 0, laneTotal - 1);
+    const vertical = ['left', 'right', 'vertical'].includes(context.params.direction);
+    const entities = [];
+    for (let laneIndex = 0; laneIndex < laneTotal; laneIndex += 1) {
+      if (laneIndex === safeLane) continue;
+      const line = vertical
+        ? {
+            x1: (laneIndex + 0.5) * WORLD_WIDTH / laneTotal,
+            y1: 0,
+            x2: (laneIndex + 0.5) * WORLD_WIDTH / laneTotal,
+            y2: WORLD_HEIGHT,
+            target
+          }
+        : {
+            x1: 0,
+            y1: (laneIndex + 0.5) * WORLD_HEIGHT / laneTotal,
+            x2: WORLD_WIDTH,
+            y2: (laneIndex + 0.5) * WORLD_HEIGHT / laneTotal,
+            target
+          };
+      entities.push(configureBeamEntity(
+        createBaseEntity(context, 0),
+        context,
+        line,
+        { laneIndex, laneTotal, safeLane }
+      ));
+    }
+    return entities;
+  }
+
+  if (context.params.cross) {
+    const halfLength = context.params.length / 2;
+    return [0, Math.PI / 2].map((angle, crossIndex) => configureBeamEntity(
+      createBaseEntity(context, angle),
+      context,
+      {
+        x1: target.x - Math.cos(angle) * halfLength,
+        y1: target.y - Math.sin(angle) * halfLength,
+        x2: target.x + Math.cos(angle) * halfLength,
+        y2: target.y + Math.sin(angle) * halfLength,
+        target
+      },
+      { crossIndex }
+    ));
+  }
+
+  const angle = Math.atan2(target.y - origin.y, target.x - origin.x);
+  return [configureBeamEntity(
+    createBaseEntity(context, angle),
+    context,
+    {
+      x1: origin.x,
+      y1: origin.y,
+      x2: origin.x + Math.cos(angle) * context.params.length,
+      y2: origin.y + Math.sin(angle) * context.params.length,
+      target
+    }
+  )];
+}
+
+function configureZoneEntity(entity, context, target, index) {
+  const pulseOffsetMs = (context.params.orderFromHistory ? index : context.params.order)
+    * context.params.pulseMs;
+  entity.x = target.x - context.params.radius;
+  entity.y = target.y - context.params.radius;
+  entity.width = context.params.radius * 2;
+  entity.height = context.params.radius * 2;
+  entity.vx = 0;
+  entity.vy = 0;
+  entity.lifeMs = context.params.activeMs;
+  entity.consumeOnHit = false;
+  entity.hitCooldownMs = context.params.pulseMs;
+  entity.zoneShape = context.params.shape;
+  entity.centerX = target.x;
+  entity.centerY = target.y;
+  entity.radius = context.params.radius;
+  entity.activeMs = context.params.activeMs;
+  entity.pulseMs = context.params.pulseMs;
+  entity.pulseActiveMs = context.params.pulseActiveMs;
+  entity.pulseOffsetMs = pulseOffsetMs;
+  entity.nextPulseMs = pulseOffsetMs;
+  entity.pulseCount = 0;
+  entity.order = context.params.orderFromHistory ? index : context.params.order;
+  entity.beat = context.params.beat;
+  entity.targetSnapshot = { ...target };
+  refreshSpatialCollisionShapes(entity);
+  return entity;
+}
+
+function spawnZoneEntities(context) {
+  const targets = resolveSpatialTargetPoints(
+    context,
+    context.params.orderFromHistory || context.params.targetRule === 'history_three_stops'
+  );
+  return targets.map((target, index) => configureZoneEntity(
+    createBaseEntity(context, aimedAngle({ ...context, targetSnapshot: target })),
+    context,
+    target,
+    index
+  ));
+}
+
+function initializeCharge(entity, context, target) {
+  const angle = Math.atan2(target.y - context.origin.y, target.x - context.origin.x);
+  const direction = directionFromAngle(angle);
+  entity.x = context.origin.x - context.params.width / 2;
+  entity.y = context.origin.y - context.params.width / 2;
+  entity.width = context.params.width;
+  entity.height = context.params.width;
+  entity.vx = direction.x * context.params.speed;
+  entity.vy = direction.y * context.params.speed;
+  entity.chargeOriginX = entity.x;
+  entity.chargeOriginY = entity.y;
+  entity.lifeMs = context.params.durationMs;
+  entity.consumeOnHit = false;
+  entity.hitCooldownMs = context.params.durationMs;
+  entity.movesSource = context.params.movesSource;
+  entity.trailEveryMs = context.params.trailEveryMs;
+  entity.trailTag = typeof context.params.tag === 'string' && context.params.tag.length > 0
+    ? context.params.tag
+    : context.action.visualKind;
+  entity.targetSnapshot = { ...target };
+  return entity;
+}
+
+function spawnChargeEntities(context) {
+  const targets = resolveSpatialTargetPoints(context, context.params.targetRule === 'history_three_stops');
+  return targets.map((target) => initializeCharge(
+    createBaseEntity(context, aimedAngle({ ...context, targetSnapshot: target })),
+    context,
+    target
+  ));
+}
+
+function isValidHostCandidate(candidate, source) {
+  if (!candidate || candidate === source || candidate.removed || candidate.expired) return false;
+  if (!Number.isFinite(candidate.health) || candidate.health <= 0) return false;
+  return isFinitePoint(getCenter(candidate));
+}
+
+function resolveAttachmentHost(context, target) {
+  if (typeof context.params.hostId === 'string') return context.params.hostId;
+  const kindsUsingNearestAlly = new Set(['tether', 'spore', 'broadcast']);
+  if (kindsUsingNearestAlly.has(context.params.attachmentKind)
+    || context.params.hostRule === 'nearest_valid_ally') {
+    let nearest = null;
+    let nearestDistance = Infinity;
+    for (const candidate of context.frame.sources ?? []) {
+      if (!isValidHostCandidate(candidate, context.source)) continue;
+      const center = getCenter(candidate);
+      const candidateDistance = Math.hypot(center.x - target.x, center.y - target.y);
+      if (candidateDistance < nearestDistance) {
+        nearest = candidate;
+        nearestDistance = candidateDistance;
+      }
+    }
+    if (nearest) return nearest.id;
+  }
+  return context.source.id;
+}
+
+function registerLiveTag(state, tag) {
+  if (typeof tag !== 'string' || tag.length === 0) return;
+  if (!Array.isArray(state.liveTags)) state.liveTags = [];
+  if (state.liveTags.includes(tag) || state.liveTags.length >= MAX_LIVE_TAGS) return;
+  state.liveTags.push(tag);
+}
+
+function spawnAttachmentEntities(context) {
+  const targets = resolveSpatialTargetPoints(
+    context,
+    context.params.spawnAtEachHistoryPoint && context.params.targetRule === 'history_three_stops'
+  );
+  return targets.map((target) => {
+    const entity = createBaseEntity(context, 0);
+    entity.x = target.x - context.params.radius;
+    entity.y = target.y - context.params.radius;
+    entity.width = context.params.radius * 2;
+    entity.height = context.params.radius * 2;
+    entity.vx = 0;
+    entity.vy = 0;
+    entity.lifeMs = context.params.activeMs;
+    entity.consumeOnHit = false;
+    entity.collides = false;
+    entity.attachmentKind = context.params.attachmentKind;
+    entity.remainingHealth = context.params.health;
+    entity.armMs = context.params.armMs;
+    entity.hostId = resolveAttachmentHost(context, target);
+    entity.tag = context.params.tag;
+    entity.radius = context.params.radius;
+    entity.centerX = target.x;
+    entity.centerY = target.y;
+    entity.targetSnapshot = { ...target };
+    registerLiveTag(context.state, entity.tag);
+    refreshSpatialCollisionShapes(entity);
+    entity.collides = false;
+    return entity;
+  });
+}
+
+function wallMotion(direction, speed) {
+  if (direction === 'right') return { vx: speed, vy: 0 };
+  if (direction === 'up') return { vx: 0, vy: -speed };
+  if (direction === 'down') return { vx: 0, vy: speed };
+  return { vx: -speed, vy: 0 };
+}
+
+function previousWallGap(context, direction) {
+  for (let index = (context.frame.projectiles?.length ?? 0) - 1; index >= 0; index -= 1) {
+    const candidate = context.frame.projectiles[index];
+    if (candidate?.hostileAttack && candidate.primitive === ATTACK_PRIMITIVE.WALL
+      && candidate.direction === direction && Number.isFinite(candidate.gapCenter)) {
+      return candidate.gapCenter;
+    }
+  }
+  return null;
+}
+
+function spawnWallEntities(context) {
+  const horizontalMotion = context.params.direction === 'left' || context.params.direction === 'right';
+  const fieldSpan = horizontalMotion ? WORLD_HEIGHT : WORLD_WIDTH;
+  const gapSize = clamp(context.params.gapSize, 64, fieldSpan);
+  const authoredGapCenter = finiteOr(
+    context.params.gapCenter,
+    horizontalMotion ? context.targetSnapshot.y : context.targetSnapshot.x
+  );
+  const previousGap = context.params.invertPreviousGap
+    ? previousWallGap(context, context.params.direction)
+    : null;
+  const gapCenter = clamp(
+    previousGap === null ? authoredGapCenter : fieldSpan - previousGap,
+    gapSize / 2,
+    fieldSpan - gapSize / 2
+  );
+  const velocity = wallMotion(context.params.direction, context.params.speed);
+  return Array.from({ length: context.params.count }, (_, index) => {
+    const entity = createBaseEntity(context, 0);
+    const offset = index * context.params.thickness * 2;
+    entity.direction = context.params.direction;
+    entity.speed = context.params.speed;
+    entity.thickness = context.params.thickness;
+    entity.gapSize = gapSize;
+    entity.gapCenter = gapCenter;
+    entity.lifeMs = context.params.activeMs;
+    entity.vx = velocity.vx;
+    entity.vy = velocity.vy;
+    entity.consumeOnHit = false;
+    entity.hitCooldownMs = context.params.activeMs;
+    entity.fullScreen = true;
+    entity.attachedToSource = context.params.attachedToSource;
+    entity.wallIndex = index;
+    if (horizontalMotion) {
+      entity.width = context.params.thickness;
+      entity.height = WORLD_HEIGHT;
+      entity.x = context.params.direction === 'left'
+        ? WORLD_WIDTH + offset
+        : -context.params.thickness - offset;
+      entity.y = 0;
+    } else {
+      entity.width = WORLD_WIDTH;
+      entity.height = context.params.thickness;
+      entity.x = 0;
+      entity.y = context.params.direction === 'up'
+        ? WORLD_HEIGHT + offset
+        : -context.params.thickness - offset;
+    }
+    if (entity.attachedToSource) {
+      const sourceCenter = getCenter(context.source);
+      if (horizontalMotion) entity.x = sourceCenter.x - context.params.thickness / 2 + offset;
+      else entity.y = sourceCenter.y - context.params.thickness / 2 + offset;
+    }
+    refreshSpatialCollisionShapes(entity);
+    return entity;
+  });
+}
+
 function allocateActionDamage(entities, damageBudget, maxHits, futureChildCount = 0) {
   const plannedEntityCount = entities.length + futureChildCount;
   const damagePerHit = plannedEntityCount > 0
@@ -553,6 +965,11 @@ export function spawnHostileActionEntities(input) {
   else if (action.primitive === ATTACK_PRIMITIVE.RETURN) entities = spawnReturnEntities(context);
   else if (action.primitive === ATTACK_PRIMITIVE.SPLIT) entities = spawnSplitEntities(context);
   else if (action.primitive === ATTACK_PRIMITIVE.HOMING) entities = spawnHomingEntities(context);
+  else if (action.primitive === ATTACK_PRIMITIVE.BEAM) entities = spawnBeamEntities(context);
+  else if (action.primitive === ATTACK_PRIMITIVE.ZONE) entities = spawnZoneEntities(context);
+  else if (action.primitive === ATTACK_PRIMITIVE.CHARGE) entities = spawnChargeEntities(context);
+  else if (action.primitive === ATTACK_PRIMITIVE.ATTACHMENT) entities = spawnAttachmentEntities(context);
+  else if (action.primitive === ATTACK_PRIMITIVE.WALL) entities = spawnWallEntities(context);
   else return [];
 
   allocateActionDamage(
@@ -575,9 +992,16 @@ function releaseUnusedSplitSlots(entity) {
 }
 
 function expireInvalidMotion(entity) {
+  entity.x = finiteOr(entity.x, 0);
+  entity.y = finiteOr(entity.y, 0);
+  entity.vx = finiteOr(entity.vx, 0);
+  entity.vy = finiteOr(entity.vy, 0);
+  entity.lifeMs = finiteOr(entity.lifeMs, 0);
+  entity.ageMs = finiteOr(entity.ageMs, 0);
   entity.expired = true;
   entity.expiredReason = 'invalid-motion';
   entity.collides = false;
+  if (Array.isArray(entity.collisionShapes)) entity.collisionShapes = [];
   releaseUnusedSplitSlots(entity);
 }
 
@@ -635,6 +1059,294 @@ function updateHostileTrail(entity, start, startAgeMs, endAgeMs) {
     });
   }
   entity.trail = [...entity.trail, ...samples].slice(-12);
+}
+
+function updateChargeTrail(entity, startAgeMs, endAgeMs) {
+  const cadenceMs = entity.trailEveryMs;
+  const firstSampleAge = Math.floor(startAgeMs / cadenceMs) * cadenceMs + cadenceMs;
+  if (firstSampleAge > endAgeMs) return;
+  const sampleCount = Math.floor((endAgeMs - firstSampleAge) / cadenceMs) + 1;
+  const firstKeptIndex = Math.max(0, sampleCount - 12);
+  const samples = [];
+  for (let index = firstKeptIndex; index < sampleCount; index += 1) {
+    const sampleAge = firstSampleAge + index * cadenceMs;
+    samples.push({
+      x: entity.chargeOriginX + entity.vx * sampleAge / 1000,
+      y: entity.chargeOriginY + entity.vy * sampleAge / 1000,
+      tag: entity.trailTag
+    });
+  }
+  entity.trail = [...entity.trail, ...samples].slice(-12);
+}
+
+function circleShape(x, y, radius) {
+  return { type: 'circle', x, y, radius };
+}
+
+function rectShape(x, y, width, height) {
+  return { type: 'rect', x, y, width, height };
+}
+
+function currentZoneRadius(entity) {
+  const baseRadius = boundedFinite(entity.radius, 48, 1, 1000);
+  const endRadius = boundedFinite(entity.params.endRadius, baseRadius, 0, 1000);
+  if (entity.zoneShape === 'shrinking_ring' || entity.params.endRadius !== undefined) {
+    const progress = clamp(entity.ageMs / Math.max(1, entity.activeMs), 0, 1);
+    return baseRadius + (endRadius - baseRadius) * progress;
+  }
+  const radiusStep = boundedFinite(entity.params.radiusStep, 0, -1000, 1000);
+  return clamp(baseRadius + Math.max(0, entity.pulseCount - 1) * radiusStep, 0, 1000);
+}
+
+function zoneCollisionShapes(entity) {
+  const radius = currentZoneRadius(entity);
+  const width = boundedFinite(entity.params.width, 12, 1, 200);
+  const length = boundedFinite(entity.params.length, 800, 1, 2000);
+  const angle = finiteOr(entity.params.angle, 0);
+  if (entity.zoneShape === 'ring' || entity.zoneShape === 'shrinking_ring') {
+    return [{
+      type: 'ring',
+      x: entity.centerX,
+      y: entity.centerY,
+      innerRadius: Math.max(0, radius - width / 2),
+      outerRadius: radius + width / 2
+    }];
+  }
+  if (entity.zoneShape === 'line') {
+    const halfLength = length / 2;
+    return [{
+      type: 'line',
+      x1: entity.centerX - Math.cos(angle) * halfLength,
+      y1: entity.centerY - Math.sin(angle) * halfLength,
+      x2: entity.centerX + Math.cos(angle) * halfLength,
+      y2: entity.centerY + Math.sin(angle) * halfLength,
+      width
+    }];
+  }
+  if (entity.zoneShape === 'petals') {
+    const petalCount = boundedInteger(entity.params.petalCount ?? entity.params.petals, 6, 1, MAX_COLLISION_SHAPES);
+    const petalDistance = boundedFinite(entity.params.petalDistance, radius, 0, 1000);
+    const petalRadius = boundedFinite(entity.params.petalRadius, Math.max(1, radius / 2), 1, 500);
+    return Array.from({ length: petalCount }, (_, index) => {
+      const petalAngle = angle + index * Math.PI * 2 / petalCount;
+      return circleShape(
+        entity.centerX + Math.cos(petalAngle) * petalDistance,
+        entity.centerY + Math.sin(petalAngle) * petalDistance,
+        petalRadius
+      );
+    });
+  }
+  if (entity.zoneShape === 'half_field') {
+    const direction = ['left', 'right', 'up', 'down'].includes(entity.params.direction)
+      ? entity.params.direction
+      : 'left';
+    if (direction === 'right') {
+      const x = clamp(entity.centerX, 0, WORLD_WIDTH);
+      return [rectShape(x, 0, WORLD_WIDTH - x, WORLD_HEIGHT)];
+    }
+    if (direction === 'up') {
+      const y = clamp(entity.centerY, 0, WORLD_HEIGHT);
+      return [rectShape(0, 0, WORLD_WIDTH, y)];
+    }
+    if (direction === 'down') {
+      const y = clamp(entity.centerY, 0, WORLD_HEIGHT);
+      return [rectShape(0, y, WORLD_WIDTH, WORLD_HEIGHT - y)];
+    }
+    const x = clamp(entity.centerX, 0, WORLD_WIDTH);
+    return [rectShape(0, 0, x, WORLD_HEIGHT)];
+  }
+  if (entity.zoneShape === 'lane_complement') {
+    const verticalGap = ['vertical', 'left', 'right'].includes(entity.params.direction);
+    const fieldSpan = verticalGap ? WORLD_WIDTH : WORLD_HEIGHT;
+    const gapSize = boundedFinite(entity.params.gapSize, 72, 64, fieldSpan);
+    const defaultCenter = verticalGap ? entity.centerX : entity.centerY;
+    const gapCenter = clamp(finiteOr(entity.params.gapCenter, defaultCenter), gapSize / 2, fieldSpan - gapSize / 2);
+    const gapStart = gapCenter - gapSize / 2;
+    const gapEnd = gapCenter + gapSize / 2;
+    return verticalGap
+      ? [
+          rectShape(0, 0, gapStart, WORLD_HEIGHT),
+          rectShape(gapEnd, 0, WORLD_WIDTH - gapEnd, WORLD_HEIGHT)
+        ]
+      : [
+          rectShape(0, 0, WORLD_WIDTH, gapStart),
+          rectShape(0, gapEnd, WORLD_WIDTH, WORLD_HEIGHT - gapEnd)
+        ];
+  }
+  if (entity.zoneShape === 'sector_complement') {
+    const safeAngle = boundedFinite(entity.params.safeAngle, Math.PI / 3, 0, Math.PI * 2);
+    return [{
+      type: 'sector_complement',
+      x: entity.centerX,
+      y: entity.centerY,
+      radius,
+      angle,
+      safeAngle
+    }];
+  }
+  return [circleShape(entity.centerX, entity.centerY, radius)];
+}
+
+function refreshZonePulse(entity) {
+  if (entity.ageMs < entity.pulseOffsetMs) {
+    entity.pulseCount = 0;
+    entity.nextPulseMs = entity.pulseOffsetMs;
+    entity.collides = false;
+    entity.collisionShapes = [];
+    return;
+  }
+  const elapsedPulseMs = entity.ageMs - entity.pulseOffsetMs;
+  const pulseIndex = Math.floor(elapsedPulseMs / entity.pulseMs);
+  const pulsePhaseMs = elapsedPulseMs - pulseIndex * entity.pulseMs;
+  entity.pulseCount = Math.min(
+    Math.ceil(entity.activeMs / entity.pulseMs) + MAX_COLLISION_SHAPES,
+    pulseIndex + 1
+  );
+  const pulseStartMs = entity.pulseOffsetMs + pulseIndex * entity.pulseMs;
+  entity.nextPulseMs = pulsePhaseMs === 0 ? pulseStartMs : pulseStartMs + entity.pulseMs;
+  const damageExhausted = entity.damageExhausted === true || entity.remainingHits <= 0;
+  const pulseActive = entity.pulseActiveMs > 0 && pulsePhaseMs < entity.pulseActiveMs;
+  entity.collides = !damageExhausted && pulseActive && entity.ageMs < entity.activeMs;
+  entity.collisionShapes = entity.collides ? zoneCollisionShapes(entity).slice(0, MAX_COLLISION_SHAPES) : [];
+}
+
+function refreshSpatialCollisionShapes(entity) {
+  if (!Array.isArray(entity.collisionShapes)) entity.collisionShapes = [];
+  if (entity.primitive === ATTACK_PRIMITIVE.BEAM) {
+    entity.collisionShapes = [{
+      type: 'line',
+      x1: entity.lineX1,
+      y1: entity.lineY1,
+      x2: entity.lineX2,
+      y2: entity.lineY2,
+      width: entity.beamWidth
+    }];
+  } else if (entity.primitive === ATTACK_PRIMITIVE.ZONE) {
+    refreshZonePulse(entity);
+  } else if (entity.primitive === ATTACK_PRIMITIVE.CHARGE) {
+    entity.collisionShapes = [rectShape(entity.x, entity.y, entity.width, entity.height)];
+  } else if (entity.primitive === ATTACK_PRIMITIVE.ATTACHMENT) {
+    entity.collisionShapes = [circleShape(entity.centerX, entity.centerY, entity.radius)];
+  } else if (entity.primitive === ATTACK_PRIMITIVE.WALL) {
+    const horizontalMotion = entity.direction === 'left' || entity.direction === 'right';
+    const gapStart = entity.gapCenter - entity.gapSize / 2;
+    const gapEnd = entity.gapCenter + entity.gapSize / 2;
+    entity.collisionShapes = horizontalMotion
+      ? [
+          rectShape(entity.x, 0, entity.thickness, gapStart),
+          rectShape(entity.x, gapEnd, entity.thickness, WORLD_HEIGHT - gapEnd)
+        ]
+      : [
+          rectShape(0, entity.y, gapStart, entity.thickness),
+          rectShape(gapEnd, entity.y, WORLD_WIDTH - gapEnd, entity.thickness)
+        ];
+  }
+  entity.collisionShapes = entity.collisionShapes.slice(0, MAX_COLLISION_SHAPES);
+}
+
+function hasFiniteSpatialState(entity) {
+  let fields = [];
+  if (entity.primitive === ATTACK_PRIMITIVE.BEAM) {
+    fields = ['lineX1', 'lineY1', 'lineX2', 'lineY2', 'beamWidth'];
+  } else if (entity.primitive === ATTACK_PRIMITIVE.ZONE) {
+    fields = [
+      'centerX', 'centerY', 'radius', 'activeMs', 'pulseMs', 'pulseActiveMs',
+      'pulseOffsetMs', 'nextPulseMs', 'pulseCount'
+    ];
+  } else if (entity.primitive === ATTACK_PRIMITIVE.CHARGE) {
+    fields = ['width', 'height', 'trailEveryMs', 'chargeOriginX', 'chargeOriginY'];
+  } else if (entity.primitive === ATTACK_PRIMITIVE.ATTACHMENT) {
+    fields = ['centerX', 'centerY', 'radius', 'remainingHealth', 'armMs'];
+  } else if (entity.primitive === ATTACK_PRIMITIVE.WALL) {
+    fields = ['speed', 'thickness', 'gapSize', 'gapCenter', 'width', 'height'];
+  }
+  if (!fields.every((field) => Number.isFinite(entity[field]))) return false;
+  if (entity.primitive === ATTACK_PRIMITIVE.BEAM) return entity.beamWidth > 0;
+  if (entity.primitive === ATTACK_PRIMITIVE.ZONE) {
+    return entity.radius > 0
+      && entity.activeMs > 0
+      && entity.pulseMs > 0
+      && entity.pulseActiveMs >= 0
+      && entity.pulseOffsetMs >= 0
+      && entity.pulseCount >= 0;
+  }
+  if (entity.primitive === ATTACK_PRIMITIVE.CHARGE) {
+    return entity.width > 0 && entity.height > 0 && entity.trailEveryMs > 0;
+  }
+  if (entity.primitive === ATTACK_PRIMITIVE.ATTACHMENT) {
+    return entity.radius > 0 && entity.armMs >= 0;
+  }
+  if (entity.primitive === ATTACK_PRIMITIVE.WALL) {
+    return ['left', 'right', 'up', 'down'].includes(entity.direction)
+      && entity.speed >= 0
+      && entity.thickness > 0
+      && entity.gapSize >= 64
+      && entity.width > 0
+      && entity.height > 0;
+  }
+  return true;
+}
+
+function runtimeEntities(targets, runtime) {
+  const entities = [...targets];
+  if (Array.isArray(runtime.sources)) entities.push(...runtime.sources);
+  if (runtime.source) entities.push(runtime.source);
+  return entities;
+}
+
+function syncChargeSource(entity, targets, runtime) {
+  if (!entity.movesSource) return;
+  const source = runtimeEntities(targets, runtime).find((candidate) => candidate?.id === entity.sourceId);
+  if (!source) return;
+  const sourceWidth = source.w ?? source.width ?? 0;
+  const sourceHeight = source.h ?? source.height ?? 0;
+  source.x = entity.x + entity.width / 2 - sourceWidth / 2;
+  source.y = entity.y + entity.height / 2 - sourceHeight / 2;
+}
+
+function advanceAttachedWall(entity, durationMs, targets, runtime) {
+  advanceClock(entity, durationMs);
+  const source = runtimeEntities(targets, runtime).find((candidate) => candidate?.id === entity.sourceId);
+  if (!source) return;
+  const sourceCenter = getCenter(source);
+  const travel = entity.speed * entity.ageMs / 1000;
+  const offset = entity.wallIndex * entity.thickness * 2;
+  if (entity.direction === 'left') entity.x = sourceCenter.x - entity.thickness / 2 - travel + offset;
+  else if (entity.direction === 'right') entity.x = sourceCenter.x - entity.thickness / 2 + travel - offset;
+  else if (entity.direction === 'up') entity.y = sourceCenter.y - entity.thickness / 2 - travel + offset;
+  else entity.y = sourceCenter.y - entity.thickness / 2 + travel - offset;
+}
+
+function updateSpatialEntity(entity, durationMs, player, targets = [], runtime = {}) {
+  if (!hasFiniteSpatialState(entity)) return false;
+  if (entity.primitive === ATTACK_PRIMITIVE.ATTACHMENT && entity.remainingHealth <= 0) {
+    entity.expired = true;
+    entity.expiredReason = 'attachment-destroyed';
+    entity.collides = false;
+    entity.collisionShapes = [];
+    return true;
+  }
+
+  const startAgeMs = entity.ageMs;
+  if (entity.primitive === ATTACK_PRIMITIVE.CHARGE) {
+    advanceClock(entity, durationMs);
+    entity.x = entity.chargeOriginX + entity.vx * entity.ageMs / 1000;
+    entity.y = entity.chargeOriginY + entity.vy * entity.ageMs / 1000;
+    updateChargeTrail(entity, startAgeMs, entity.ageMs);
+    syncChargeSource(entity, targets, runtime);
+  } else if (entity.primitive === ATTACK_PRIMITIVE.WALL) {
+    if (entity.attachedToSource) advanceAttachedWall(entity, durationMs, targets, runtime);
+    else advanceStraight(entity, durationMs);
+  } else {
+    advanceClock(entity, durationMs);
+  }
+
+  if (entity.primitive === ATTACK_PRIMITIVE.ATTACHMENT) {
+    entity.armMs = Math.max(0, entity.armMs - durationMs);
+  }
+  refreshSpatialCollisionShapes(entity);
+  if (entity.primitive === ATTACK_PRIMITIVE.ATTACHMENT) entity.collides = false;
+  return isFiniteHostileEntity(entity) && hasFiniteSpatialState(entity);
 }
 
 function advanceClock(entity, durationMs) {
@@ -751,10 +1463,15 @@ function finishLife(entity) {
   entity.expired = true;
   entity.expiredReason = 'life-ended';
   entity.collides = false;
+  if (SPATIAL_PRIMITIVES.has(entity.primitive)) entity.collisionShapes = [];
   releaseUnusedSplitSlots(entity);
 }
 
-export function updateHostileAttackEntity(entity, deltaMs, player) {
+export function updateHostileAttackEntity(entity, deltaMs, player, targets = [], runtime = {}) {
+  if (!Array.isArray(targets)) {
+    runtime = targets ?? {};
+    targets = Array.isArray(runtime.targets) ? runtime.targets : [];
+  }
   const elapsedMs = normalizeDeltaMs(deltaMs);
   if (entity.fadeMs !== undefined) {
     if (!Number.isFinite(entity.fadeMs)) {
@@ -783,6 +1500,19 @@ export function updateHostileAttackEntity(entity, deltaMs, player) {
   const startingLifeMs = entity.lifeMs;
   if (startingLifeMs <= 0) {
     finishLife(entity);
+    return [];
+  }
+
+  if (SPATIAL_PRIMITIVES.has(entity.primitive)) {
+    const advanceMs = Math.min(elapsedMs, startingLifeMs);
+    if (!updateSpatialEntity(entity, advanceMs, player, targets, runtime)) {
+      entity.x = start.x;
+      entity.y = start.y;
+      expireInvalidMotion(entity);
+      return [];
+    }
+    if (entity.expired) return [];
+    if (advanceMs === startingLifeMs) finishLife(entity);
     return [];
   }
 
@@ -1006,6 +1736,25 @@ export class HostileAttackDirector {
           : null;
         const tagEventReady = eventKey ? this.tagEvents.has(eventKey) : false;
         if (action.atMs > state.elapsedMs && !tagEventReady) continue;
+        const requiredLiveTag = action.params.requiresAliveTag;
+        const hasLiveTag = typeof requiredLiveTag !== 'string' || (
+          state.liveTags.includes(requiredLiveTag)
+          && frame.projectiles.some((entity) => (
+            entity.hostileAttack
+            && entity.primitive === ATTACK_PRIMITIVE.ATTACHMENT
+            && entity.castId === state.castId
+            && entity.tag === requiredLiveTag
+            && !entity.removed
+            && !entity.expired
+            && entity.lifeMs > 0
+            && entity.remainingHealth > 0
+          ))
+        );
+        if (!hasLiveTag) {
+          state.firedActionIndexes.push(index);
+          if (eventKey) this.tagEvents.delete(eventKey);
+          continue;
+        }
         if (eventKey && !tagEventReady) {
           state.firedActionIndexes.push(index);
           continue;
