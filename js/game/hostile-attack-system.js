@@ -320,12 +320,17 @@ export class HostileAttackDirector {
       return;
     }
     if (!isValidProfile(profile)) throw new TypeError(`Invalid hostile attack profile: ${profile.id ?? 'unknown'}`);
+    const sourceCenter = getCenter(source);
+    const playerCenter = getCenter(frame.player ?? { x: 0, y: 0 });
+    if (![sourceCenter.x, sourceCenter.y, playerCenter.x, playerCenter.y].every(Number.isFinite)) {
+      throw new TypeError('Non-finite hostile attack telegraph geometry');
+    }
     const isNewState = !source.attackState;
     const state = source.attackState ??= createAttackState(
       profile.initialCooldownMs + (source.attackInitialDelayMs ?? 0)
     );
     state.disabledReason = null;
-    sampleHistory(state, frame.player, deltaMs);
+    sampleHistory(state, playerCenter, deltaMs);
     const phaseIndex = selectPhaseIndex(profile, source);
     if (isNewState) {
       state.phaseIndex = phaseIndex;
@@ -378,7 +383,7 @@ export class HostileAttackDirector {
       state.patternId = pattern.id;
       state.castId = castId;
       state.reservationCost = pattern.threatCost;
-      state.targetSnapshot = Object.freeze({ ...getCenter(frame.player ?? { x: 0, y: 0 }) });
+      state.targetSnapshot = Object.freeze({ ...playerCenter });
       state.firedActionIndexes = [];
       state.liveTags = [];
       source.attackTelegraphs = buildTelegraphs(source, pattern, state.targetSnapshot);
@@ -392,7 +397,7 @@ export class HostileAttackDirector {
       const telegraphMs = getPatternTelegraphMs(pattern, firstUse);
       if (pattern.actions.some((action) => action.params.trackUntilRelease)) {
         const ages = (source.attackTelegraphs ?? []).map((telegraph) => telegraph.ageMs ?? 0);
-        state.targetSnapshot = Object.freeze({ ...getCenter(frame.player ?? { x: 0, y: 0 }) });
+        state.targetSnapshot = Object.freeze({ ...playerCenter });
         source.attackTelegraphs = buildTelegraphs(source, pattern, state.targetSnapshot);
         source.attackTelegraphs.forEach((telegraph, index) => {
           telegraph.ageMs = ages[index] ?? ages[0] ?? 0;

@@ -731,6 +731,48 @@ test('non-finite frame delta is treated as zero', () => {
   assert.equal(Number.isFinite(director.majorAttackPauseMs), true);
 });
 
+test('a non-finite player center is isolated before telegraph side effects', () => {
+  const profile = attackProfile({ id: 'invalid-player-center', initialCooldownMs: 0 });
+  const source = sourceFor(profile);
+  const cues = [];
+  const frame = frameFor(source, {
+    deltaMs: 0,
+    player: { x: Number.POSITIVE_INFINITY, y: 200, w: 20, h: 20 },
+    onCue: (cue) => cues.push(cue)
+  });
+  const director = new HostileAttackDirector({ profileLookup: () => profile, logger: { warn() {} } });
+
+  director.update(frame);
+
+  assert.equal(source.attackState.disabledReason, 'invalid-profile');
+  assert.equal(source.attackState.phase, 'cooldown');
+  assert.equal(source.attackState.castId, null);
+  assert.deepEqual(source.attackState.history, []);
+  assert.deepEqual(source.attackTelegraphs, []);
+  assert.equal(director.budget.reserved, 0);
+  assert.deepEqual(frame.projectiles, []);
+  assert.deepEqual(cues, []);
+});
+
+test('a non-finite source center is isolated before telegraph side effects', () => {
+  const profile = attackProfile({ id: 'invalid-source-center', initialCooldownMs: 0 });
+  const source = sourceFor(profile, { x: Number.NaN });
+  const cues = [];
+  const frame = frameFor(source, { deltaMs: 0, onCue: (cue) => cues.push(cue) });
+  const director = new HostileAttackDirector({ profileLookup: () => profile, logger: { warn() {} } });
+
+  director.update(frame);
+
+  assert.equal(source.attackState.disabledReason, 'invalid-profile');
+  assert.equal(source.attackState.phase, 'cooldown');
+  assert.equal(source.attackState.castId, null);
+  assert.deepEqual(source.attackState.history, []);
+  assert.deepEqual(source.attackTelegraphs, []);
+  assert.equal(director.budget.reserved, 0);
+  assert.deepEqual(frame.projectiles, []);
+  assert.deepEqual(cues, []);
+});
+
 test('profile warnings are deduplicated by attackProfileId across sources and error types', () => {
   const warnings = [];
   const first = sourceFor({ id: 'shared-profile' }, { id: 'first-source' });
