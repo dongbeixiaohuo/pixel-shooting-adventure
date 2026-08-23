@@ -21,6 +21,7 @@ export const MAX_HOSTILE_ATTACK_ENTITIES = 160;
 let nextStandaloneEntityId = 1;
 const HOSTILE_SPAWN_RESERVATION = Symbol('hostileSpawnReservation');
 const HOSTILE_CAPACITY_DOMAIN = Symbol('hostileCapacityDomain');
+const capacityDomainByProjectileView = new WeakMap();
 const pendingCapacityByDomain = new WeakMap();
 
 export class HostileThreatBudget {
@@ -1106,27 +1107,44 @@ function isCapacityDomain(value) {
 }
 
 function resolveHostileCapacityDomain(frame, projectiles) {
+  const cachedDomain = capacityDomainByProjectileView.get(projectiles);
+  if (cachedDomain !== undefined) return cachedDomain;
+
   const explicitDomain = frame.hostileCapacityDomain;
   if (explicitDomain !== undefined) {
     if (!isCapacityDomain(explicitDomain)) {
       throw new TypeError('frame.hostileCapacityDomain must be an object');
     }
+    capacityDomainByProjectileView.set(projectiles, explicitDomain);
     return explicitDomain;
   }
 
   try {
     const existingDomain = Reflect.get(projectiles, HOSTILE_CAPACITY_DOMAIN);
-    if (isCapacityDomain(existingDomain)) return existingDomain;
-    const domain = Object.freeze({});
-    if (Reflect.defineProperty(projectiles, HOSTILE_CAPACITY_DOMAIN, {
-      value: domain,
-      enumerable: false
-    })) {
-      return domain;
+    if (isCapacityDomain(existingDomain)) {
+      const confirmedDomain = Reflect.get(projectiles, HOSTILE_CAPACITY_DOMAIN);
+      if (confirmedDomain === existingDomain) {
+        capacityDomainByProjectileView.set(projectiles, existingDomain);
+        return existingDomain;
+      }
+    } else {
+      const domain = Object.freeze({});
+      if (Reflect.defineProperty(projectiles, HOSTILE_CAPACITY_DOMAIN, {
+        value: domain,
+        enumerable: false
+      })) {
+        const firstReadback = Reflect.get(projectiles, HOSTILE_CAPACITY_DOMAIN);
+        const secondReadback = Reflect.get(projectiles, HOSTILE_CAPACITY_DOMAIN);
+        if (firstReadback === domain && secondReadback === domain) {
+          capacityDomainByProjectileView.set(projectiles, domain);
+          return domain;
+        }
+      }
     }
   } catch {
     // Identity is the safe fallback for non-extensible or non-forwarding views.
   }
+  capacityDomainByProjectileView.set(projectiles, projectiles);
   return projectiles;
 }
 

@@ -4262,3 +4262,145 @@ test('task 5 director reservations span raw and normal proxy container views', (
     assert.equal(nextEntityId, 161, name);
   }
 });
+
+function assertUnstableProjectileViewIsCapacityAtomic(createView, label) {
+  const fullAction = primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    lineCount: 160, safeLane: 0, length: 900, width: 18, activeMs: 420
+  });
+  const oneAction = primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    length: 900, width: 18, activeMs: 420
+  });
+
+  let directResult;
+  {
+    const { projectiles } = createView();
+    const frame = { projectiles };
+    let outerIds = 0;
+    let nestedIds = 0;
+    const outer = spawnCapacityAction(frame, fullAction, () => {
+      outerIds += 1;
+      if (outerIds === 1) {
+        const nested = spawnCapacityAction(frame, oneAction, () => ++nestedIds);
+        if (nested !== null) cancelHostileSpawnReservation(nested);
+      }
+      return `${label}-direct-${outerIds}`;
+    });
+
+    const cancelled = cancelHostileSpawnReservation(outer);
+    const retry = spawnCapacityAction(frame, fullAction, () => 'retry');
+    const retryCancelled = cancelHostileSpawnReservation(retry);
+    directResult = {
+      outerCount: outer?.length,
+      nestedIds,
+      cancelled,
+      retryCount: retry?.length,
+      retryCancelled
+    };
+  }
+
+  let directorResult;
+  {
+    const { backing, projectiles } = createView();
+    const pattern = definePattern({
+      id: `${label}-director-pattern`, telegraphMs: 550, recoverMs: 700,
+      threatCost: 1, actions: [fullAction]
+    });
+    const profile = attackProfile({
+      id: `${label}-director-profile`, initialCooldownMs: 0, patterns: [pattern]
+    });
+    const source = sourceFor(profile, { id: `${label}-director-source` });
+    const frame = frameFor(source, { deltaMs: 0, projectiles });
+    const director = new HostileAttackDirector({ profileLookup: () => profile });
+    let nextEntityId = 1;
+    let reentered = false;
+    let nestedIds = 0;
+    Object.defineProperty(director, 'nextEntityId', {
+      configurable: true,
+      get() {
+        if (!reentered) {
+          reentered = true;
+          const nested = spawnHostileActionEntities({
+            source,
+            profile,
+            pattern,
+            action: oneAction,
+            actionIndex: 1,
+            state: source.attackState,
+            frame,
+            allocateEntityId: () => `nested-${++nestedIds}`
+          });
+          if (nested !== null) {
+            projectiles.push(...nested);
+            commitHostileSpawnReservation(nested);
+          }
+        }
+        return nextEntityId;
+      },
+      set(value) {
+        nextEntityId = value;
+      }
+    });
+
+    director.update(frame);
+    frame.deltaMs = 550;
+    director.update(frame);
+    const capacityCount = backing.length;
+    for (const entity of backing) entity.removed = true;
+    const retry = spawnCapacityAction(frame, fullAction, () => 'retry');
+    const retryCancelled = cancelHostileSpawnReservation(retry);
+    directorResult = {
+      capacityCount,
+      nestedIds,
+      nextEntityId,
+      retryCount: retry?.length,
+      retryCancelled
+    };
+  }
+
+  assert.deepEqual({ directResult, directorResult }, {
+    directResult: {
+      outerCount: 160,
+      nestedIds: 0,
+      cancelled: true,
+      retryCount: 160,
+      retryCancelled: true
+    },
+    directorResult: {
+      capacityCount: 160,
+      nestedIds: 0,
+      nextEntityId: 161,
+      retryCount: 160,
+      retryCancelled: true
+    }
+  }, label);
+}
+
+test('task 5 caches a projectile view whose domain symbol getter changes identity', () => {
+  assertUnstableProjectileViewIsCapacityAtomic(() => {
+    const backing = [];
+    const projectiles = new Proxy(backing, {
+      get(target, property, receiver) {
+        if (typeof property === 'symbol' && property !== Symbol.iterator) return {};
+        return Reflect.get(target, property, receiver);
+      }
+    });
+    return { backing, projectiles };
+  }, 'unstable-domain-get');
+});
+
+test('task 5 caches view identity when domain symbol definition is not retained', () => {
+  assertUnstableProjectileViewIsCapacityAtomic(() => {
+    const backing = [];
+    const projectiles = new Proxy(backing, {
+      get(target, property, receiver) {
+        if (typeof property === 'symbol' && property !== Symbol.iterator) return undefined;
+        return Reflect.get(target, property, receiver);
+      },
+      defineProperty(target, property, descriptor) {
+        if (typeof property === 'symbol') return true;
+        return Reflect.defineProperty(target, property, descriptor);
+      }
+    });
+    return { backing, projectiles };
+  }, 'unstored-domain-definition');
+});
