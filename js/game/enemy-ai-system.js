@@ -124,16 +124,15 @@ export function updateEnemies(options) {
       enemy.y += toPlayer.y * speed * aggression * deltaMs / 1000;
     }
 
-    if (!usesProfile) {
-      updateBossEcosystemMinion({
-        enemy,
-        player,
-        threat,
-        deltaMs,
-        enemyProjectiles,
-        timeState
-      });
-    }
+    updateBossEcosystemMinion({
+      enemy,
+      player,
+      threat,
+      deltaMs,
+      enemyProjectiles,
+      timeState,
+      usesProfile
+    });
 
     enemy.x = clamp(enemy.x, -80, WORLD.width + 360);
     enemy.y = clamp(enemy.y, 28, WORLD.height - enemy.height - 28);
@@ -361,13 +360,13 @@ const FAMILY_ATTACK_RULES = Object.freeze({
   null_regent: Object.freeze({ chargeMs: 620, cooldownMs: 3100, speed: 305, mode: 'null', count: 7 })
 });
 
-function updateBossEcosystemMinion({ enemy, player, threat, deltaMs, enemyProjectiles, timeState }) {
+function updateBossEcosystemMinion({ enemy, player, threat, deltaMs, enemyProjectiles, timeState, usesProfile }) {
   const rule = FAMILY_ATTACK_RULES[enemy.familyMechanic];
   if (!rule) return;
 
   updateFamilyPositionRule(enemy, deltaMs);
   sampleFamilyMemory(enemy, player, deltaMs);
-  if (!enemy.familyAbilityEnabled) return;
+  if (usesProfile || !enemy.familyAbilityEnabled) return;
 
   const aggression = threat.modifiers.enemyAggression;
   if (enemy.familyTelegraphs.length > 0) {

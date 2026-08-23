@@ -336,6 +336,54 @@ test('profiled ecosystem enemies move without entering the legacy family volley'
   assert.equal(enemyProjectiles.length, 0);
 });
 
+test('profiled ecosystem enemies retain family positioning and memory without legacy fire', () => {
+  const gravityGate = {
+    id: 'profiled-gravity-gate',
+    type: 'atlas_gate_sentinel',
+    behaviorType: 'assault',
+    attackProfileId: 'atlas_gate_sentinel',
+    familyMechanic: 'gravity_gate',
+    ecosystemRole: 'assault',
+    familyAbilityEnabled: true,
+    familyCooldownMs: 0,
+    familyTelegraphs: [],
+    telegraph: null,
+    x: 400,
+    y: 300,
+    width: 24,
+    height: 24,
+    speed: 0,
+    damage: 12,
+    phase: 0
+  };
+  const memoryBarrage = {
+    ...gravityGate,
+    id: 'profiled-memory-barrage',
+    type: 'mnemonic_wisp',
+    attackProfileId: 'mnemonic_wisp',
+    familyMechanic: 'memory_barrage',
+    familyMemory: [],
+    familyMemorySampleMs: 0,
+    y: 200
+  };
+  const enemyProjectiles = [];
+
+  updateEnemies({
+    enemies: [gravityGate, memoryBarrage],
+    player: { x: 100, y: 100, width: 20, height: 20 },
+    threat,
+    deltaMs: 100,
+    enemyProjectiles,
+    hasHostileAttackProfile: () => true
+  });
+
+  assert.ok(gravityGate.y < 300);
+  assert.deepEqual(memoryBarrage.familyMemory, [{ x: 110, y: 110 }]);
+  assert.equal(memoryBarrage.familyMemorySampleMs, 520);
+  assert.ok([gravityGate, memoryBarrage].every((enemy) => enemy.familyTelegraphs.length === 0));
+  assert.equal(enemyProjectiles.length, 0);
+});
+
 test('profiled support enemies retain movement and healing', () => {
   const support = {
     id: 'profiled-support',
