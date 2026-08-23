@@ -3362,3 +3362,51 @@ test('task 5 beam target matching never binds the attack source', () => {
   }).entities[0];
   assert.equal(normal.targetEntityId, 'other-source');
 });
+
+test('task 5 shrinking and ordinary rings apply radiusStep once per pulse without endRadius', () => {
+  for (const shape of ['ring', 'shrinking_ring']) {
+    const zone = spawnFixture(ATTACK_PRIMITIVE.ZONE, {
+      shape,
+      radius: 100,
+      radiusStep: -20,
+      width: 10,
+      activeMs: 1000,
+      pulseMs: 250,
+      pulseActiveMs: 250
+    }).entities[0];
+
+    updateHostileAttackEntity(zone, 250, { x: 0, y: 0, width: 1, height: 1 });
+    assert.equal(zone.pulseCount, 1, shape);
+    assert.deepEqual(zone.collisionShapes[0], {
+      type: 'ring', x: 110, y: 210, innerRadius: 95, outerRadius: 105
+    }, shape);
+
+    updateHostileAttackEntity(zone, 250, { x: 0, y: 0, width: 1, height: 1 });
+    assert.equal(zone.pulseCount, 2, shape);
+    assert.deepEqual(zone.collisionShapes[0], {
+      type: 'ring', x: 110, y: 210, innerRadius: 75, outerRadius: 85
+    }, shape);
+  }
+});
+
+test('task 5 explicit endRadius keeps age interpolation ahead of radiusStep', () => {
+  const zone = spawnFixture(ATTACK_PRIMITIVE.ZONE, {
+    shape: 'shrinking_ring',
+    radius: 100,
+    endRadius: 20,
+    radiusStep: -200,
+    width: 10,
+    activeMs: 1000,
+    pulseMs: 250,
+    pulseActiveMs: 250
+  }).entities[0];
+
+  updateHostileAttackEntity(zone, 250, { x: 0, y: 0, width: 1, height: 1 });
+  assert.deepEqual(zone.collisionShapes[0], {
+    type: 'ring', x: 110, y: 210, innerRadius: 75, outerRadius: 85
+  });
+  updateHostileAttackEntity(zone, 250, { x: 0, y: 0, width: 1, height: 1 });
+  assert.deepEqual(zone.collisionShapes[0], {
+    type: 'ring', x: 110, y: 210, innerRadius: 55, outerRadius: 65
+  });
+});

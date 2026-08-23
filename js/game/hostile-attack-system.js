@@ -1211,7 +1211,7 @@ function rectShape(x, y, width, height) {
 function currentZoneRadius(entity) {
   const baseRadius = boundedFinite(entity.radius, 48, 1, 1000);
   const endRadius = boundedFinite(entity.params.endRadius, baseRadius, 0, 1000);
-  if (entity.zoneShape === 'shrinking_ring' || entity.params.endRadius !== undefined) {
+  if (entity.params.endRadius !== undefined) {
     const progress = clamp(entity.ageMs / Math.max(1, entity.activeMs), 0, 1);
     return baseRadius + (endRadius - baseRadius) * progress;
   }
