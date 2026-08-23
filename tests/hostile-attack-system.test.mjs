@@ -2532,7 +2532,7 @@ test('zone collision variants are finite and expose at most eight current shapes
   const cases = [
     ['ring', { radius: 60, width: 12 }],
     ['line', { length: 500, width: 20 }],
-    ['petals', { radius: 30, petalCount: 20, petalDistance: 45 }],
+    ['petals', { radius: 30, petals: 8, petalDistance: 45 }],
     ['half_field', { direction: 'right' }],
     ['lane_complement', { direction: 'horizontal', safeGap: 80, gapCenter: 300 }],
     ['sector_complement', { radius: 120, safeGap: 60, angle: 0 }],
@@ -3162,4 +3162,203 @@ test('task 5 charge always moves its source even when authored false', () => {
   assert.notDeepEqual({ x: source.x, y: source.y }, initial);
   assert.equal(source.x + source.w / 2, charge.x + charge.width / 2);
   assert.equal(source.y + source.h / 2, charge.y + charge.height / 2);
+});
+
+test('task 5 petals aliases accept one to eight and reject invalid counts before side effects', () => {
+  const full = Array.from({ length: MAX_HOSTILE_ATTACK_ENTITIES }, (_, index) => ({
+    attackEntityId: `petals-live-${index}`, hostileAttack: true, removed: false
+  }));
+  const invalidCounts = [-3, 1.5, 9];
+  let allocated = 0;
+
+  for (const alias of ['petals', 'petalCount']) {
+    for (const count of invalidCounts) {
+      assert.throws(() => spawnFixture(ATTACK_PRIMITIVE.ZONE, {
+        shape: 'petals', radius: 30, activeMs: 1000, pulseMs: 250,
+        pulseActiveMs: 250, [alias]: count
+      }, {
+        frame: { projectiles: full },
+        allocateEntityId: () => ++allocated
+      }), TypeError, `${alias}=${count}`);
+    }
+    for (let count = 1; count <= 8; count += 1) {
+      const zone = spawnFixture(ATTACK_PRIMITIVE.ZONE, {
+        shape: 'petals', radius: 30, activeMs: 1000, pulseMs: 250,
+        pulseActiveMs: 250, [alias]: count
+      }).entities[0];
+      updateHostileAttackEntity(zone, 250, { x: 0, y: 0, width: 1, height: 1 });
+      assert.equal(zone.collisionShapes.length, count, `${alias}=${count}`);
+    }
+  }
+
+  assert.equal(allocated, 0);
+  assert.equal(full.length, MAX_HOSTILE_ATTACK_ENTITIES);
+});
+
+test('task 5 invalid authored petals are isolated by the director', () => {
+  const action = primitiveAction(ATTACK_PRIMITIVE.ZONE, {
+    shape: 'petals', radius: 30, activeMs: 1000, pulseMs: 250,
+    pulseActiveMs: 250, petals: 1.5
+  });
+  const pattern = definePattern({
+    id: 'invalid-petals', telegraphMs: 550, recoverMs: 700, threatCost: 1, actions: [action]
+  });
+  const profile = attackProfile({ id: 'invalid-petals-profile', initialCooldownMs: 0, patterns: [pattern] });
+  const source = sourceFor(profile);
+  const frame = frameFor(source, { deltaMs: 0 });
+  const director = new HostileAttackDirector({ profileLookup: () => profile, logger: { warn() {} } });
+
+  director.update(frame);
+  frame.deltaMs = 550;
+  director.update(frame);
+
+  assert.equal(source.attackState.disabledReason, 'invalid-profile');
+  assert.equal(director.nextEntityId, 1);
+  assert.deepEqual(frame.projectiles, []);
+});
+
+test('task 5 authored zone order preserves safe cadence and permits no pulse before expiry', () => {
+  const ordered = spawnFixture(ATTACK_PRIMITIVE.ZONE, {
+    shape: 'circle', radius: 30, activeMs: 10000, pulseMs: 300,
+    pulseActiveMs: 80, order: 20
+  }).entities[0];
+  assert.equal(ordered.order, 20);
+  assert.equal(ordered.nextPulseMs, 6300);
+  updateHostileAttackEntity(ordered, 6299, { x: 0, y: 0, width: 1, height: 1 });
+  assert.equal(ordered.pulseCount, 0);
+  assert.equal(ordered.collides, false);
+  updateHostileAttackEntity(ordered, 1, { x: 0, y: 0, width: 1, height: 1 });
+  assert.equal(ordered.pulseCount, 1);
+  assert.equal(ordered.collides, true);
+
+  const noPulse = spawnFixture(ATTACK_PRIMITIVE.ZONE, {
+    shape: 'circle', radius: 30, activeMs: 1000, pulseMs: 300,
+    pulseActiveMs: 80, order: Number.MAX_SAFE_INTEGER
+  }).entities[0];
+  assert.equal(Number.isFinite(noPulse.nextPulseMs), true);
+  updateHostileAttackEntity(noPulse, 1000, { x: 0, y: 0, width: 1, height: 1 });
+  assert.equal(noPulse.pulseCount, 0);
+  assert.equal(noPulse.expired, true);
+  assert.equal(noPulse.expiredReason, 'life-ended');
+
+  let allocated = 0;
+  assert.throws(() => spawnFixture(ATTACK_PRIMITIVE.ZONE, {
+    shape: 'circle', radius: 30, activeMs: 1000, pulseMs: 300,
+    pulseActiveMs: 80, order: Number.MAX_SAFE_INTEGER + 1
+  }, {
+    frame: {
+      projectiles: Array.from({ length: MAX_HOSTILE_ATTACK_ENTITIES }, (_, index) => ({
+        attackEntityId: `unsafe-order-${index}`, hostileAttack: true, removed: false
+      }))
+    },
+    allocateEntityId: () => ++allocated
+  }), TypeError);
+  assert.equal(allocated, 0);
+});
+
+test('task 5 missing zone params expire before collision refresh without throwing', () => {
+  for (const params of [null, undefined]) {
+    const zone = spawnFixture(ATTACK_PRIMITIVE.ZONE, {
+      shape: 'shrinking_ring', radius: 30, activeMs: 1000, pulseMs: 250, pulseActiveMs: 250
+    }).entities[0];
+    zone.params = params;
+    assert.doesNotThrow(() => updateHostileAttackEntity(
+      zone,
+      250,
+      { x: 0, y: 0, width: 1, height: 1 },
+      [],
+      {}
+    ));
+    assert.equal(zone.expired, true);
+    assert.equal(zone.expiredReason, 'invalid-motion');
+    assert.equal(zone.collides, false);
+    assert.deepEqual(zone.collisionShapes, []);
+  }
+});
+
+test('task 5 every spatial primitive rejects non-record runtime params safely', () => {
+  const cases = [
+    [ATTACK_PRIMITIVE.BEAM, null],
+    [ATTACK_PRIMITIVE.ZONE, []],
+    [ATTACK_PRIMITIVE.CHARGE, 'invalid'],
+    [ATTACK_PRIMITIVE.ATTACHMENT, undefined],
+    [ATTACK_PRIMITIVE.WALL, []]
+  ];
+  for (const [primitive, params] of cases) {
+    const entity = spawnFixture(primitive, {}).entities[0];
+    entity.params = params;
+    assert.doesNotThrow(() => updateHostileAttackEntity(
+      entity,
+      0,
+      { x: 0, y: 0, width: 1, height: 1 },
+      [],
+      {}
+    ), primitive);
+    assert.equal(entity.expired, true, primitive);
+    assert.equal(entity.expiredReason, 'invalid-motion', primitive);
+    assert.equal(entity.collides, false, primitive);
+    assert.deepEqual(entity.collisionShapes, [], primitive);
+  }
+});
+
+test('task 5 charge validates every matched source geometry field before syncing', () => {
+  const corruptions = [
+    { x: Number.POSITIVE_INFINITY },
+    { y: Number.NaN },
+    { w: Number.POSITIVE_INFINITY },
+    { h: 0 },
+    { w: undefined, h: undefined, width: Number.POSITIVE_INFINITY, height: 40 },
+    { w: undefined, h: undefined, width: 40, height: -1 }
+  ];
+  for (const corruption of corruptions) {
+    const fixture = spawnFixture(ATTACK_PRIMITIVE.CHARGE, {
+      speed: 420, durationMs: 520, width: 28
+    });
+    const charge = fixture.entities[0];
+    const source = { ...fixture.source, ...corruption };
+    const before = { x: source.x, y: source.y };
+
+    updateHostileAttackEntity(
+      charge,
+      100,
+      { x: 0, y: 0, width: 1, height: 1 },
+      [source],
+      {}
+    );
+
+    assert.deepEqual({ x: source.x, y: source.y }, before, JSON.stringify(corruption));
+    assert.equal(charge.expired, true, JSON.stringify(corruption));
+    assert.equal(charge.expiredReason, 'invalid-motion', JSON.stringify(corruption));
+    assert.equal(charge.collides, false, JSON.stringify(corruption));
+    assert.deepEqual(charge.collisionShapes, [], JSON.stringify(corruption));
+  }
+});
+
+test('task 5 beam target matching never binds the attack source', () => {
+  const sourceRecord = {
+    id: 'direct-source', x: 700, y: 260, w: 40, h: 40, health: 100
+  };
+  const sourceSnapshot = { targetSnapshot: { x: 720, y: 280 } };
+  const automatic = spawnFixture(ATTACK_PRIMITIVE.BEAM, {
+    length: 900, width: 18, activeMs: 420
+  }, {
+    state: sourceSnapshot,
+    frame: { projectiles: [], sources: [sourceRecord] }
+  }).entities[0];
+  const explicit = spawnFixture(ATTACK_PRIMITIVE.BEAM, {
+    targetEntityId: 'direct-source', length: 900, width: 18, activeMs: 420
+  }, {
+    state: sourceSnapshot,
+    frame: { projectiles: [], sources: [sourceRecord] }
+  }).entities[0];
+  assert.equal(automatic.targetEntityId, null);
+  assert.equal(explicit.targetEntityId, null);
+
+  const other = { id: 'other-source', x: 100, y: 200, width: 20, height: 20, health: 10 };
+  const normal = spawnFixture(ATTACK_PRIMITIVE.BEAM, {
+    length: 900, width: 18, activeMs: 420
+  }, {
+    frame: { projectiles: [], sources: [sourceRecord, other] }
+  }).entities[0];
+  assert.equal(normal.targetEntityId, 'other-source');
 });

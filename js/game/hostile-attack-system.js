@@ -317,7 +317,8 @@ function requireAuthoredNumber(params, name, options = {}) {
     || value < minimum
     || value > maximum
     || (options.exclusiveMinimum && value === minimum)
-    || (options.integer && !Number.isInteger(value))) {
+    || (options.integer && !Number.isInteger(value))
+    || (options.safeInteger && !Number.isSafeInteger(value))) {
     throw new TypeError(`Invalid authored hostile attack parameter: ${name}`);
   }
 }
@@ -366,8 +367,12 @@ function validateSpatialAuthorParams(primitive, params) {
     requireAuthoredNumber(params, 'radiusStep');
     requireAuthoredNumber(params, 'angle');
     requireAuthoredNumber(params, 'gapCenter');
-    requireAuthoredNumber(params, 'petalCount', { minimum: 1, integer: true });
-    requireAuthoredNumber(params, 'order', { minimum: 0, integer: true });
+    for (const name of ['petals', 'petalCount']) {
+      requireAuthoredNumber(params, name, {
+        minimum: 1, maximum: MAX_COLLISION_SHAPES, integer: true
+      });
+    }
+    requireAuthoredNumber(params, 'order', { minimum: 0, safeInteger: true });
     if (params.direction !== undefined
       && !['left', 'right', 'up', 'down', 'horizontal', 'vertical'].includes(params.direction)) {
       throw new TypeError('Invalid authored zone direction');
@@ -475,7 +480,7 @@ function normalizedPrimitiveParams(action) {
     normalized.radius = boundedFinite(params.radius, 48, 1, 1000);
     normalized.pulseMs = boundedFinite(params.pulseMs, normalized.activeMs, 1, normalized.activeMs);
     normalized.pulseActiveMs = boundedFinite(params.pulseActiveMs, normalized.pulseMs, 0, normalized.pulseMs);
-    normalized.order = boundedInteger(params.order, 0, 0, MAX_COLLISION_SHAPES - 1);
+    normalized.order = params.order ?? 0;
     normalized.shape = typeof params.shape === 'string' ? params.shape : 'circle';
     normalized.safeGap = boundedFinite(
       params.safeGap,
@@ -680,11 +685,14 @@ function isFinitePoint(point) {
 function resolveTarget(context) {
   const targetEntityId = context.params.targetEntityId;
   const sources = context.frame.sources ?? [];
+  const isAttackSource = (entity) => entity === context.source
+    || (typeof context.source.id === 'string' && entity?.id === context.source.id);
   let matched = typeof targetEntityId === 'string'
-    ? sources.find((entity) => entity?.id === targetEntityId)
+    ? sources.find((entity) => !isAttackSource(entity) && entity?.id === targetEntityId)
     : null;
   if (!matched) {
     matched = sources.find((entity) => {
+      if (isAttackSource(entity)) return false;
       const center = getCenter(entity ?? {});
       return isFinitePoint(center)
         && Math.abs(center.x - context.targetSnapshot.x) <= 1e-6
@@ -1237,7 +1245,12 @@ function zoneCollisionShapes(entity) {
     }];
   }
   if (entity.zoneShape === 'petals') {
-    const petalCount = boundedInteger(entity.params.petalCount ?? entity.params.petals, 6, 1, MAX_COLLISION_SHAPES);
+    const petalCount = boundedInteger(
+      entity.params.petals ?? entity.params.petalCount,
+      6,
+      1,
+      MAX_COLLISION_SHAPES
+    );
     const petalDistance = boundedFinite(entity.params.petalDistance, radius, 0, 1000);
     const petalRadius = boundedFinite(entity.params.petalRadius, Math.max(1, radius / 2), 1, 500);
     return Array.from({ length: petalCount }, (_, index) => {
@@ -1362,6 +1375,7 @@ function refreshSpatialCollisionShapes(entity) {
 }
 
 function hasFiniteSpatialState(entity) {
+  if (!isRecord(entity.params)) return false;
   let fields = [];
   if (entity.primitive === ATTACK_PRIMITIVE.BEAM) {
     fields = ['lineX1', 'lineY1', 'lineX2', 'lineY2', 'beamWidth'];
@@ -1381,7 +1395,7 @@ function hasFiniteSpatialState(entity) {
   if (entity.primitive === ATTACK_PRIMITIVE.BEAM) return entity.beamWidth > 0;
   if (entity.primitive === ATTACK_PRIMITIVE.ZONE) {
     try {
-      validateSpatialAuthorParams(entity.primitive, entity.params ?? {});
+      validateSpatialAuthorParams(entity.primitive, entity.params);
     } catch {
       return false;
     }
@@ -1442,13 +1456,26 @@ function hasValidCollisionShapes(shapes) {
 }
 
 function syncChargeSource(entity, targets, runtime) {
-  if (!entity.movesSource) return;
+  if (!entity.movesSource) return true;
   const source = runtimeEntities(targets, runtime).find((candidate) => candidate?.id === entity.sourceId);
-  if (!source) return;
-  const sourceWidth = source.w ?? source.width ?? 0;
-  const sourceHeight = source.h ?? source.height ?? 0;
-  source.x = entity.x + entity.width / 2 - sourceWidth / 2;
-  source.y = entity.y + entity.height / 2 - sourceHeight / 2;
+  if (!source) return true;
+  const sourceWidth = source.w ?? source.width;
+  const sourceHeight = source.h ?? source.height;
+  const dimensionValues = [source.w, source.width, source.h, source.height]
+    .filter((value) => value !== undefined);
+  if (!isRecord(source)
+    || ![source.x, source.y, sourceWidth, sourceHeight].every(Number.isFinite)
+    || sourceWidth <= 0
+    || sourceHeight <= 0
+    || dimensionValues.some((value) => !Number.isFinite(value) || value <= 0)) {
+    return false;
+  }
+  const nextX = entity.x + entity.width / 2 - sourceWidth / 2;
+  const nextY = entity.y + entity.height / 2 - sourceHeight / 2;
+  if (!Number.isFinite(nextX) || !Number.isFinite(nextY)) return false;
+  source.x = nextX;
+  source.y = nextY;
+  return true;
 }
 
 function advanceAttachedWall(entity, durationMs, targets, runtime) {
@@ -1480,7 +1507,7 @@ function updateSpatialEntity(entity, durationMs, player, targets = [], runtime =
     entity.x = entity.chargeOriginX + entity.vx * entity.ageMs / 1000;
     entity.y = entity.chargeOriginY + entity.vy * entity.ageMs / 1000;
     updateChargeTrail(entity, startAgeMs, entity.ageMs);
-    syncChargeSource(entity, targets, runtime);
+    if (!syncChargeSource(entity, targets, runtime)) return false;
   } else if (entity.primitive === ATTACK_PRIMITIVE.WALL) {
     if (entity.attachedToSource) advanceAttachedWall(entity, durationMs, targets, runtime);
     else advanceStraight(entity, durationMs);
