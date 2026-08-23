@@ -485,7 +485,8 @@ function spawnHomingEntities(context) {
     ...entity,
     turnRate: context.params.turnRate,
     homingMs: context.params.homingMs,
-    homingStepRemainingMs: 0
+    homingStepRemainingMs: 0,
+    homingStepAngularVelocity: 0
   }));
 }
 
@@ -648,9 +649,8 @@ function advanceStraight(entity, durationMs) {
   advanceClock(entity, durationMs);
 }
 
-function advanceCurve(entity, durationMs) {
+function advanceRotating(entity, durationMs, angularVelocity) {
   const seconds = durationMs / 1000;
-  const angularVelocity = entity.angularVelocity;
   if (Math.abs(angularVelocity) < 1e-12) {
     advanceStraight(entity, durationMs);
     return;
@@ -663,6 +663,10 @@ function advanceCurve(entity, durationMs) {
   entity.y += (vx * (1 - cosine) + vy * sine) / angularVelocity;
   rotateVelocity(entity, angle);
   advanceClock(entity, durationMs);
+}
+
+function advanceCurve(entity, durationMs) {
+  advanceRotating(entity, durationMs, entity.angularVelocity);
 }
 
 function redirectReturnEntity(entity) {
@@ -687,31 +691,43 @@ function advanceReturn(entity, durationMs) {
   if (remainingMs > 0) advanceStraight(entity, remainingMs);
 }
 
-function steerHoming(entity, durationMs, player) {
+function getHomingAngularVelocity(entity, durationMs, player) {
   const center = getCenter(entity);
   const playerCenter = getCenter(player ?? { x: center.x, y: center.y });
   const currentAngle = Math.atan2(entity.vy, entity.vx);
   const desiredAngle = Math.atan2(playerCenter.y - center.y, playerCenter.x - center.x);
   const difference = Math.atan2(Math.sin(desiredAngle - currentAngle), Math.cos(desiredAngle - currentAngle));
   const turn = clamp(difference, -entity.turnRate * durationMs / 1000, entity.turnRate * durationMs / 1000);
-  rotateVelocity(entity, turn);
+  return turn / (durationMs / 1000);
 }
 
 function advanceHoming(entity, durationMs, player) {
   const activeMs = Math.min(durationMs, entity.homingMs);
   let remainingActiveMs = activeMs;
   while (remainingActiveMs > 0) {
-    if (!Number.isFinite(entity.homingStepRemainingMs) || entity.homingStepRemainingMs <= 0) {
+    if (
+      !Number.isFinite(entity.homingStepRemainingMs)
+      || entity.homingStepRemainingMs <= 0
+      || !Number.isFinite(entity.homingStepAngularVelocity)
+    ) {
       entity.homingStepRemainingMs = Math.min(10, entity.homingMs);
-      steerHoming(entity, entity.homingStepRemainingMs, player);
+      entity.homingStepAngularVelocity = getHomingAngularVelocity(
+        entity,
+        entity.homingStepRemainingMs,
+        player
+      );
     }
     const stepMs = Math.min(remainingActiveMs, entity.homingStepRemainingMs, entity.homingMs);
-    advanceStraight(entity, stepMs);
+    advanceRotating(entity, stepMs, entity.homingStepAngularVelocity);
     remainingActiveMs = Math.max(0, remainingActiveMs - stepMs);
     entity.homingMs = Math.max(0, entity.homingMs - stepMs);
     entity.homingStepRemainingMs = Math.max(0, entity.homingStepRemainingMs - stepMs);
+    if (entity.homingStepRemainingMs === 0) entity.homingStepAngularVelocity = 0;
   }
-  if (entity.homingMs === 0) entity.homingStepRemainingMs = 0;
+  if (entity.homingMs === 0) {
+    entity.homingStepRemainingMs = 0;
+    entity.homingStepAngularVelocity = 0;
+  }
   const remainingMs = durationMs - activeMs;
   if (remainingMs > 0) advanceStraight(entity, remainingMs);
 }

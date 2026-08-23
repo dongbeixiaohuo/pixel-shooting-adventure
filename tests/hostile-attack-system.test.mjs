@@ -174,6 +174,32 @@ function assertClose(actual, expected, epsilon = 1e-9) {
   assert.ok(Math.abs(actual - expected) <= epsilon, `${actual} != ${expected}`);
 }
 
+function perpendicularHomingCase() {
+  const entity = spawnFixture(ATTACK_PRIMITIVE.HOMING, {
+    speed: 170,
+    turnRate: 2,
+    homingMs: 100,
+    lifeMs: 1000,
+    size: 11
+  }).entities[0];
+  const initialAngle = Math.atan2(entity.vy, entity.vx);
+  const center = {
+    x: entity.x + entity.width / 2,
+    y: entity.y + entity.height / 2
+  };
+  const targetAngle = initialAngle + Math.PI / 2;
+  return {
+    entity,
+    initialAngle,
+    player: {
+      x: center.x + Math.cos(targetAngle) * 100 - 4,
+      y: center.y + Math.sin(targetAngle) * 100 - 4,
+      width: 8,
+      height: 8
+    }
+  };
+}
+
 test('attack state uses the locked serializable field names', () => {
   assert.deepEqual(Object.keys(hostileAttackSystem).sort(), [
     'HostileAttackDirector',
@@ -1789,6 +1815,35 @@ test('homing uses the same ten millisecond steering grid across 100ms frame part
   assertClose(oneFrame.vy, tenFrames.vy, 1e-7);
   assertClose(Math.hypot(oneFrame.vx, oneFrame.vy), 170, 1e-7);
   assertClose(Math.hypot(tenFrames.vx, tenFrames.vy), 170, 1e-7);
+});
+
+test('homing does not pre-spend more than one millisecond of turn budget', () => {
+  const { entity, initialAngle, player } = perpendicularHomingCase();
+
+  updateHostileAttackEntity(entity, 1, player);
+
+  const turn = Math.abs(angleDelta(Math.atan2(entity.vy, entity.vx), initialAngle));
+  assert.ok(turn <= 0.002 + 1e-12, `one millisecond turn ${turn} exceeded 0.002`);
+  assert.ok(turn > 0);
+});
+
+test('homing respects seven millisecond turn budget across a 1ms plus 6ms partition', () => {
+  const partitioned = perpendicularHomingCase();
+  const singleFrame = perpendicularHomingCase();
+
+  updateHostileAttackEntity(partitioned.entity, 1, partitioned.player);
+  updateHostileAttackEntity(partitioned.entity, 6, partitioned.player);
+  updateHostileAttackEntity(singleFrame.entity, 7, singleFrame.player);
+
+  const turn = Math.abs(angleDelta(
+    Math.atan2(singleFrame.entity.vy, singleFrame.entity.vx),
+    singleFrame.initialAngle
+  ));
+  assert.ok(turn <= 0.014 + 1e-12, `seven millisecond turn ${turn} exceeded 0.014`);
+  assertClose(partitioned.entity.x, singleFrame.entity.x, 1e-9);
+  assertClose(partitioned.entity.y, singleFrame.entity.y, 1e-9);
+  assertClose(partitioned.entity.vx, singleFrame.entity.vx, 1e-9);
+  assertClose(partitioned.entity.vy, singleFrame.entity.vy, 1e-9);
 });
 
 test('homing remains stable across irregular partitions through its final partial grid cell', () => {
