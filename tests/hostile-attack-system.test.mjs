@@ -330,6 +330,55 @@ test('telegraph geometry follows the locked circle, cone, wall, path, and lane s
   );
 });
 
+test('a non-finite line width is isolated before the first telegraph cue', () => {
+  const pattern = definePattern({
+    id: 'invalid-line-width',
+    telegraphMs: 550,
+    recoverMs: 0,
+    threatCost: 1,
+    actions: [aimedAction({ size: Number.NaN })]
+  });
+  const profile = attackProfile({ id: 'invalid-line-width-profile', initialCooldownMs: 0, patterns: [pattern] });
+  const source = sourceFor(profile);
+  const cues = [];
+  const frame = frameFor(source, { deltaMs: 0, onCue: (cue) => cues.push(cue) });
+  const director = new HostileAttackDirector({ profileLookup: () => profile, logger: { warn() {} } });
+
+  director.update(frame);
+
+  assert.equal(source.attackState.disabledReason, 'invalid-profile');
+  assert.equal(source.attackState.phase, 'cooldown');
+  assert.deepEqual(source.attackTelegraphs, []);
+  assert.deepEqual(frame.projectiles, []);
+  assert.equal(director.budget.reserved, 0);
+  assert.deepEqual(cues, []);
+});
+
+test('a non-finite nested circle radius is isolated before the first telegraph cue', () => {
+  const pattern = definePattern({
+    id: 'invalid-circle-radius',
+    telegraphMs: 550,
+    recoverMs: 0,
+    threatCost: 1,
+    telegraph: { kind: 'circle' },
+    actions: [aimedAction({ radius: Number.POSITIVE_INFINITY })]
+  });
+  const profile = attackProfile({ id: 'invalid-circle-profile', initialCooldownMs: 0, patterns: [pattern] });
+  const source = sourceFor(profile);
+  const cues = [];
+  const frame = frameFor(source, { deltaMs: 0, onCue: (cue) => cues.push(cue) });
+  const director = new HostileAttackDirector({ profileLookup: () => profile, logger: { warn() {} } });
+
+  director.update(frame);
+
+  assert.equal(source.attackState.disabledReason, 'invalid-profile');
+  assert.equal(source.attackState.phase, 'cooldown');
+  assert.deepEqual(source.attackTelegraphs, []);
+  assert.deepEqual(frame.projectiles, []);
+  assert.equal(director.budget.reserved, 0);
+  assert.deepEqual(cues, []);
+});
+
 test('source attackInitialDelayMs extends the first cooldown only', () => {
   const profile = attackProfile();
   const source = sourceFor(profile, { attackInitialDelayMs: 100 });

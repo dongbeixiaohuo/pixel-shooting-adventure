@@ -226,6 +226,20 @@ function buildTelegraphs(source, pattern, targetSnapshot, chargeMs = pattern.tel
   return [common];
 }
 
+function validateTelegraphGeometry(value) {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new TypeError('Non-finite hostile attack telegraph geometry');
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) validateTelegraphGeometry(item);
+    return;
+  }
+  if (isRecord(value)) {
+    for (const item of Object.values(value)) validateTelegraphGeometry(item);
+  }
+}
+
 function sampleHistory(state, player, deltaMs) {
   state.historySampleMs -= deltaMs;
   if (state.historySampleMs > 0) return;
@@ -386,7 +400,9 @@ export class HostileAttackDirector {
       state.targetSnapshot = Object.freeze({ ...playerCenter });
       state.firedActionIndexes = [];
       state.liveTags = [];
-      source.attackTelegraphs = buildTelegraphs(source, pattern, state.targetSnapshot);
+      const attackTelegraphs = buildTelegraphs(source, pattern, state.targetSnapshot);
+      validateTelegraphGeometry(attackTelegraphs);
+      source.attackTelegraphs = attackTelegraphs;
       frame.onCue?.({ stage: 'telegraph', counterKind: primaryCounter(pattern), profileId: profile.id });
       return;
     }
@@ -398,10 +414,12 @@ export class HostileAttackDirector {
       if (pattern.actions.some((action) => action.params.trackUntilRelease)) {
         const ages = (source.attackTelegraphs ?? []).map((telegraph) => telegraph.ageMs ?? 0);
         state.targetSnapshot = Object.freeze({ ...playerCenter });
-        source.attackTelegraphs = buildTelegraphs(source, pattern, state.targetSnapshot);
-        source.attackTelegraphs.forEach((telegraph, index) => {
+        const attackTelegraphs = buildTelegraphs(source, pattern, state.targetSnapshot);
+        attackTelegraphs.forEach((telegraph, index) => {
           telegraph.ageMs = ages[index] ?? ages[0] ?? 0;
         });
+        validateTelegraphGeometry(attackTelegraphs);
+        source.attackTelegraphs = attackTelegraphs;
       }
       for (const telegraph of source.attackTelegraphs ?? []) {
         telegraph.ageMs = Math.min(telegraph.chargeMs, telegraph.ageMs + deltaMs);
