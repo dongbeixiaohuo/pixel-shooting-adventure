@@ -19,7 +19,8 @@ const NEAREST_ALLY_ATTACHMENT_KINDS = new Set(['tether', 'spore', 'broadcast']);
 export const MAX_HOSTILE_ATTACK_ENTITIES = 160;
 
 let nextStandaloneEntityId = 1;
-const pendingCapacityByFrame = new WeakMap();
+const HOSTILE_SPAWN_RESERVATION = Symbol('hostileSpawnReservation');
+const pendingCapacityByProjectiles = new WeakMap();
 
 export class HostileThreatBudget {
   constructor() {
@@ -1061,63 +1062,94 @@ function getHostileCapacityUsage(projectiles) {
   return usage;
 }
 
-function getPendingCapacityUsage(frame) {
-  const reservations = pendingCapacityByFrame.get(frame);
+function getPendingCapacityUsage(projectiles) {
+  const reservations = pendingCapacityByProjectiles.get(projectiles);
   if (!reservations) return 0;
-  const activeEntities = new Set(frame.projectiles);
+  const activeEntities = new Set(projectiles);
+  const settledReservations = [];
   let usage = 0;
   for (const reservation of reservations) {
-    const settled = Array.isArray(reservation.entities)
-      && reservation.entities.every((entity) => (
-        activeEntities.has(entity) || entity.removed || entity.expired
-      ));
-    if (settled) reservations.delete(reservation);
+    let settled = Array.isArray(reservation.entities);
+    if (settled) {
+      for (const entity of reservation.entities) {
+        if (!activeEntities.has(entity) && !entity.removed && !entity.expired) {
+          settled = false;
+          break;
+        }
+      }
+    }
+    if (settled) settledReservations.push(reservation);
     else usage += reservation.plannedCount;
   }
-  if (reservations.size === 0) pendingCapacityByFrame.delete(frame);
+  for (const reservation of settledReservations) {
+    reservation.status = 'settled';
+    reservations.delete(reservation);
+  }
+  if (reservations.size === 0) pendingCapacityByProjectiles.delete(projectiles);
   return usage;
 }
 
-function reserveHostileCapacity(frame, plannedCount, configuredCap) {
-  let reservations = pendingCapacityByFrame.get(frame);
+function settleHostileCapacity(reservation, status) {
+  if (!reservation || reservation.status !== 'pending') return false;
+  const reservations = pendingCapacityByProjectiles.get(reservation.projectiles);
+  reservations?.delete(reservation);
+  if (reservations?.size === 0) {
+    pendingCapacityByProjectiles.delete(reservation.projectiles);
+  }
+  reservation.status = status;
+  return true;
+}
+
+function reserveHostileCapacity(projectiles, frame, plannedCount) {
+  let reservations = pendingCapacityByProjectiles.get(projectiles);
   if (!reservations) {
     reservations = new Set();
-    pendingCapacityByFrame.set(frame, reservations);
+    pendingCapacityByProjectiles.set(projectiles, reservations);
   }
-  const reservation = { plannedCount, entities: null };
+  const reservation = {
+    projectiles,
+    plannedCount,
+    entities: null,
+    status: 'pending'
+  };
   reservations.add(reservation);
-  const activeCount = getHostileCapacityUsage(frame.projectiles);
-  const pendingCount = getPendingCapacityUsage(frame);
-  if (activeCount + pendingCount <= configuredCap) return reservation;
-  reservations.delete(reservation);
-  if (reservations.size === 0) pendingCapacityByFrame.delete(frame);
+  try {
+    const authoredCap = frame.hostileEntityCap;
+    const configuredCap = Number.isFinite(authoredCap)
+      ? clamp(authoredCap, 0, MAX_HOSTILE_ATTACK_ENTITIES)
+      : MAX_HOSTILE_ATTACK_ENTITIES;
+    const activeCount = getHostileCapacityUsage(projectiles);
+    const pendingCount = getPendingCapacityUsage(projectiles);
+    if (activeCount + pendingCount <= configuredCap) return reservation;
+  } catch (error) {
+    settleHostileCapacity(reservation, 'cancelled');
+    throw error;
+  }
+  settleHostileCapacity(reservation, 'cancelled');
   return null;
 }
 
-function releaseHostileCapacity(frame, reservation) {
-  const reservations = pendingCapacityByFrame.get(frame);
-  if (!reservations) return;
-  reservations.delete(reservation);
-  if (reservations.size === 0) pendingCapacityByFrame.delete(frame);
+function getHostileSpawnReservation(entities) {
+  return Array.isArray(entities) ? entities[HOSTILE_SPAWN_RESERVATION] : null;
 }
 
-function commitHostileCapacity(frame, entities) {
-  const reservations = pendingCapacityByFrame.get(frame);
-  if (!reservations) return;
-  for (const reservation of reservations) {
-    if (reservation.entities === entities) reservations.delete(reservation);
-  }
-  if (reservations.size === 0) pendingCapacityByFrame.delete(frame);
+export function commitHostileSpawnReservation(entities) {
+  return settleHostileCapacity(getHostileSpawnReservation(entities), 'committed');
+}
+
+export function cancelHostileSpawnReservation(entities) {
+  return settleHostileCapacity(getHostileSpawnReservation(entities), 'cancelled');
 }
 
 export function spawnHostileActionEntities(input) {
   const { source, profile, pattern, action, actionIndex, state, frame } = input;
+  const projectiles = frame?.projectiles;
+  if (!Array.isArray(projectiles)) {
+    throw new TypeError('frame.projectiles must be an array');
+  }
   const params = normalizedPrimitiveParams(action);
   const plannedCount = estimateActionEntityCount(action, state, params);
-  const configuredCap = Number.isFinite(frame.hostileEntityCap)
-    ? clamp(frame.hostileEntityCap, 0, MAX_HOSTILE_ATTACK_ENTITIES)
-    : MAX_HOSTILE_ATTACK_ENTITIES;
-  const reservation = reserveHostileCapacity(frame, plannedCount, configuredCap);
+  const reservation = reserveHostileCapacity(projectiles, frame, plannedCount);
   if (!reservation) return null;
 
   try {
@@ -1153,7 +1185,7 @@ export function spawnHostileActionEntities(input) {
     else if (action.primitive === ATTACK_PRIMITIVE.ATTACHMENT) entities = spawnAttachmentEntities(context);
     else if (action.primitive === ATTACK_PRIMITIVE.WALL) entities = spawnWallEntities(context);
     else {
-      releaseHostileCapacity(frame, reservation);
+      settleHostileCapacity(reservation, 'cancelled');
       return [];
     }
 
@@ -1164,9 +1196,13 @@ export function spawnHostileActionEntities(input) {
       action.primitive === ATTACK_PRIMITIVE.SPLIT ? params.childCount : 0
     );
     reservation.entities = entities;
+    Object.defineProperty(entities, HOSTILE_SPAWN_RESERVATION, {
+      value: reservation,
+      enumerable: false
+    });
     return entities;
   } catch (error) {
-    releaseHostileCapacity(frame, reservation);
+    settleHostileCapacity(reservation, 'cancelled');
     throw error;
   }
 }
@@ -2063,10 +2099,13 @@ export class HostileAttackDirector {
           allocateEntityId: () => this.nextEntityId++
         });
         if (entities === null) break;
+        const projectiles = getHostileSpawnReservation(entities)?.projectiles ?? frame.projectiles;
         try {
-          frame.projectiles.push(...entities);
-        } finally {
-          commitHostileCapacity(frame, entities);
+          projectiles.push(...entities);
+          commitHostileSpawnReservation(entities);
+        } catch (error) {
+          cancelHostileSpawnReservation(entities);
+          throw error;
         }
         state.firedActionIndexes.push(index);
         if (eventKey) this.tagEvents.delete(eventKey);

@@ -12,6 +12,8 @@ import * as hostileAttackSystem from '../js/game/hostile-attack-system.js';
 import { updateProjectiles } from '../js/game/motion-system.js';
 
 const {
+  cancelHostileSpawnReservation,
+  commitHostileSpawnReservation,
   HostileAttackDirector,
   HostileThreatBudget,
   MAX_HOSTILE_ATTACK_ENTITIES,
@@ -166,6 +168,23 @@ function spawnFixture(primitive, params, overrides = {}) {
   return { action, entities, frame, pattern, profile, source, state };
 }
 
+function spawnCapacityAction(frame, action, allocateEntityId) {
+  return spawnHostileActionEntities({
+    source: {
+      id: 'capacity-helper-source', x: 700, y: 260, w: 40, h: 40, damage: 100
+    },
+    profile: { id: 'capacity-helper-profile' },
+    pattern: { id: 'capacity-helper-pattern', threatCost: 1, fullScreen: false },
+    action,
+    actionIndex: 0,
+    state: {
+      castId: 'capacity-helper-cast', targetSnapshot: { x: 110, y: 210 }, history: []
+    },
+    frame,
+    allocateEntityId
+  });
+}
+
 function angleDelta(left, right) {
   return Math.atan2(Math.sin(left - right), Math.cos(left - right));
 }
@@ -205,6 +224,8 @@ test('attack state uses the locked serializable field names', () => {
     'HostileAttackDirector',
     'HostileThreatBudget',
     'MAX_HOSTILE_ATTACK_ENTITIES',
+    'cancelHostileSpawnReservation',
+    'commitHostileSpawnReservation',
     'isFiniteHostileEntity',
     'spawnHostileActionEntities',
     'updateHostileAttackEntity'
@@ -1992,21 +2013,25 @@ test('hard cap reserves full spread and future split multiplicity without consum
   assert.equal(allocated, 0);
 
   const atCapacity = live.slice(0, 155);
-  assert.equal(spawnFixture(ATTACK_PRIMITIVE.SPREAD, {
+  const spreadAccepted = spawnFixture(ATTACK_PRIMITIVE.SPREAD, {
     count: 5,
     spread: 1,
     speed: 260,
     lifeMs: 2200,
     size: 8
-  }, { frame: { projectiles: atCapacity } }).entities.length, 5);
-  assert.equal(spawnFixture(ATTACK_PRIMITIVE.SPLIT, {
+  }, { frame: { projectiles: atCapacity } }).entities;
+  assert.equal(spreadAccepted.length, 5);
+  cancelHostileSpawnReservation(spreadAccepted);
+  const splitAccepted = spawnFixture(ATTACK_PRIMITIVE.SPLIT, {
     speed: 180,
     splitAfterMs: 450,
     childCount: 4,
     childSpeed: 260,
     lifeMs: 2200,
     size: 12
-  }, { frame: { projectiles: atCapacity } }).entities.length, 1);
+  }, { frame: { projectiles: atCapacity } }).entities;
+  assert.equal(splitAccepted.length, 1);
+  cancelHostileSpawnReservation(splitAccepted);
 });
 
 test('pending split child slots keep repeated zero-delay splits under the hard cap', () => {
@@ -2917,6 +2942,7 @@ test('task 5 authored multiplicity is capacity-atomic and not limited by shape s
     frame: { projectiles: live140 },
     allocateEntityId: () => ++beamIds
   }).entities;
+  cancelHostileSpawnReservation(beams);
   const walls = spawnFixture(ATTACK_PRIMITIVE.WALL, {
     count: 20, direction: 'left', speed: 95, thickness: 28, gapSize: 72, activeMs: 5200
   }, {
@@ -2933,6 +2959,7 @@ test('task 5 authored multiplicity is capacity-atomic and not limited by shape s
   assert.equal(wallIds, 20);
   assert.ok([...beams, ...walls].every((entity) => entity.collisionShapes.length <= 8));
   assert.ok(beams.every((entity) => entity.laneTotal === 21 && entity.laneIndex !== 7));
+  cancelHostileSpawnReservation(walls);
 });
 
 test('task 5 beams freeze an approved or snapshot-matched targetEntityId at spawn', () => {
@@ -3518,6 +3545,7 @@ test('task 5 director allocation reentry cannot exceed hostile capacity', () => 
   });
   const source = sourceFor(profile);
   const frame = frameFor(source, { deltaMs: 0 });
+  const nestedFrame = { ...frame, projectiles: frame.projectiles };
   const director = new HostileAttackDirector({ profileLookup: () => profile });
   let storedNextEntityId = 1;
   let reentered = false;
@@ -3535,10 +3563,10 @@ test('task 5 director allocation reentry cannot exceed hostile capacity', () => 
           action: nestedAction,
           actionIndex: 1,
           state: source.attackState,
-          frame,
+          frame: nestedFrame,
           allocateEntityId: () => `nested-${++nestedIds}`
         });
-        if (nested !== null) frame.projectiles.push(...nested);
+        if (nested !== null) nestedFrame.projectiles.push(...nested);
       }
       return storedNextEntityId;
     },
@@ -3782,4 +3810,231 @@ test('task 5 runtime lookup stops at the first source without copying target arr
     { source: singularOnly }
   );
   assert.notEqual(singularOnly.x, 700);
+});
+
+test('task 5 capacity reservations share the actual projectile container across wrappers', () => {
+  const source = {
+    id: 'shared-capacity-source', x: 700, y: 260, w: 40, h: 40, damage: 100
+  };
+  const profile = { id: 'shared-capacity-profile' };
+  const pattern = { id: 'shared-capacity-pattern', threatCost: 1, fullScreen: false };
+  const state = {
+    castId: 'shared-capacity-cast', targetSnapshot: { x: 110, y: 210 }, history: []
+  };
+  const projectiles = [];
+  const outerFrame = { projectiles };
+  const nestedFrame = { projectiles };
+  const nestedAction = primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    length: 900, width: 18, activeMs: 420
+  });
+  const spawn = (frame, action, allocateEntityId) => spawnHostileActionEntities({
+    source,
+    profile,
+    pattern,
+    action,
+    actionIndex: 0,
+    state,
+    frame,
+    allocateEntityId
+  });
+  let outerIds = 0;
+  let nestedIds = 0;
+  const outer = spawn(outerFrame, primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    lineCount: 160, safeLane: 0, length: 900, width: 18, activeMs: 420
+  }), () => {
+    outerIds += 1;
+    if (outerIds === 1) {
+      const nested = spawn(nestedFrame, nestedAction, () => ++nestedIds);
+      if (nested !== null) projectiles.push(...nested);
+    }
+    return `shared-${outerIds}`;
+  });
+  projectiles.push(...outer);
+
+  assert.equal(outer.length, MAX_HOSTILE_ATTACK_ENTITIES);
+  assert.equal(outerIds, MAX_HOSTILE_ATTACK_ENTITIES);
+  assert.equal(nestedIds, 0);
+  assert.equal(projectiles.length, MAX_HOSTILE_ATTACK_ENTITIES);
+  assert.equal(commitHostileSpawnReservation(outer), true);
+});
+
+test('task 5 direct reservations expose idempotent commit and cancel lifecycle controls', () => {
+  assert.equal(typeof commitHostileSpawnReservation, 'function');
+  assert.equal(typeof cancelHostileSpawnReservation, 'function');
+  const source = {
+    id: 'transaction-source', x: 700, y: 260, w: 40, h: 40, damage: 100
+  };
+  const profile = { id: 'transaction-profile' };
+  const pattern = { id: 'transaction-pattern', threatCost: 1, fullScreen: false };
+  const state = {
+    castId: 'transaction-cast', targetSnapshot: { x: 110, y: 210 }, history: []
+  };
+  const one = primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    length: 900, width: 18, activeMs: 420
+  });
+  const many = (lineCount) => primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    lineCount, safeLane: 0, length: 900, width: 18, activeMs: 420
+  });
+  const spawn = (frame, action) => spawnHostileActionEntities({
+    source,
+    profile,
+    pattern,
+    action,
+    actionIndex: 0,
+    state,
+    frame,
+    allocateEntityId: (() => {
+      let nextId = 1;
+      return () => nextId++;
+    })()
+  });
+
+  const frame = { projectiles: [] };
+  const originalProjectiles = frame.projectiles;
+  const held = spawn(frame, many(160));
+  assert.equal(spawn(frame, one), null);
+  assert.ok(Object.getOwnPropertySymbols(held).some((symbol) => (
+    Object.getOwnPropertyDescriptor(held, symbol)?.enumerable === false
+  )));
+  assert.equal(cancelHostileSpawnReservation(held), true);
+  assert.equal(cancelHostileSpawnReservation(held), false);
+  assert.equal(commitHostileSpawnReservation(held), false);
+
+  const heldAcrossReplacement = spawn(frame, many(160));
+  frame.projectiles = [];
+  assert.equal(cancelHostileSpawnReservation(heldAcrossReplacement), true);
+  const retryOnOriginalDomain = spawn({ projectiles: originalProjectiles }, many(160));
+  assert.equal(retryOnOriginalDomain.length, 160);
+  assert.equal(cancelHostileSpawnReservation(retryOnOriginalDomain), true);
+
+  const activeFrame = { projectiles: [] };
+  const activeBatch = spawn(activeFrame, many(159));
+  activeFrame.projectiles.push(...activeBatch);
+  assert.equal(commitHostileSpawnReservation(activeBatch), true);
+  assert.equal(commitHostileSpawnReservation(activeBatch), false);
+  assert.equal(cancelHostileSpawnReservation(activeBatch), false);
+  const lastSlot = spawn(activeFrame, one);
+  assert.equal(lastSlot.length, 1);
+  activeFrame.projectiles.push(...lastSlot);
+  assert.equal(commitHostileSpawnReservation(lastSlot), true);
+  assert.equal(spawn(activeFrame, one), null);
+});
+
+test('task 5 missing projectile arrays fail before IDs and leave the frame retryable', () => {
+  const frame = {};
+  let ids = 0;
+  const spawn = (action) => spawnCapacityAction(frame, action, () => ++ids);
+  assert.throws(() => spawn(primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    length: 900, width: 18, activeMs: 420
+  })), TypeError);
+  assert.equal(ids, 0);
+
+  frame.projectiles = [];
+  const retry = spawn(primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    lineCount: 160, safeLane: 0, length: 900, width: 18, activeMs: 420
+  }));
+  assert.equal(retry.length, 160);
+  assert.equal(ids, 160);
+  assert.equal(cancelHostileSpawnReservation(retry), true);
+});
+
+test('task 5 invalid projectile containers fail before IDs without hidden reservations', () => {
+  const frame = { projectiles: {} };
+  let ids = 0;
+  const spawn = (action) => spawnCapacityAction(frame, action, () => ++ids);
+  assert.throws(() => spawn(primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    length: 900, width: 18, activeMs: 420
+  })), TypeError);
+  assert.equal(ids, 0);
+
+  frame.projectiles = [];
+  const retry = spawn(primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    lineCount: 160, safeLane: 0, length: 900, width: 18, activeMs: 420
+  }));
+  assert.equal(retry.length, 160);
+  assert.equal(ids, 160);
+  assert.equal(cancelHostileSpawnReservation(retry), true);
+});
+
+test('task 5 projectile iteration failures roll back reservations for the same domain', () => {
+  const backing = [];
+  let throwsOnIteration = true;
+  const projectiles = new Proxy(backing, {
+    get(target, property, receiver) {
+      if (property === Symbol.iterator && throwsOnIteration) {
+        return function* failIteration() {
+          throw new Error('projectile iteration failed');
+        };
+      }
+      return Reflect.get(target, property, receiver);
+    }
+  });
+  const frame = { projectiles };
+  let ids = 0;
+  const spawn = (action) => spawnCapacityAction(frame, action, () => ++ids);
+  assert.throws(() => spawn(primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    length: 900, width: 18, activeMs: 420
+  })), /projectile iteration failed/);
+  assert.equal(ids, 0);
+
+  throwsOnIteration = false;
+  const retry = spawn(primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    lineCount: 160, safeLane: 0, length: 900, width: 18, activeMs: 420
+  }));
+  assert.equal(retry.length, 160);
+  assert.equal(ids, 160);
+  assert.equal(cancelHostileSpawnReservation(retry), true);
+});
+
+test('task 5 director push failures release only uncommitted capacity', () => {
+  const releaseInto = (projectiles, id) => {
+    const action = primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+      lineCount: 160, safeLane: 0, length: 900, width: 18, activeMs: 420
+    });
+    const pattern = definePattern({
+      id: `${id}-pattern`, telegraphMs: 550, recoverMs: 700,
+      threatCost: 1, actions: [action]
+    });
+    const profile = attackProfile({
+      id: `${id}-profile`, initialCooldownMs: 0, patterns: [pattern]
+    });
+    const source = sourceFor(profile, { id: `${id}-source` });
+    const frame = frameFor(source, { deltaMs: 0, projectiles });
+    const director = new HostileAttackDirector({
+      profileLookup: () => profile,
+      logger: { warn() {} }
+    });
+    director.update(frame);
+    frame.deltaMs = 550;
+    director.update(frame);
+    return { frame, source };
+  };
+
+  const frozen = Object.freeze([]);
+  releaseInto(frozen, 'frozen-push');
+  assert.equal(frozen.length, 0);
+  const frozenRetry = spawnFixture(ATTACK_PRIMITIVE.BEAM, {
+    lineCount: 160, safeLane: 0, length: 900, width: 18, activeMs: 420
+  }, { frame: { projectiles: frozen } }).entities;
+  assert.equal(frozenRetry.length, 160);
+  assert.equal(cancelHostileSpawnReservation(frozenRetry), true);
+
+  const backing = [];
+  let inserted = 0;
+  const partial = new Proxy(backing, {
+    set(target, property, value, receiver) {
+      if (/^\d+$/.test(String(property))) {
+        if (inserted === 7) throw new Error('partial projectile push');
+        inserted += 1;
+      }
+      return Reflect.set(target, property, value, receiver);
+    }
+  });
+  releaseInto(partial, 'partial-push');
+  assert.equal(backing.length, 7);
+  const partialRetry = spawnFixture(ATTACK_PRIMITIVE.BEAM, {
+    lineCount: 153, safeLane: 0, length: 900, width: 18, activeMs: 420
+  }, { frame: { projectiles: partial } }).entities;
+  assert.equal(partialRetry.length, 153);
+  assert.equal(cancelHostileSpawnReservation(partialRetry), true);
 });
