@@ -40,7 +40,7 @@ export function resolvePlayerProjectileHits(options) {
     onHostileAttachmentDestroyed
   } = options;
 
-  let bossDefeated = false;
+  let bossDefeated = Boolean(boss) && !isLiveBoss(boss);
   const projectileBatch = [];
 
   try {
@@ -59,6 +59,8 @@ export function resolvePlayerProjectileHits(options) {
         continue;
       }
 
+      const zoneProjectile = (bullet.zoneRadius ?? 0) > 0;
+      const zonePulseReady = zoneProjectile && canApplyZonePulse(bullet);
       let attachmentHit = false;
       for (let attachmentIndex = enemyProjectiles.length - 1; attachmentIndex >= 0; attachmentIndex -= 1) {
         const attachment = enemyProjectiles[attachmentIndex];
@@ -71,21 +73,23 @@ export function resolvePlayerProjectileHits(options) {
           attachment.remainingHealth <= 0 ||
           !Number.isFinite(bullet.damage) ||
           bullet.damage <= 0 ||
-          !canHitTargetAgain(bullet, attachment) ||
-          ((bullet.zoneRadius ?? 0) > 0 && !canApplyZonePulse(bullet)) ||
-          (!hostileAttackIntersectsRect(attachment, bullet) && !projectileIntersectsTarget(bullet, attachment))
+          (zoneProjectile
+            ? (!zonePulseReady || !canHitAttachmentOnZonePulse(bullet, attachment))
+            : !canHitTargetAgain(bullet, attachment)) ||
+          !playerProjectileIntersectsAttachment(bullet, attachment)
         ) {
           continue;
         }
 
         attachmentHit = true;
-        recordProjectileHit(bullet, attachment);
+        if (zoneProjectile) recordAttachmentZonePulseHit(bullet, attachment);
+        else recordProjectileHit(bullet, attachment);
         const damage = bullet.damage;
         const previousHealth = attachment.remainingHealth;
         const remainingHealth = previousHealth - damage;
         const zeroTolerance = Number.EPSILON * Math.max(Math.abs(previousHealth), Math.abs(damage)) * 8;
         attachment.remainingHealth = remainingHealth <= zeroTolerance ? 0 : remainingHealth;
-        bullet.pierceLeft -= 1;
+        if (!zoneProjectile) bullet.pierceLeft -= 1;
         const destroyed = attachment.remainingHealth === 0;
         if (destroyed) {
           attachment.removed = true;
@@ -94,21 +98,36 @@ export function resolvePlayerProjectileHits(options) {
           attachment.collides = false;
           attachment.collisionShapes = [];
         }
-        if (bullet.pierceLeft <= 0 && !bullet.deferRemovalOnDeplete) {
+        if (!zoneProjectile && bullet.pierceLeft <= 0 && !bullet.deferRemovalOnDeplete) {
           const index = projectiles.indexOf(bullet);
           if (index >= 0) projectiles.splice(index, 1);
         }
 
-        onHostileAttachmentDamaged?.(attachment, damage, bullet);
-        if (destroyed) onHostileAttachmentDestroyed?.(attachment, bullet);
-        break;
+        let callbackThrew = false;
+        let callbackError;
+        try {
+          onHostileAttachmentDamaged?.(attachment, damage, bullet);
+        } catch (error) {
+          callbackThrew = true;
+          callbackError = error;
+        }
+        if (destroyed) {
+          try {
+            onHostileAttachmentDestroyed?.(attachment, bullet);
+          } catch (error) {
+            if (!callbackThrew) callbackError = error;
+            callbackThrew = true;
+          }
+        }
+        if (callbackThrew) throw callbackError;
+        if (!zoneProjectile) break;
       }
 
-      if (attachmentHit && (bullet.pierceLeft <= 0 || !projectiles.includes(bullet))) {
+      if (!zoneProjectile && attachmentHit && (bullet.pierceLeft <= 0 || !projectiles.includes(bullet))) {
         continue;
       }
 
-      if ((bullet.zoneRadius ?? 0) > 0) {
+      if (zoneProjectile) {
         bossDefeated = applyZoneDamage({
           projectile: bullet,
           enemies,
@@ -182,10 +201,11 @@ export function resolvePlayerProjectileHits(options) {
         break;
       }
 
+      if (boss && !isLiveBoss(boss)) bossDefeated = true;
       if (
         !hit &&
         !bossDefeated &&
-        boss &&
+        isLiveBoss(boss) &&
         (!bullet.targetOnly || bullet.targetOnly === boss) &&
         canHitTargetAgain(bullet, boss) &&
         projectileIntersectsTarget(bullet, boss)
@@ -354,6 +374,36 @@ export function projectileIntersectsTarget(projectile, target) {
   }
 
   return rectsIntersect(projectile, target);
+}
+
+function playerProjectileIntersectsAttachment(projectile, attachment) {
+  if ((projectile.zoneRadius ?? 0) > 0) {
+    return getCenterDistance(projectile, attachment) <= projectile.zoneRadius;
+  }
+  if (projectile.shape === 'line' || projectile.shape === 'arc') {
+    return projectileIntersectsTarget(projectile, attachment);
+  }
+  return hostileAttackIntersectsRect(attachment, projectile);
+}
+
+function attachmentZonePulseNumber(projectile) {
+  return (projectile.zonePulseCount ?? 0) + 1;
+}
+
+function canHitAttachmentOnZonePulse(projectile, attachment) {
+  const ledger = projectile.zoneAttachmentHitLedger;
+  return !(ledger instanceof Map) || ledger.get(attachment) !== attachmentZonePulseNumber(projectile);
+}
+
+function recordAttachmentZonePulseHit(projectile, attachment) {
+  if (!(projectile.zoneAttachmentHitLedger instanceof Map)) {
+    projectile.zoneAttachmentHitLedger = new Map();
+  }
+  projectile.zoneAttachmentHitLedger.set(attachment, attachmentZonePulseNumber(projectile));
+}
+
+function isLiveBoss(boss) {
+  return Boolean(boss) && Number.isFinite(boss.health) && boss.health > 0;
 }
 
 function normalizeAngle(value) {
@@ -528,7 +578,8 @@ function applyBlastDamage({
     }
   }
 
-  if (boss && boss !== source && !bossDefeated && getCenterDistance(source, boss) <= radius) {
+  if (boss && !isLiveBoss(boss)) bossDefeated = true;
+  if (isLiveBoss(boss) && boss !== source && !bossDefeated && getCenterDistance(source, boss) <= radius) {
     const damage = getProjectileDamageAgainstEnemy(boss, splashDamage);
     boss.health -= damage;
     onDamageText?.(boss, damage);
@@ -587,7 +638,8 @@ function applyZoneDamage({
     }
   }
 
-  if (boss && !bossDefeated && getCenterDistance(projectile, boss) <= radius) {
+  if (boss && !isLiveBoss(boss)) bossDefeated = true;
+  if (isLiveBoss(boss) && !bossDefeated && getCenterDistance(projectile, boss) <= radius) {
     const damage = getProjectileDamageAgainstEnemy(boss, projectile.damage);
     boss.health -= damage;
     onDamageText?.(boss, damage);

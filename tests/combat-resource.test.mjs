@@ -152,6 +152,27 @@ test('hostile attack collision validates every descriptor before accepting any h
   assert.equal(writes, 0, 'validation must never mutate descriptor inputs');
 });
 
+test('hostile attack collision ignores empty wall edges while retaining live danger rectangles', () => {
+  const edgeWall = {
+    collisionShapes: [
+      { type: 'rect', x: 100, y: 0, width: 20, height: 0 },
+      { type: 'rect', x: 100, y: 80, width: 20, height: 520 }
+    ]
+  };
+  const secondDangerRect = { x: 105, y: 100, width: 10, height: 10 };
+
+  assert.equal(hostileAttackIntersectsRect(edgeWall, secondDangerRect), true);
+  assert.equal(hostileAttackIntersectsRect({
+    collisionShapes: [{ type: 'rect', x: 0, y: 0, width: 0, height: 10 }]
+  }, { x: 0, y: 0, width: 5, height: 5 }), false, 'all-empty descriptors have no collision');
+  assert.equal(hostileAttackIntersectsRect({
+    collisionShapes: [
+      { type: 'rect', x: 0, y: 0, width: -1, height: 10 },
+      { type: 'rect', x: 100, y: 80, width: 20, height: 520 }
+    ]
+  }, secondDangerRect), false, 'negative geometry still invalidates the whole shape array');
+});
+
 test('parry removes only hostile parry counters while preserving legacy parry behavior', () => {
   const parry = makeHostileAttack({ attackEntityId: 'parry', counterKind: 'parry', parryable: true });
   const dodge = makeHostileAttack({ attackEntityId: 'dodge', counterKind: 'dodge', parryable: true });
@@ -573,6 +594,47 @@ test('attachment callback exceptions release projectile ownership for a later co
   assert.equal(bullet.pierceLeft, 1);
 });
 
+test('destroyed attachment notifies both callbacks even when each callback throws', () => {
+  const attachment = makeHostileAttack({
+    primitive: 'attachment',
+    consumeOnHit: false,
+    collides: false,
+    remainingHealth: 5,
+    collisionShapes: [{ type: 'circle', x: 20, y: 20, radius: 12 }]
+  });
+  const bullet = { x: 15, y: 15, width: 5, height: 5, damage: 5, pierceLeft: 2 };
+  const projectiles = [bullet];
+  const enemies = [];
+  const events = [];
+  const damageError = new Error('damage callback failure');
+  const destroyError = new Error('destroy callback failure');
+  const options = {
+    projectiles,
+    enemyProjectiles: [attachment],
+    enemies,
+    boss: null,
+    onHostileAttachmentDamaged() {
+      events.push('damaged');
+      throw damageError;
+    },
+    onHostileAttachmentDestroyed() {
+      events.push('destroyed');
+      throw destroyError;
+    }
+  };
+
+  assert.throws(() => resolvePlayerProjectileHits(options), (error) => error === damageError);
+  assert.deepEqual(events, ['damaged', 'destroyed']);
+  assert.equal(attachment.remainingHealth, 0);
+  assert.equal(attachment.removed, true);
+
+  const enemy = { x: 10, y: 10, width: 20, height: 20, health: 10, maxHealth: 10 };
+  enemies.push(enemy);
+  resolvePlayerProjectileHits(options);
+  assert.equal(enemy.health, 5, 'finally releases the surviving projectile for the next pass');
+  assert.deepEqual(events, ['damaged', 'destroyed'], 'destroyed attachment cannot notify again');
+});
+
 test('hostile attachments ignore non-positive or non-finite projectile damage completely', () => {
   for (const damage of [Number.NaN, Number.POSITIVE_INFINITY, 0, -1]) {
     const attachment = makeHostileAttack({
@@ -736,11 +798,217 @@ test('geometric player projectiles can damage hostile attachments without a rect
   assert.equal(attachment.removed, true);
 });
 
+test('line arc and zone projectiles cannot hit attachments through only a large bounding box', () => {
+  const projectiles = [
+    {
+      shape: 'line',
+      x: 0, y: 0, width: 100, height: 100,
+      startX: 0, startY: 0, endX: 100, endY: 100, lineWidth: 4,
+      damage: 5, pierceLeft: 1
+    },
+    {
+      shape: 'arc',
+      x: 0, y: 0, width: 100, height: 100,
+      centerX: 50, centerY: 50, arcRadius: 100, angle: 0, arcWidth: 0.1,
+      damage: 5, pierceLeft: 1
+    },
+    {
+      x: 0, y: 0, width: 100, height: 100,
+      zoneRadius: 10, zoneTickMs: 100, zonePulseLimit: 1,
+      zonePulseCount: 0, lastZonePulseAt: -Infinity, ageMs: 0,
+      damage: 5, pierceLeft: 999
+    }
+  ];
+
+  for (const projectile of projectiles) {
+    const attachment = makeHostileAttack({
+      primitive: 'attachment',
+      consumeOnHit: false,
+      collides: false,
+      x: 90,
+      y: 10,
+      width: 10,
+      height: 10,
+      remainingHealth: 20,
+      collisionShapes: [{ type: 'circle', x: 95, y: 15, radius: 10 }]
+    });
+    const liveProjectiles = [projectile];
+
+    resolvePlayerProjectileHits({
+      projectiles: liveProjectiles,
+      enemyProjectiles: [attachment],
+      enemies: [],
+      boss: null
+    });
+
+    assert.equal(attachment.remainingHealth, 20, projectile.shape ?? 'zone');
+    assert.equal(projectile.pierceLeft, projectile.zoneRadius ? 999 : 1, projectile.shape ?? 'zone');
+  }
+});
+
+test('one zone pulse damages every overlapping attachment and enemy exactly once without spending pierce', () => {
+  const attachments = [
+    makeHostileAttack({
+      attackEntityId: 'attachment-a', primitive: 'attachment', consumeOnHit: false, collides: false,
+      x: 10, y: 10, width: 20, height: 20, remainingHealth: 20,
+      collisionShapes: [{ type: 'circle', x: 20, y: 20, radius: 10 }]
+    }),
+    makeHostileAttack({
+      attackEntityId: 'attachment-b', primitive: 'attachment', consumeOnHit: false, collides: false,
+      x: 20, y: 10, width: 20, height: 20, remainingHealth: 20,
+      collisionShapes: [{ type: 'circle', x: 30, y: 20, radius: 10 }]
+    })
+  ];
+  const enemy = { x: 10, y: 10, width: 20, height: 20, health: 20, maxHealth: 20 };
+  const zone = {
+    x: 0, y: 0, width: 50, height: 40,
+    zoneRadius: 40,
+    zoneTickMs: 100,
+    zonePulseLimit: 2,
+    zonePulseCount: 0,
+    lastZonePulseAt: -Infinity,
+    ageMs: 100,
+    damage: 5,
+    pierceLeft: 1
+  };
+  const projectiles = [zone];
+
+  resolvePlayerProjectileHits({ projectiles, enemyProjectiles: attachments, enemies: [enemy], boss: null });
+
+  assert.deepEqual(attachments.map((attachment) => attachment.remainingHealth), [15, 15]);
+  assert.equal(enemy.health, 15);
+  assert.equal(zone.pierceLeft, 1);
+  assert.deepEqual(projectiles, [zone]);
+
+  resolvePlayerProjectileHits({ projectiles, enemyProjectiles: attachments, enemies: [enemy], boss: null });
+  assert.deepEqual(attachments.map((attachment) => attachment.remainingHealth), [15, 15]);
+  assert.equal(enemy.health, 15);
+});
+
+test('zone attachment ledger resumes an interrupted pulse without damaging one attachment twice', () => {
+  const attachments = [
+    makeHostileAttack({
+      attackEntityId: 'attachment-a', primitive: 'attachment', consumeOnHit: false, collides: false,
+      x: 10, y: 10, width: 20, height: 20, remainingHealth: 20,
+      collisionShapes: [{ type: 'circle', x: 20, y: 20, radius: 10 }]
+    }),
+    makeHostileAttack({
+      attackEntityId: 'attachment-b', primitive: 'attachment', consumeOnHit: false, collides: false,
+      x: 20, y: 10, width: 20, height: 20, remainingHealth: 20,
+      collisionShapes: [{ type: 'circle', x: 30, y: 20, radius: 10 }]
+    })
+  ];
+  const enemy = { x: 10, y: 10, width: 20, height: 20, health: 20, maxHealth: 20 };
+  const zone = {
+    x: 0, y: 0, width: 50, height: 40,
+    zoneRadius: 40, zoneTickMs: 100, zonePulseLimit: 1,
+    zonePulseCount: 0, lastZonePulseAt: -Infinity, ageMs: 100,
+    damage: 5, pierceLeft: 1
+  };
+  const options = {
+    projectiles: [zone], enemyProjectiles: attachments, enemies: [enemy], boss: null,
+    onHostileAttachmentDamaged() {
+      throw new Error('interrupt pulse');
+    }
+  };
+
+  assert.throws(() => resolvePlayerProjectileHits(options), /interrupt pulse/);
+  assert.deepEqual(attachments.map((attachment) => attachment.remainingHealth), [20, 15]);
+  options.onHostileAttachmentDamaged = undefined;
+  resolvePlayerProjectileHits(options);
+
+  assert.deepEqual(attachments.map((attachment) => attachment.remainingHealth), [15, 15]);
+  assert.equal(enemy.health, 15);
+  assert.equal(zone.zonePulseCount, 1);
+});
+
+test('nested attachment callback cannot make an already defeated boss take direct damage twice', () => {
+  const attachment = makeHostileAttack({
+    primitive: 'attachment', consumeOnHit: false, collides: false, remainingHealth: 100,
+    collisionShapes: [{ type: 'circle', x: 20, y: 20, radius: 12 }]
+  });
+  const boss = { x: 10, y: 10, width: 20, height: 20, health: 5, maxHealth: 5 };
+  const outerBullet = { x: 15, y: 15, width: 5, height: 5, damage: 1, pierceLeft: 2 };
+  const projectiles = [outerBullet];
+  let defeated = 0;
+  let nested = false;
+  const onBossDefeated = () => { defeated += 1; };
+  const options = {
+    projectiles,
+    enemyProjectiles: [attachment],
+    enemies: [],
+    boss,
+    onBossDefeated,
+    onHostileAttachmentDamaged() {
+      if (nested) return;
+      nested = true;
+      resolvePlayerProjectileHits({
+        projectiles: [{ x: 15, y: 15, width: 5, height: 5, damage: 5, pierceLeft: 1 }],
+        enemyProjectiles: [],
+        enemies: [],
+        boss,
+        onBossDefeated
+      });
+    }
+  };
+
+  resolvePlayerProjectileHits(options);
+
+  assert.equal(boss.health, 0);
+  assert.equal(defeated, 1);
+  assert.equal(outerBullet.pierceLeft, 1);
+  assert.deepEqual(projectiles, [outerBullet]);
+});
+
+test('nested attachment callback cannot make an already defeated boss take zone damage twice', () => {
+  const attachment = makeHostileAttack({
+    primitive: 'attachment', consumeOnHit: false, collides: false, remainingHealth: 100,
+    collisionShapes: [{ type: 'circle', x: 20, y: 20, radius: 12 }]
+  });
+  const boss = { x: 10, y: 10, width: 20, height: 20, health: 5, maxHealth: 5 };
+  const zone = {
+    x: 0, y: 0, width: 40, height: 40,
+    zoneRadius: 30, zoneTickMs: 100, zonePulseLimit: 1,
+    zonePulseCount: 0, lastZonePulseAt: -Infinity, ageMs: 0,
+    damage: 5, pierceLeft: 999
+  };
+  let defeated = 0;
+  let nested = false;
+  const onBossDefeated = () => { defeated += 1; };
+  const options = {
+    projectiles: [zone],
+    enemyProjectiles: [attachment],
+    enemies: [],
+    boss,
+    onBossDefeated,
+    onHostileAttachmentDamaged() {
+      if (nested) return;
+      nested = true;
+      resolvePlayerProjectileHits({
+        projectiles: [{ x: 15, y: 15, width: 5, height: 5, damage: 5, pierceLeft: 1 }],
+        enemyProjectiles: [],
+        enemies: [],
+        boss,
+        onBossDefeated
+      });
+    }
+  };
+
+  resolvePlayerProjectileHits(options);
+
+  assert.equal(boss.health, 0);
+  assert.equal(defeated, 1);
+});
+
 test('delayed player zones cannot damage hostile attachments before their pulse activates', () => {
   const attachment = makeHostileAttack({
     primitive: 'attachment',
     consumeOnHit: false,
     collides: false,
+    x: 88,
+    y: 88,
+    width: 24,
+    height: 24,
     remainingHealth: 10,
     collisionShapes: [{ type: 'circle', x: 100, y: 100, radius: 12 }]
   });

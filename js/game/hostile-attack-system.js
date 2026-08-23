@@ -1352,8 +1352,17 @@ function readCollisionShape(shape) {
       return null;
     }
     if (shape.type === 'rect') {
-      const shapeRect = readCollisionRect(shape);
-      return shapeRect ? { type: 'rect', ...shapeRect } : null;
+      const x = shape.x;
+      const y = shape.y;
+      const width = shape.width ?? shape.w;
+      const height = shape.height ?? shape.h;
+      if (![x, y, width, height, x + width, y + height].every(Number.isFinite)
+        || width < 0
+        || height < 0) {
+        return null;
+      }
+      if (width === 0 || height === 0) return { type: 'empty' };
+      return { type: 'rect', x, y, width, height };
     }
     if (shape.type === 'line') {
       const { x1, y1, x2, y2, width } = shape;
@@ -1393,6 +1402,7 @@ function readCollisionShape(shape) {
 }
 
 function collisionShapeIntersectsRect(shape, targetRect, targetCenter, targetRadius) {
+  if (shape.type === 'empty') return false;
   if (shape.type === 'rect') {
     return collisionRectsIntersect(shape, targetRect);
   }
