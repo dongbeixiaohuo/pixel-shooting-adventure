@@ -885,6 +885,118 @@ test('one zone pulse damages every overlapping attachment and enemy exactly once
   assert.equal(enemy.health, 15);
 });
 
+test('zone attachment pulse keeps its entry snapshot when callbacks reorder candidates', () => {
+  const attachments = ['a', 'b', 'c'].map((id) => makeHostileAttack({
+    attackEntityId: `attachment-${id}`,
+    primitive: 'attachment',
+    consumeOnHit: false,
+    collides: false,
+    remainingHealth: 20,
+    collisionShapes: [{ type: 'circle', x: 20, y: 20, radius: 10 }]
+  }));
+  const initialAttachments = [...attachments];
+  const zone = {
+    x: 0, y: 0, width: 40, height: 40,
+    zoneRadius: 40, zoneTickMs: 100, zonePulseLimit: 1,
+    zonePulseCount: 0, lastZonePulseAt: -Infinity, ageMs: 0,
+    damage: 5, pierceLeft: 1
+  };
+  let reordered = false;
+
+  resolvePlayerProjectileHits({
+    projectiles: [zone],
+    enemyProjectiles: attachments,
+    enemies: [],
+    boss: null,
+    onHostileAttachmentDamaged() {
+      if (reordered) return;
+      reordered = true;
+      attachments.reverse();
+    }
+  });
+
+  assert.deepEqual(initialAttachments.map((attachment) => attachment.remainingHealth), [15, 15, 15]);
+  assert.equal(zone.zonePulseCount, 1);
+});
+
+test('zone attachment pulse stops when its callback removes the zone projectile', () => {
+  const attachments = ['a', 'b', 'c'].map((id) => makeHostileAttack({
+    attackEntityId: `attachment-${id}`,
+    primitive: 'attachment',
+    consumeOnHit: false,
+    collides: false,
+    remainingHealth: 20,
+    collisionShapes: [{ type: 'circle', x: 20, y: 20, radius: 10 }]
+  }));
+  const enemy = { x: 10, y: 10, width: 20, height: 20, health: 20, maxHealth: 20 };
+  const zone = {
+    x: 0, y: 0, width: 40, height: 40,
+    zoneRadius: 40, zoneTickMs: 100, zonePulseLimit: 1,
+    zonePulseCount: 0, lastZonePulseAt: -Infinity, ageMs: 0,
+    damage: 5, pierceLeft: 1
+  };
+  const projectiles = [zone];
+
+  resolvePlayerProjectileHits({
+    projectiles,
+    enemyProjectiles: attachments,
+    enemies: [enemy],
+    boss: null,
+    onHostileAttachmentDamaged() {
+      projectiles.splice(projectiles.indexOf(zone), 1);
+    }
+  });
+
+  assert.equal(attachments.filter((attachment) => attachment.remainingHealth === 15).length, 1);
+  assert.equal(attachments.filter((attachment) => attachment.remainingHealth === 20).length, 2);
+  assert.equal(enemy.health, 20);
+  assert.equal(zone.zonePulseCount, 0);
+  assert.deepEqual(projectiles, []);
+});
+
+test('zone attachment pulse defers attachments inserted by callbacks until a later pulse', () => {
+  const attachments = ['a', 'b', 'c'].map((id) => makeHostileAttack({
+    attackEntityId: `attachment-${id}`,
+    primitive: 'attachment',
+    consumeOnHit: false,
+    collides: false,
+    remainingHealth: 20,
+    collisionShapes: [{ type: 'circle', x: 20, y: 20, radius: 10 }]
+  }));
+  const initialAttachments = [...attachments];
+  const inserted = makeHostileAttack({
+    attackEntityId: 'attachment-inserted',
+    primitive: 'attachment',
+    consumeOnHit: false,
+    collides: false,
+    remainingHealth: 20,
+    collisionShapes: [{ type: 'circle', x: 20, y: 20, radius: 10 }]
+  });
+  const zone = {
+    x: 0, y: 0, width: 40, height: 40,
+    zoneRadius: 40, zoneTickMs: 100, zonePulseLimit: 1,
+    zonePulseCount: 0, lastZonePulseAt: -Infinity, ageMs: 0,
+    damage: 5, pierceLeft: 1
+  };
+  let insertedDuringPulse = false;
+
+  resolvePlayerProjectileHits({
+    projectiles: [zone],
+    enemyProjectiles: attachments,
+    enemies: [],
+    boss: null,
+    onHostileAttachmentDamaged() {
+      if (insertedDuringPulse) return;
+      insertedDuringPulse = true;
+      attachments.unshift(inserted);
+    }
+  });
+
+  assert.deepEqual(initialAttachments.map((attachment) => attachment.remainingHealth), [15, 15, 15]);
+  assert.equal(inserted.remainingHealth, 20);
+  assert.equal(zone.zonePulseCount, 1);
+});
+
 test('zone attachment ledger resumes an interrupted pulse without damaging one attachment twice', () => {
   const attachments = [
     makeHostileAttack({
@@ -998,6 +1110,55 @@ test('nested attachment callback cannot make an already defeated boss take zone 
 
   assert.equal(boss.health, 0);
   assert.equal(defeated, 1);
+});
+
+test('direct blast and zone paths reject non-finite boss health without reporting defeat', () => {
+  const runPath = (path, health) => {
+    const boss = { x: 10, y: 10, width: 20, height: 20, health, maxHealth: 20 };
+    const enemies = [];
+    let projectile;
+    if (path === 'zone') {
+      projectile = {
+        x: 0, y: 0, width: 40, height: 40,
+        zoneRadius: 40, zoneTickMs: 100, zonePulseLimit: 1,
+        zonePulseCount: 0, lastZonePulseAt: -Infinity, ageMs: 0,
+        damage: 5, pierceLeft: 1
+      };
+    } else {
+      projectile = {
+        x: 15, y: 15, width: 5, height: 5,
+        damage: 5, pierceLeft: 1,
+        ...(path === 'blast' ? { blastRadius: 40 } : {})
+      };
+      if (path === 'blast') {
+        enemies.push({ x: 10, y: 10, width: 20, height: 20, health: 20, maxHealth: 20 });
+      }
+    }
+    let callbacks = 0;
+    const result = resolvePlayerProjectileHits({
+      projectiles: [projectile],
+      enemyProjectiles: [],
+      enemies,
+      boss,
+      onBossDefeated() {
+        callbacks += 1;
+      }
+    });
+    return { boss, callbacks, result };
+  };
+
+  for (const path of ['direct', 'blast', 'zone']) {
+    for (const health of [Number.NaN, Infinity, -Infinity]) {
+      const outcome = runPath(path, health);
+      assert.equal(outcome.result.bossDefeated, false, `${path} ${health}`);
+      assert.equal(Object.is(outcome.boss.health, health), true, `${path} preserves ${health}`);
+      assert.equal(outcome.callbacks, 0, `${path} ${health} callback`);
+    }
+
+    const defeated = runPath(path, 0);
+    assert.equal(defeated.result.bossDefeated, true, `${path} zero health`);
+    assert.equal(defeated.callbacks, 0, `${path} zero health callback`);
+  }
 });
 
 test('delayed player zones cannot damage hostile attachments before their pulse activates', () => {

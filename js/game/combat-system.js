@@ -40,7 +40,7 @@ export function resolvePlayerProjectileHits(options) {
     onHostileAttachmentDestroyed
   } = options;
 
-  let bossDefeated = Boolean(boss) && !isLiveBoss(boss);
+  let bossDefeated = isDefeatedBoss(boss);
   const projectileBatch = [];
 
   try {
@@ -61,16 +61,16 @@ export function resolvePlayerProjectileHits(options) {
 
       const zoneProjectile = (bullet.zoneRadius ?? 0) > 0;
       const zonePulseReady = zoneProjectile && canApplyZonePulse(bullet);
+      const attachmentCandidates = zonePulseReady
+        ? enemyProjectiles.filter(isLiveHostileAttachment)
+        : enemyProjectiles;
       let attachmentHit = false;
-      for (let attachmentIndex = enemyProjectiles.length - 1; attachmentIndex >= 0; attachmentIndex -= 1) {
-        const attachment = enemyProjectiles[attachmentIndex];
+      let zoneProjectileInactive = false;
+      for (let attachmentIndex = attachmentCandidates.length - 1; attachmentIndex >= 0; attachmentIndex -= 1) {
+        const attachment = attachmentCandidates[attachmentIndex];
         if (
-          !attachment?.hostileAttack ||
-          attachment.primitive !== 'attachment' ||
-          attachment.removed ||
-          attachment.expired ||
-          !Number.isFinite(attachment.remainingHealth) ||
-          attachment.remainingHealth <= 0 ||
+          (zoneProjectile && !enemyProjectiles.includes(attachment)) ||
+          !isLiveHostileAttachment(attachment) ||
           !Number.isFinite(bullet.damage) ||
           bullet.damage <= 0 ||
           (zoneProjectile
@@ -111,6 +111,9 @@ export function resolvePlayerProjectileHits(options) {
           callbackThrew = true;
           callbackError = error;
         }
+        if (zoneProjectile && !isActivePlayerProjectile(projectiles, bullet)) {
+          zoneProjectileInactive = true;
+        }
         if (destroyed) {
           try {
             onHostileAttachmentDestroyed?.(attachment, bullet);
@@ -119,7 +122,11 @@ export function resolvePlayerProjectileHits(options) {
             callbackThrew = true;
           }
         }
+        if (zoneProjectile && !isActivePlayerProjectile(projectiles, bullet)) {
+          zoneProjectileInactive = true;
+        }
         if (callbackThrew) throw callbackError;
+        if (zoneProjectileInactive) break;
         if (!zoneProjectile) break;
       }
 
@@ -128,6 +135,9 @@ export function resolvePlayerProjectileHits(options) {
       }
 
       if (zoneProjectile) {
+        if (zoneProjectileInactive || !isActivePlayerProjectile(projectiles, bullet)) {
+          continue;
+        }
         bossDefeated = applyZoneDamage({
           projectile: bullet,
           enemies,
@@ -201,7 +211,7 @@ export function resolvePlayerProjectileHits(options) {
         break;
       }
 
-      if (boss && !isLiveBoss(boss)) bossDefeated = true;
+      if (isDefeatedBoss(boss)) bossDefeated = true;
       if (
         !hit &&
         !bossDefeated &&
@@ -254,7 +264,7 @@ export function resolvePlayerProjectileHits(options) {
             onImpactEffect
           });
         }
-        if (boss.health <= 0) {
+        if (isDefeatedBoss(boss)) {
           bossDefeated = true;
           onBossDefeated?.(boss);
         }
@@ -402,8 +412,29 @@ function recordAttachmentZonePulseHit(projectile, attachment) {
   projectile.zoneAttachmentHitLedger.set(attachment, attachmentZonePulseNumber(projectile));
 }
 
+function isLiveHostileAttachment(attachment) {
+  return Boolean(attachment?.hostileAttack)
+    && attachment.primitive === 'attachment'
+    && !attachment.removed
+    && !attachment.expired
+    && Number.isFinite(attachment.remainingHealth)
+    && attachment.remainingHealth > 0;
+}
+
+function isActivePlayerProjectile(projectiles, projectile) {
+  return projectiles.includes(projectile) && projectile.collides !== false;
+}
+
+function isValidBoss(boss) {
+  return Boolean(boss) && Number.isFinite(boss.health);
+}
+
 function isLiveBoss(boss) {
-  return Boolean(boss) && Number.isFinite(boss.health) && boss.health > 0;
+  return isValidBoss(boss) && boss.health > 0;
+}
+
+function isDefeatedBoss(boss) {
+  return isValidBoss(boss) && boss.health <= 0;
 }
 
 function normalizeAngle(value) {
@@ -578,12 +609,12 @@ function applyBlastDamage({
     }
   }
 
-  if (boss && !isLiveBoss(boss)) bossDefeated = true;
+  if (isDefeatedBoss(boss)) bossDefeated = true;
   if (isLiveBoss(boss) && boss !== source && !bossDefeated && getCenterDistance(source, boss) <= radius) {
     const damage = getProjectileDamageAgainstEnemy(boss, splashDamage);
     boss.health -= damage;
     onDamageText?.(boss, damage);
-    if (boss.health <= 0) {
+    if (isDefeatedBoss(boss)) {
       bossDefeated = true;
       onBossDefeated?.(boss);
     }
@@ -638,14 +669,14 @@ function applyZoneDamage({
     }
   }
 
-  if (boss && !isLiveBoss(boss)) bossDefeated = true;
+  if (isDefeatedBoss(boss)) bossDefeated = true;
   if (isLiveBoss(boss) && !bossDefeated && getCenterDistance(projectile, boss) <= radius) {
     const damage = getProjectileDamageAgainstEnemy(boss, projectile.damage);
     boss.health -= damage;
     onDamageText?.(boss, damage);
     onImpactEffect?.({ kind: 'zone', source: projectile, target: boss, projectile });
     applyDirectProjectileEffects(boss, projectile, onImpactEffect);
-    if (boss.health <= 0) {
+    if (isDefeatedBoss(boss)) {
       bossDefeated = true;
       onBossDefeated?.(boss);
     }
