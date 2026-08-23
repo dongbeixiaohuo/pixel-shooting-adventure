@@ -67,7 +67,14 @@ function deepClone(value) {
   if (Array.isArray(value)) return value.map(deepClone);
   if (!isRecord(value)) return value;
   const clone = Object.create(Object.getPrototypeOf(value) === null ? null : Object.prototype);
-  for (const [key, item] of Object.entries(value)) clone[key] = deepClone(item);
+  for (const [key, item] of Object.entries(value)) {
+    Object.defineProperty(clone, key, {
+      value: deepClone(item),
+      enumerable: true,
+      writable: true,
+      configurable: true
+    });
+  }
   return clone;
 }
 
@@ -133,6 +140,9 @@ export function definePattern(input = {}) {
   requireRecord(input, 'pattern');
   const id = requireString(input.id, 'pattern.id');
   const actionsInput = input.actions === undefined ? [] : requireArray(input.actions, 'pattern.actions');
+  for (let index = 0; index < actionsInput.length; index += 1) {
+    if (!Object.prototype.hasOwnProperty.call(actionsInput, index)) fail(`pattern.actions[${index}] is required`);
+  }
   const actions = actionsInput.map(defineAction);
   const telegraphMs = input.telegraphMs;
   const repeatTelegraphScale = input.repeatTelegraphScale === undefined ? 0.75 : input.repeatTelegraphScale;
@@ -323,11 +333,15 @@ export function getHostileAttackProfile(sourceOrId) {
       : null;
   }
   if (!isRecord(sourceOrId)) return null;
+  let candidate;
   for (const key of ['attackProfileId', 'visualId', 'type', 'archetype']) {
     const value = sourceOrId[key];
-    if (typeof value === 'string' && Object.prototype.hasOwnProperty.call(HOSTILE_ATTACK_PROFILES, value)) {
-      return HOSTILE_ATTACK_PROFILES[value];
+    if (value !== null && value !== undefined) {
+      candidate = value;
+      break;
     }
   }
-  return null;
+  return typeof candidate === 'string' && Object.prototype.hasOwnProperty.call(HOSTILE_ATTACK_PROFILES, candidate)
+    ? HOSTILE_ATTACK_PROFILES[candidate]
+    : null;
 }

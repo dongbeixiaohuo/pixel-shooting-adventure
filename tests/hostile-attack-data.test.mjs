@@ -224,3 +224,36 @@ test('profile IDs and lookups are safe against inherited property names', () => 
   assert.equal(Object.prototype.hasOwnProperty.call(registry, 'toString'), true);
   assert.equal(registry.toString.id, 'toString');
 });
+
+test('JSON __proto__ params stay own frozen data without inherited runtime leaks', () => {
+  const params = JSON.parse('{"__proto__":{"trackUntilRelease":true}}');
+  const action = defineAction({
+    primitive: ATTACK_PRIMITIVE.AIMED,
+    counterKind: COUNTER_KIND.PARRY,
+    visualKind: 'proto-safe',
+    damageShare: 1,
+    params
+  });
+
+  assert.equal(Object.prototype.hasOwnProperty.call(action.params, '__proto__'), true);
+  assert.equal(Object.getPrototypeOf(action.params), Object.prototype);
+  assert.equal(Object.isFrozen(action.params.__proto__), true);
+  assert.equal(action.params.trackUntilRelease, undefined);
+  assert.equal('trackUntilRelease' in action.params, false);
+});
+
+test('unknown attackProfileId does not fall through to lower-priority inherited lookup names', () => {
+  assert.equal(
+    getHostileAttackProfile({ attackProfileId: 'missing', visualId: 'toString', type: 'constructor' }),
+    null
+  );
+});
+
+test('sparse action arrays are rejected with HostileAttackProfileError', () => {
+  const actions = [];
+  actions.length = 1;
+  assert.throws(
+    () => definePattern({ id: 'sparse', telegraphMs: 550, recoverMs: 0, threatCost: 1, actions }),
+    HostileAttackProfileError
+  );
+});
