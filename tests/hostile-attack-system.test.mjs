@@ -8,13 +8,24 @@ import {
   defineAttackProfile,
   definePattern
 } from '../js/game/hostile-attack-data.js';
-import { createAttackState, HostileAttackDirector, HostileThreatBudget } from '../js/game/hostile-attack-system.js';
+import * as hostileAttackSystem from '../js/game/hostile-attack-system.js';
+
+const { HostileAttackDirector, HostileThreatBudget } = hostileAttackSystem;
 
 const LOCKED_ATTACK_STATE_KEYS = [
   'castId', 'cooldownMs', 'disabledReason', 'elapsedMs', 'firedActionIndexes',
   'firstUsePatternIds', 'history', 'historySampleMs', 'liveTags', 'patternId',
   'phase', 'phaseIndex', 'phaseTransitionMs', 'reservationCost', 'rotationIndex',
   'targetSnapshot'
+].sort();
+
+const LOCKED_ATTACK_ENTITY_KEYS = [
+  'actionIndex', 'ageMs', 'attackEntityId', 'castId', 'collides', 'collisionShapes',
+  'consumeOnHit', 'counterKind', 'damage', 'damagePerHit', 'fullScreen', 'height',
+  'hitCooldownMs', 'hostileAttack', 'lifeMs', 'nextPlayerHitMs', 'owner', 'params',
+  'parryable', 'patternId', 'plannedEntityCount', 'primitive', 'profileId', 'remainingHits',
+  'removed', 'sourceId', 'sourceSnapshot', 'targetSnapshot', 'threatCost', 'trail',
+  'visualKind', 'vx', 'vy', 'width', 'x', 'y'
 ].sort();
 
 function aimedAction(params = {}) {
@@ -72,11 +83,11 @@ function frameFor(source, overrides = {}) {
   };
 }
 
-test('attack state uses the locked serializable field names', () => {
-  assert.deepEqual(createAttackState(125), {
+function lockedAttackState(cooldownMs = 0) {
+  return {
     phase: 'cooldown',
     elapsedMs: 0,
-    cooldownMs: 125,
+    cooldownMs,
     rotationIndex: 0,
     phaseIndex: 0,
     patternId: null,
@@ -90,8 +101,16 @@ test('attack state uses the locked serializable field names', () => {
     liveTags: [],
     phaseTransitionMs: 0,
     disabledReason: null
-  });
-  assert.equal(createAttackState().cooldownMs, 0);
+  };
+}
+
+test('attack state uses the locked serializable field names', () => {
+  assert.deepEqual(Object.keys(hostileAttackSystem).sort(), ['HostileAttackDirector', 'HostileThreatBudget']);
+  const source = sourceFor({ id: 'missing-state' });
+  const director = new HostileAttackDirector({ profileLookup: () => null, logger: { warn() {} } });
+  director.update(frameFor(source));
+  director.clear({ sources: [source], projectiles: [] });
+  assert.deepEqual(source.attackState, lockedAttackState());
 });
 
 test('director advances cooldown through telegraph and releases at a frozen aim snapshot', () => {
@@ -129,45 +148,83 @@ test('director advances cooldown through telegraph and releases at a frozen aim 
   frame.deltaMs = 1;
   director.update(frame);
   assert.equal(frame.projectiles.length, 1);
-  assert.equal(frame.projectiles[0].attackEntityId, 'hae-1');
-  assert.equal(Object.hasOwn(frame.projectiles[0], 'id'), false);
+  const entity = frame.projectiles[0];
+  assert.deepEqual(Object.keys(entity).sort(), LOCKED_ATTACK_ENTITY_KEYS);
+  assert.equal(Object.hasOwn(entity, 'id'), false);
   assert.deepEqual({
-    owner: frame.projectiles[0].owner,
-    hostileAttack: frame.projectiles[0].hostileAttack,
-    profileId: frame.projectiles[0].profileId,
-    patternId: frame.projectiles[0].patternId,
-    actionIndex: frame.projectiles[0].actionIndex,
-    consumeOnHit: frame.projectiles[0].consumeOnHit,
-    damage: frame.projectiles[0].damage,
-    damagePerHit: frame.projectiles[0].damagePerHit,
-    remainingHits: frame.projectiles[0].remainingHits,
-    plannedEntityCount: frame.projectiles[0].plannedEntityCount,
-    hitCooldownMs: frame.projectiles[0].hitCooldownMs,
-    nextPlayerHitMs: frame.projectiles[0].nextPlayerHitMs,
-    ageMs: frame.projectiles[0].ageMs,
-    sourceSnapshot: frame.projectiles[0].sourceSnapshot,
-    trail: frame.projectiles[0].trail,
-    collisionShapes: frame.projectiles[0].collisionShapes
+    attackEntityId: entity.attackEntityId,
+    sourceId: entity.sourceId,
+    castId: entity.castId,
+    owner: entity.owner,
+    hostileAttack: entity.hostileAttack,
+    profileId: entity.profileId,
+    patternId: entity.patternId,
+    actionIndex: entity.actionIndex,
+    primitive: entity.primitive,
+    counterKind: entity.counterKind,
+    visualKind: entity.visualKind,
+    parryable: entity.parryable,
+    consumeOnHit: entity.consumeOnHit,
+    collides: entity.collides,
+    damage: entity.damage,
+    damagePerHit: entity.damagePerHit,
+    remainingHits: entity.remainingHits,
+    plannedEntityCount: entity.plannedEntityCount,
+    hitCooldownMs: entity.hitCooldownMs,
+    nextPlayerHitMs: entity.nextPlayerHitMs,
+    x: entity.x,
+    y: entity.y,
+    width: entity.width,
+    height: entity.height,
+    ageMs: entity.ageMs,
+    lifeMs: entity.lifeMs,
+    threatCost: entity.threatCost,
+    fullScreen: entity.fullScreen,
+    sourceSnapshot: entity.sourceSnapshot,
+    targetSnapshot: entity.targetSnapshot,
+    params: entity.params,
+    trail: entity.trail,
+    collisionShapes: entity.collisionShapes,
+    removed: entity.removed
   }, {
+    attackEntityId: 'hae-1',
+    sourceId: source.id,
+    castId: 'cast-1',
     owner: 'enemy',
     hostileAttack: true,
     profileId: profile.id,
     patternId: 'aimed-shot',
     actionIndex: 0,
+    primitive: 'aimed',
+    counterKind: 'parry',
+    visualKind: 'test-shot',
+    parryable: true,
     consumeOnHit: true,
+    collides: true,
     damage: 20,
     damagePerHit: 20,
     remainingHits: 1,
     plannedEntityCount: 1,
     hitCooldownMs: 0,
     nextPlayerHitMs: 0,
+    x: 716,
+    y: 276,
+    width: 8,
+    height: 8,
     ageMs: 0,
+    lifeMs: 1800,
+    threatCost: 1,
+    fullScreen: false,
     sourceSnapshot: { x: 720, y: 280 },
+    targetSnapshot: { x: 110, y: 210 },
+    params: { speed: 300, lifeMs: 1800, size: 8, targetMode: 'snapshot' },
     trail: [],
-    collisionShapes: []
+    collisionShapes: [],
+    removed: false
   });
-  assert.deepEqual(frame.projectiles[0].targetSnapshot, { x: 110, y: 210 });
+  assert.ok(Math.abs(Math.hypot(entity.vx, entity.vy) - 300) < 1e-9);
   assert.equal(source.attackState.phase, 'recover');
+  assert.deepEqual(source.attackState.firstUsePatternIds, ['aimed-shot']);
   assert.deepEqual(Object.keys(source.attackState).sort(), LOCKED_ATTACK_STATE_KEYS);
   assert.deepEqual(cues[1], { stage: 'release', counterKind: 'parry', profileId: profile.id });
 
@@ -285,13 +342,51 @@ test('source attackInitialDelayMs extends the first cooldown only', () => {
   assert.equal(source.attackState.phase, 'telegraph');
 });
 
+test('attack cadence timers are normalized every frame, including an initially missing timer', () => {
+  const profile = attackProfile({ id: 'cadence-profile', initialCooldownMs: 5000 });
+  const source = sourceFor(profile, { attackCadenceScale: 0.72 });
+  const frame = frameFor(source, { deltaMs: 0 });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  assert.equal(source.attackCadenceMs, 0);
+  assert.equal(source.attackCadenceScale, 1);
+
+  source.attackCadenceMs = 50;
+  source.attackCadenceScale = 0.8;
+  frame.deltaMs = 20;
+  director.update(frame);
+  assert.equal(source.attackCadenceMs, 30);
+  assert.equal(source.attackCadenceScale, 0.8);
+
+  frame.deltaMs = 30;
+  director.update(frame);
+  assert.equal(source.attackCadenceMs, 0);
+  assert.equal(source.attackCadenceScale, 1);
+});
+
 test('requiresTagEvent uses the locked composite key and suppresses an absent event', () => {
+  const taggedAction = defineAction({
+    primitive: ATTACK_PRIMITIVE.AIMED,
+    counterKind: COUNTER_KIND.PARRY,
+    visualKind: 'test-shot',
+    damageShare: 1,
+    atMs: 300,
+    params: {
+      speed: 300,
+      lifeMs: 1800,
+      size: 8,
+      targetMode: 'snapshot',
+      requiresAliveTag: 'anchor',
+      requiresTagEvent: 'impact'
+    }
+  });
   const tagged = definePattern({
     id: 'tagged',
     telegraphMs: 550,
     recoverMs: 700,
     threatCost: 1,
-    actions: [aimedAction({ requiresAliveTag: 'anchor', requiresTagEvent: 'impact' })]
+    actions: [taggedAction]
   });
   const profile = attackProfile({ id: 'tagged-profile', initialCooldownMs: 0, patterns: [tagged] });
   const source = sourceFor(profile);
@@ -302,6 +397,12 @@ test('requiresTagEvent uses the locked composite key and suppresses an absent ev
   frame.deltaMs = 550;
   director.update(frame);
 
+  assert.equal(frame.projectiles.length, 0);
+  assert.equal(source.attackState.phase, 'release');
+  assert.deepEqual(source.attackState.firedActionIndexes, []);
+
+  frame.deltaMs = 300;
+  director.update(frame);
   assert.equal(frame.projectiles.length, 0);
   assert.equal(source.attackState.phase, 'recover');
   assert.deepEqual(source.attackState.firedActionIndexes, [0]);
@@ -315,7 +416,57 @@ test('requiresTagEvent uses the locked composite key and suppresses an absent ev
   readyFrame.deltaMs = 550;
   readyDirector.update(readyFrame);
   assert.equal(readyFrame.projectiles.length, 1);
+  assert.equal(readySource.attackState.phase, 'recover');
   assert.equal(readyDirector.tagEvents.has('cast-1:anchor:impact'), false);
+});
+
+test('repeat telegraphs retain authored charge and cap their visible age', () => {
+  const repeated = definePattern({
+    id: 'repeated',
+    telegraphMs: 800,
+    repeatTelegraphScale: 0.75,
+    recoverMs: 0,
+    threatCost: 1,
+    actions: [aimedAction()]
+  });
+  const profile = attackProfile({ id: 'repeat-profile', initialCooldownMs: 0, patterns: [repeated] });
+  const source = sourceFor(profile);
+  const frame = frameFor(source, { deltaMs: 0 });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  frame.deltaMs = 800;
+  director.update(frame);
+  assert.equal(source.attackState.phase, 'cooldown');
+
+  frame.deltaMs = 0;
+  director.update(frame);
+  assert.equal(source.attackState.phase, 'telegraph');
+  assert.equal(source.attackTelegraphs[0].chargeMs, 800);
+
+  source.attackTelegraphs[0].ageMs = 799;
+  frame.deltaMs = 599;
+  director.update(frame);
+  assert.equal(source.attackState.phase, 'telegraph');
+  assert.equal(source.attackTelegraphs[0].ageMs, 800);
+});
+
+test('non-cooldown triggers cannot be selected or forced during task 3', () => {
+  const death = definePattern({
+    id: 'death-only', telegraphMs: 550, recoverMs: 0, threatCost: 1,
+    trigger: { type: 'source_death' }, actions: [aimedAction()]
+  });
+  const profile = attackProfile({ id: 'no-trigger-routing', initialCooldownMs: 0, patterns: [death] });
+  const source = sourceFor(profile, {
+    forcedPatternId: death.id,
+    attackSignals: { defeated: true, source_death: true }
+  });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frameFor(source));
+
+  assert.equal(source.attackState.phase, 'cooldown');
+  assert.equal(source.attackState.castId, null);
 });
 
 test('boss starts directly in the phase matching its initial health', () => {
@@ -380,6 +531,28 @@ test('malformed lookup result is isolated as an invalid profile', () => {
   assert.equal(frame.projectiles.length, 0);
 });
 
+test('profile warnings are deduplicated by attackProfileId across sources and error types', () => {
+  const warnings = [];
+  const first = sourceFor({ id: 'shared-profile' }, { id: 'first-source' });
+  const second = sourceFor({ id: 'shared-profile' }, { id: 'second-source' });
+  const broken = { id: 'shared-profile', initialCooldownMs: 0, phases: [], rotation: ['absent'], patterns: {} };
+  let lookupResult = null;
+  const director = new HostileAttackDirector({
+    profileLookup: () => lookupResult,
+    logger: { warn: (...args) => warnings.push(args) }
+  });
+  const frame = { deltaMs: 0, sources: [first, second], projectiles: [] };
+
+  director.update(frame);
+  assert.equal(warnings.length, 1);
+
+  lookupResult = broken;
+  director.update(frame);
+  assert.equal(warnings.length, 1);
+  assert.equal(first.attackState.disabledReason, 'invalid-profile');
+  assert.equal(second.attackState.disabledReason, 'invalid-profile');
+});
+
 test('profile loss resets an active cast and recovery starts a fresh reservation', () => {
   const profile = attackProfile();
   const source = sourceFor(profile);
@@ -433,7 +606,7 @@ test('history sampling records at most one bounded point per update', () => {
 test('one source failure releases its cast without blocking another source', () => {
   const profile = attackProfile({ id: 'healthy' });
   const broken = sourceFor({ id: 'broken' }, {
-    attackState: { ...createAttackState(0), castId: 'cast-broken', reservationCost: 2 },
+    attackState: { ...lockedAttackState(), castId: 'cast-broken', reservationCost: 2 },
     attackTelegraphs: [{ kind: 'line' }]
   });
   const healthy = sourceFor(profile);
@@ -499,7 +672,7 @@ test('reconcile releases orphan reservations and removes stale detached work', (
   director.detachedCasts.set('detached-cast', {
     id: 'detached-source',
     detached: true,
-    attackState: { ...createAttackState(0), phase: 'cooldown', castId: null }
+    attackState: { ...lockedAttackState(), phase: 'cooldown', castId: null }
   });
   const frame = {
     sources: [],
@@ -536,11 +709,16 @@ test('boss phase drop cancels its cast, fades major entities, and pauses attacks
   const director = new HostileAttackDirector({ profileLookup: () => profile });
   director.update(frame);
   const castId = source.attackState.castId;
+  const entityCastId = 'entity-cast';
+  assert.equal(director.budget.reserve({ castId: entityCastId, cost: 1 }), true);
   frame.projectiles.push({
-    id: 'major-entity', hostileAttack: true, sourceId: source.id, castId, threatCost: 4, fullScreen: true, collides: true
+    id: 'major-entity', hostileAttack: true, sourceId: source.id, castId: entityCastId,
+    threatCost: 4, fullScreen: true, collides: true
   });
 
   source.health = 50;
+  source.attackState.historySampleMs = 0;
+  frame.player.x = 300;
   director.majorAttackPauseMs = 1000;
   frame.deltaMs = 1;
   director.update(frame);
@@ -551,10 +729,51 @@ test('boss phase drop cancels its cast, fades major entities, and pauses attacks
   assert.equal(source.attackState.phaseTransitionMs, 700);
   assert.equal(source.attackState.castId, null);
   assert.equal(director.budget.reservations.has(castId), false);
+  assert.equal(director.budget.reservations.has(entityCastId), false);
   assert.equal(frame.projectiles[0].fadeMs, 200);
   assert.equal(frame.projectiles[0].expiredReason, 'boss-phase-transition');
   assert.equal(frame.projectiles[0].collides, false);
   assert.equal(director.majorAttackPauseMs, 999);
+  assert.deepEqual(source.attackState.history.at(-1), { x: 310, y: 210 });
+  assert.equal(source.attackState.history.length, 2);
+
+  frame.deltaMs = 700;
+  director.update(frame);
+  assert.equal(source.attackState.phaseTransitionMs, 0);
+  assert.equal(source.attackState.phase, 'cooldown');
+  assert.equal(source.attackState.cooldownMs, 700);
+  assert.equal(source.attackState.castId, null);
+});
+
+test('a released first-use pattern stays recorded when recovery is interrupted by a boss phase', () => {
+  const patterns = [
+    definePattern({ id: 'first', telegraphMs: 800, recoverMs: 700, threatCost: 1, actions: [aimedAction()] }),
+    definePattern({ id: 'second', telegraphMs: 840, recoverMs: 700, threatCost: 1, actions: [aimedAction()] })
+  ];
+  const profile = attackProfile({
+    id: 'first-use-phase-boss',
+    boss: true,
+    phases: [
+      { minHealthRatio: 0.67, rotation: ['first'] },
+      { minHealthRatio: 0, rotation: ['second'] }
+    ],
+    patterns
+  });
+  const source = sourceFor(profile);
+  const frame = frameFor(source, { deltaMs: 600 });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  frame.deltaMs = 800;
+  director.update(frame);
+  assert.equal(source.attackState.phase, 'recover');
+  assert.deepEqual(source.attackState.firstUsePatternIds, ['first']);
+
+  source.health = 50;
+  frame.deltaMs = 1;
+  director.update(frame);
+  assert.equal(source.attackState.phase, 'cooldown');
+  assert.deepEqual(source.attackState.firstUsePatternIds, ['first']);
 });
 
 test('source defeat cleans up its cast and schedules a deterministic detached death attack', () => {
@@ -588,16 +807,10 @@ test('source defeat cleans up its cast and schedules a deterministic detached de
   assert.equal(director.nextCastId, 2);
   assert.equal(detached.detached, true);
   assert.equal(detached.attackState.cooldownMs, 0);
-  assert.equal(detached.attackSignals.source_death, true);
+  assert.equal(detached.attackSignals.defeated, true);
+  assert.equal(Object.hasOwn(detached.attackSignals, 'source_death'), false);
+  assert.equal(Object.hasOwn(detached, 'forcedPatternId'), false);
   assert.deepEqual(detached.attackTelegraphs, []);
-
-  frame.sources = [];
-  frame.deltaMs = 0;
-  director.update(frame);
-  assert.equal(detached.attackState.phase, 'telegraph');
-  assert.equal(detached.attackState.patternId, 'death');
-  assert.equal(detached.attackState.castId, 'cast-2');
-  assert.ok(detached.attackTelegraphs.length > 0);
 });
 
 test('source defeat resolves hosted spores, heals nearby living allies, and releases owned casts', () => {
@@ -647,9 +860,43 @@ test('hit and entity removal hooks keep non-negative source telemetry', () => {
   director.onEntityRemoved(entity);
 
   assert.equal(source.attackSignals.lastDamage, 5);
-  assert.equal(source.attackSignals.shield_absorb, 12);
-  assert.equal(source.attackSignals.hurt, true);
+  assert.equal(source.attackSignals.shieldAbsorbed, 12);
+  assert.equal(Object.hasOwn(source.attackSignals, 'shield_absorb'), false);
+  assert.equal(Object.hasOwn(source.attackSignals, 'hurt'), false);
   assert.equal(entity.removed, true);
+});
+
+test('finishCast resets only the signal consumed by the completed trigger', () => {
+  const cases = [
+    { trigger: 'source_death', field: 'defeated', resetValue: false },
+    { trigger: 'hurt', field: 'lastDamage', resetValue: 0 },
+    { trigger: 'shield_absorb', field: 'shieldAbsorbed', resetValue: 0 }
+  ];
+
+  for (const fixture of cases) {
+    const pattern = definePattern({
+      id: `trigger-${fixture.trigger}`,
+      telegraphMs: 550,
+      recoverMs: 0,
+      threatCost: 1,
+      trigger: { type: fixture.trigger },
+      actions: [aimedAction()]
+    });
+    const profile = attackProfile({ id: `profile-${fixture.trigger}`, patterns: [pattern] });
+    const source = sourceFor(profile, {
+      attackSignals: { defeated: true, lastDamage: 9, shieldAbsorbed: 7 },
+      attackState: { ...lockedAttackState(), patternId: pattern.id }
+    });
+    const before = { ...source.attackSignals };
+    const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+    director.finishCast(source, source.attackState, profile, pattern);
+
+    assert.equal(source.attackSignals[fixture.field], fixture.resetValue);
+    for (const field of ['defeated', 'lastDamage', 'shieldAbsorbed']) {
+      if (field !== fixture.field) assert.equal(source.attackSignals[field], before[field]);
+    }
+  }
 });
 
 test('major attack pause delays heavy patterns but not their cooldown clock', () => {

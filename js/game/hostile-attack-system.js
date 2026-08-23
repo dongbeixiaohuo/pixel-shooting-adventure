@@ -49,7 +49,7 @@ export class HostileThreatBudget {
   }
 }
 
-export function createAttackState(cooldownMs = 0) {
+function createAttackState(cooldownMs = 0) {
   return {
     phase: 'cooldown',
     elapsedMs: 0,
@@ -70,14 +70,14 @@ export function createAttackState(cooldownMs = 0) {
   };
 }
 
-export function getCenter(entity) {
+function getCenter(entity) {
   return {
     x: entity.x + (entity.w ?? entity.width ?? 0) / 2,
     y: entity.y + (entity.h ?? entity.height ?? 0) / 2
   };
 }
 
-export function selectPhaseIndex(profile, source) {
+function selectPhaseIndex(profile, source) {
   const phases = Array.isArray(profile.phases) ? profile.phases : Object.values(profile.phases ?? {});
   if (phases.length === 0) return 0;
   const healthRatio = clamp((source.health ?? source.maxHealth ?? 1) / Math.max(1, source.maxHealth ?? 1), 0, 1);
@@ -85,10 +85,7 @@ export function selectPhaseIndex(profile, source) {
   return index === -1 ? phases.length - 1 : index;
 }
 
-export function selectPattern(profile, state, source) {
-  if (source?.forcedPatternId && profile.patterns[source.forcedPatternId]) {
-    return profile.patterns[source.forcedPatternId];
-  }
+function selectPattern(profile, source, state) {
   const phases = Array.isArray(profile.phases) ? profile.phases : Object.values(profile.phases ?? {});
   const rotation = phases[state.phaseIndex]?.rotation?.length
     ? phases[state.phaseIndex].rotation
@@ -196,9 +193,9 @@ function buildTelegraphs(source, pattern, targetSnapshot, chargeMs = pattern.tel
   return [common];
 }
 
-function sampleHistory(state, player, deltaMs, force = false) {
+function sampleHistory(state, player, deltaMs) {
   state.historySampleMs -= deltaMs;
-  if (!force && state.historySampleMs > 0) return;
+  if (state.historySampleMs > 0) return;
   state.history.push(Object.freeze({ ...getCenter(player ?? { x: 0, y: 0 }) }));
   state.history = state.history.slice(-8);
   state.historySampleMs = 250;
@@ -218,11 +215,8 @@ function disableAttackState(state, disabledReason) {
   state.disabledReason = disabledReason;
 }
 
-function triggerReady(pattern, source) {
-  if (pattern.trigger?.type === 'cooldown') return true;
-  return pattern.trigger?.type === 'source_death'
-    && source.forcedPatternId === pattern.id
-    && source.attackSignals?.source_death === true;
+function triggerReady(pattern) {
+  return pattern.trigger?.type === 'cooldown';
 }
 
 export class HostileAttackDirector {
@@ -267,7 +261,7 @@ export class HostileAttackDirector {
           entity.collides = false;
         }
       }
-      const key = `invalid-profile:${source.attackProfileId ?? 'unknown'}:${source.id ?? 'unknown'}`;
+      const key = source.attackProfileId ?? source.id;
       if (!this.loggedProfileErrors.has(key)) {
         this.loggedProfileErrors.add(key);
         this.logger.warn?.('Invalid hostile attack profile', { sourceId: source.id, attackProfileId: source.attackProfileId, error });
@@ -277,17 +271,15 @@ export class HostileAttackDirector {
 
   updateSource(source, frame) {
     const deltaMs = Math.max(0, frame.deltaMs ?? 0);
-    if ((source.attackCadenceMs ?? 0) > 0) {
-      source.attackCadenceMs = Math.max(0, source.attackCadenceMs - deltaMs);
-      if (source.attackCadenceMs === 0) source.attackCadenceScale = 1;
-    }
+    source.attackCadenceMs = Math.max(0, (source.attackCadenceMs ?? 0) - deltaMs);
+    if (source.attackCadenceMs === 0) source.attackCadenceScale = 1;
     const profile = this.profileLookup(source);
     if (!profile) {
       const state = source.attackState ??= createAttackState(0);
       if (state.castId) this.budget.release(state.castId);
       disableAttackState(state, 'missing-profile');
       source.attackTelegraphs = [];
-      const key = `missing-profile:${source.attackProfileId ?? 'unknown'}:${source.id ?? 'unknown'}`;
+      const key = source.attackProfileId ?? source.id;
       if (!this.loggedProfileErrors.has(key)) {
         this.loggedProfileErrors.add(key);
         this.logger.warn?.('Missing hostile attack profile', { sourceId: source.id, attackProfileId: source.attackProfileId });
@@ -300,6 +292,7 @@ export class HostileAttackDirector {
       profile.initialCooldownMs + (source.attackInitialDelayMs ?? 0)
     );
     state.disabledReason = null;
+    sampleHistory(state, frame.player, deltaMs);
     const phaseIndex = selectPhaseIndex(profile, source);
     if (isNewState) {
       state.phaseIndex = phaseIndex;
@@ -308,6 +301,7 @@ export class HostileAttackDirector {
       for (const entity of frame.projectiles ?? []) {
         if (!entity.hostileAttack || entity.sourceId !== source.id) continue;
         if (!entity.fullScreen && (entity.threatCost ?? 0) < 3) continue;
+        if (entity.castId) this.budget.release(entity.castId);
         entity.fadeMs = Math.min(entity.fadeMs ?? 200, 200);
         entity.expiredReason = 'boss-phase-transition';
         entity.collides = false;
@@ -328,16 +322,15 @@ export class HostileAttackDirector {
       this.majorAttackPauseMs = Math.max(this.majorAttackPauseMs, 700);
       return;
     }
-    sampleHistory(state, frame.player, deltaMs, isNewState);
     if (state.phaseTransitionMs > 0) {
       state.phaseTransitionMs = Math.max(0, state.phaseTransitionMs - deltaMs);
-      if (state.phaseTransitionMs > 0) return;
+      return;
     }
-    const pattern = selectPattern(profile, state, source);
+    const pattern = selectPattern(profile, source, state);
 
     if (state.phase === 'cooldown') {
       state.cooldownMs = Math.max(0, state.cooldownMs - deltaMs);
-      if (state.cooldownMs > 0 || !triggerReady(pattern, source)) return;
+      if (state.cooldownMs > 0 || !triggerReady(pattern)) return;
       if (this.majorAttackPauseMs > 0 && pattern.threatCost > 1) return;
       const castId = `cast-${this.nextCastId++}`;
       if (!this.budget.reserve({ castId, cost: pattern.threatCost, fullScreen: pattern.fullScreen })) return;
@@ -349,9 +342,7 @@ export class HostileAttackDirector {
       state.targetSnapshot = Object.freeze({ ...getCenter(frame.player ?? { x: 0, y: 0 }) });
       state.firedActionIndexes = [];
       state.liveTags = [];
-      const firstUse = !state.firstUsePatternIds.includes(pattern.id);
-      const telegraphMs = getPatternTelegraphMs(pattern, firstUse);
-      source.attackTelegraphs = buildTelegraphs(source, pattern, state.targetSnapshot, telegraphMs);
+      source.attackTelegraphs = buildTelegraphs(source, pattern, state.targetSnapshot);
       frame.onCue?.({ stage: 'telegraph', counterKind: primaryCounter(pattern), profileId: profile.id });
       return;
     }
@@ -363,13 +354,19 @@ export class HostileAttackDirector {
       if (pattern.actions.some((action) => action.params.trackUntilRelease)) {
         const ages = (source.attackTelegraphs ?? []).map((telegraph) => telegraph.ageMs ?? 0);
         state.targetSnapshot = Object.freeze({ ...getCenter(frame.player ?? { x: 0, y: 0 }) });
-        source.attackTelegraphs = buildTelegraphs(source, pattern, state.targetSnapshot, telegraphMs);
+        source.attackTelegraphs = buildTelegraphs(source, pattern, state.targetSnapshot);
         source.attackTelegraphs.forEach((telegraph, index) => {
           telegraph.ageMs = ages[index] ?? ages[0] ?? 0;
         });
       }
-      for (const telegraph of source.attackTelegraphs ?? []) telegraph.ageMs += deltaMs;
+      for (const telegraph of source.attackTelegraphs ?? []) {
+        telegraph.ageMs = Math.min(telegraph.chargeMs, telegraph.ageMs + deltaMs);
+      }
       if (state.elapsedMs < telegraphMs) return;
+      if (!state.firstUsePatternIds.includes(pattern.id)) {
+        state.firstUsePatternIds.push(pattern.id);
+        state.firstUsePatternIds = state.firstUsePatternIds.slice(-Object.keys(profile.patterns).length);
+      }
       state.phase = 'release';
       state.elapsedMs = 0;
       source.attackTelegraphs = [];
@@ -380,12 +377,13 @@ export class HostileAttackDirector {
       for (let index = 0; index < pattern.actions.length; index += 1) {
         if (state.firedActionIndexes.includes(index)) continue;
         const action = pattern.actions[index];
-        if (action.atMs > state.elapsedMs) continue;
         const tag = action.params.requiresTagEvent;
         const eventKey = typeof tag === 'string'
           ? `${state.castId}:${action.params.requiresAliveTag}:${tag}`
           : null;
-        if (eventKey && !this.tagEvents.has(eventKey)) {
+        const tagEventReady = eventKey ? this.tagEvents.has(eventKey) : false;
+        if (action.atMs > state.elapsedMs && !tagEventReady) continue;
+        if (eventKey && !tagEventReady) {
           state.firedActionIndexes.push(index);
           continue;
         }
@@ -402,7 +400,7 @@ export class HostileAttackDirector {
     }
 
     if (state.phase === 'recover' && state.elapsedMs >= pattern.recoverMs) {
-      this.finishCast(source, profile);
+      this.finishCast(source, state, profile, pattern);
     }
   }
 
@@ -445,8 +443,8 @@ export class HostileAttackDirector {
       plannedEntityCount,
       hitCooldownMs: 0,
       nextPlayerHitMs: 0,
-      x: clamp(origin.x, 0, 800),
-      y: clamp(origin.y, 0, 600),
+      x: origin.x - size / 2,
+      y: origin.y - size / 2,
       width: size,
       height: size,
       vx: direction.x * speed,
@@ -464,13 +462,8 @@ export class HostileAttackDirector {
     }];
   }
 
-  finishCast(source, profile) {
-    const state = source.attackState;
+  finishCast(source, state, profile, pattern) {
     if (state.castId) this.budget.release(state.castId);
-    if (state.patternId && !state.firstUsePatternIds.includes(state.patternId)) {
-      state.firstUsePatternIds.push(state.patternId);
-      state.firstUsePatternIds = state.firstUsePatternIds.slice(-Object.keys(profile.patterns).length);
-    }
     state.rotationIndex += 1;
     state.phase = 'cooldown';
     state.elapsedMs = 0;
@@ -482,10 +475,12 @@ export class HostileAttackDirector {
     state.firedActionIndexes = [];
     state.liveTags = [];
     source.attackTelegraphs = [];
-    if (source.attackSignals) {
-      source.attackSignals.source_death = false;
-      source.attackSignals.hurt = false;
-      source.attackSignals.shield_absorb = 0;
+    if (source.attackSignals && pattern.trigger?.type === 'source_death') {
+      source.attackSignals.defeated = false;
+    } else if (source.attackSignals && pattern.trigger?.type === 'hurt') {
+      source.attackSignals.lastDamage = 0;
+    } else if (source.attackSignals && pattern.trigger?.type === 'shield_absorb') {
+      source.attackSignals.shieldAbsorbed = 0;
     }
   }
 
@@ -510,11 +505,9 @@ export class HostileAttackDirector {
 
   recordSourceHit({ source, damage, absorbedByShield = false }) {
     const signals = source.attackSignals ??= {};
-    signals.lastDamage = Math.max(0, Number.isFinite(damage) ? damage : 0);
+    signals.lastDamage = Math.max(0, damage);
     if (absorbedByShield) {
-      signals.shield_absorb = Math.max(0, signals.shield_absorb ?? 0) + signals.lastDamage;
-    } else if (signals.lastDamage > 0) {
-      signals.hurt = true;
+      signals.shieldAbsorbed = (signals.shieldAbsorbed ?? 0) + signals.lastDamage;
     }
   }
 
@@ -568,8 +561,7 @@ export class HostileAttackDirector {
     const detached = {
       ...source,
       detached: true,
-      forcedPatternId: deathPattern.id,
-      attackSignals: { ...(source.attackSignals ?? {}), source_death: true },
+      attackSignals: { ...(source.attackSignals ?? {}), defeated: true },
       attackState: createAttackState(0),
       attackTelegraphs: []
     };
