@@ -315,12 +315,12 @@ function normalizedPrimitiveParams(action) {
 }
 
 function estimateActionEntityCount(action, state, params) {
-  const targetCount = params.targetMode === 'history'
+  const targetCount = params.targetRule === 'history_three_stops'
     ? Math.max(1, Math.min(3, state.history?.length ?? 0))
     : 1;
-  const originCount = params.originMode === 'charge_trail'
+  const originCount = params.originRule === 'charge_trail'
     ? 8
-    : params.originMode === 'charge_turns' ? 3 : 1;
+    : params.originRule === 'charge_turns' ? 3 : 1;
   const mirroredCount = params.mirroredPair ? 2 : 1;
   if (action.primitive === ATTACK_PRIMITIVE.SPREAD) {
     return params.count * targetCount * originCount;
@@ -330,6 +330,15 @@ function estimateActionEntityCount(action, state, params) {
   }
   if (action.primitive === ATTACK_PRIMITIVE.SPLIT) {
     return 1 + params.childCount;
+  }
+  if (action.primitive === ATTACK_PRIMITIVE.BEAM) {
+    return Math.max(1, params.lineCount ?? Number(params.cross ?? false) * 2) * originCount;
+  }
+  if (action.primitive === ATTACK_PRIMITIVE.WALL) {
+    return Math.max(1, params.wallCount ?? 1) * originCount;
+  }
+  if (action.primitive === ATTACK_PRIMITIVE.ATTACHMENT && params.spawnAtEachHistoryPoint) {
+    return targetCount * originCount;
   }
   return targetCount * originCount * mirroredCount;
 }
@@ -581,7 +590,6 @@ function updateHostileTrail(entity, start, startAgeMs, endAgeMs) {
 }
 
 export function updateHostileAttackEntity(entity, deltaMs, player) {
-  if (entity.expired) return [];
   const elapsedMs = normalizeDeltaMs(deltaMs);
   if (entity.fadeMs !== undefined) {
     if (!Number.isFinite(entity.fadeMs)) {
@@ -592,10 +600,11 @@ export function updateHostileAttackEntity(entity, deltaMs, player) {
     entity.fadeMs = Math.max(0, entity.fadeMs - elapsedMs);
     if (entity.fadeMs === 0) {
       entity.expired = true;
-      entity.expiredReason ??= 'expired';
+      entity.expiredReason ??= 'boss-phase-transition';
     }
     return [];
   }
+  if (entity.expired) return [];
   if (!isFiniteHostileEntity(entity)) {
     expireInvalidMotion(entity);
     return [];

@@ -244,8 +244,8 @@ test('split children append after iteration and do not move in their birth frame
 test('boss transition fade neither moves nor collides and expires at zero', () => {
   const entity = hostileProjectile(ATTACK_PRIMITIVE.AIMED, { speed: 100, lifeMs: 1000, size: 8 });
   entity.fadeMs = 100;
+  entity.expired = true;
   entity.lifeMs = 0;
-  entity.expiredReason = 'boss-phase-transition';
   entity.collides = false;
   const start = { x: entity.x, y: entity.y, ageMs: entity.ageMs, lifeMs: entity.lifeMs };
   const projectiles = [entity];

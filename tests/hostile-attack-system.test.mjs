@@ -1635,6 +1635,29 @@ test('hostile update bounds trails and rejects invalid motion without producing 
   assert.equal(Number.isNaN(entity.x), false);
 });
 
+test('expired hostile entities finish their fade before removal state wins', () => {
+  const entity = spawnFixture(ATTACK_PRIMITIVE.AIMED, {
+    speed: 300,
+    lifeMs: 2000,
+    size: 8
+  }).entities[0];
+  entity.expired = true;
+  entity.fadeMs = 100;
+  entity.lifeMs = 0;
+  const start = { x: entity.x, y: entity.y, ageMs: entity.ageMs, lifeMs: entity.lifeMs };
+
+  updateHostileAttackEntity(entity, 50, { x: 0, y: 0, width: 20, height: 20 });
+  assert.equal(entity.fadeMs, 50);
+  assert.equal(entity.collides, false);
+  assert.deepEqual({ x: entity.x, y: entity.y, ageMs: entity.ageMs, lifeMs: entity.lifeMs }, start);
+
+  updateHostileAttackEntity(entity, 50, { x: 0, y: 0, width: 20, height: 20 });
+  assert.equal(entity.fadeMs, 0);
+  assert.equal(entity.expired, true);
+  assert.equal(entity.expiredReason, 'boss-phase-transition');
+  assert.deepEqual({ x: entity.x, y: entity.y, ageMs: entity.ageMs, lifeMs: entity.lifeMs }, start);
+});
+
 test('hard cap reserves full spread and future split multiplicity without consuming IDs', () => {
   assert.equal(MAX_HOSTILE_ATTACK_ENTITIES, 160);
   const live = Array.from({ length: 156 }, (_, index) => ({
@@ -1686,6 +1709,109 @@ test('hard cap reserves full spread and future split multiplicity without consum
     lifeMs: 2200,
     size: 12
   }, { frame: { projectiles: atCapacity } }).entities.length, 1);
+});
+
+test('hard cap estimates history targets and charge origins from the approved rule fields', () => {
+  const historyLive = Array.from({ length: 158 }, (_, index) => ({
+    attackEntityId: `history-live-${index}`,
+    hostileAttack: true,
+    removed: false
+  }));
+  let allocated = 0;
+  const historyBlocked = spawnFixture(ATTACK_PRIMITIVE.AIMED, {
+    speed: 300,
+    lifeMs: 2000,
+    size: 8,
+    targetRule: 'history_three_stops'
+  }, {
+    state: { history: [{ x: 1, y: 1 }, { x: 2, y: 2 }, { x: 3, y: 3 }, { x: 4, y: 4 }] },
+    frame: { projectiles: historyLive },
+    allocateEntityId: () => { allocated += 1; return allocated; }
+  }).entities;
+  assert.equal(historyBlocked, null);
+  assert.equal(allocated, 0);
+
+  const originLive = historyLive.slice(0, 153);
+  const originBlocked = spawnFixture(ATTACK_PRIMITIVE.AIMED, {
+    speed: 300,
+    lifeMs: 2000,
+    size: 8,
+    originRule: 'charge_trail'
+  }, {
+    frame: { projectiles: originLive },
+    allocateEntityId: () => { allocated += 1; return allocated; }
+  }).entities;
+  assert.equal(originBlocked, null);
+  assert.equal(allocated, 0);
+});
+
+test('future beam multiplicity blocks atomically and the director retries after capacity returns', () => {
+  const action = primitiveAction(ATTACK_PRIMITIVE.BEAM, { lineCount: 8 });
+  const pattern = definePattern({
+    id: 'future-beam-cap',
+    telegraphMs: 550,
+    recoverMs: 700,
+    threatCost: 1,
+    actions: [action]
+  });
+  const profile = attackProfile({ id: 'future-beam-cap-profile', initialCooldownMs: 0, patterns: [pattern] });
+  const source = sourceFor(profile);
+  const live = Array.from({ length: 153 }, (_, index) => ({
+    attackEntityId: `beam-live-${index}`,
+    hostileAttack: true,
+    removed: false
+  }));
+  const frame = frameFor(source, { deltaMs: 0, projectiles: live });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  frame.deltaMs = 550;
+  director.update(frame);
+  assert.equal(source.attackState.phase, 'release');
+  assert.deepEqual(source.attackState.firedActionIndexes, []);
+  assert.equal(director.nextEntityId, 1);
+  assert.equal(frame.projectiles.length, 153);
+
+  frame.projectiles.length = 0;
+  frame.deltaMs = 0;
+  director.update(frame);
+  assert.equal(source.attackState.phase, 'recover');
+  assert.deepEqual(source.attackState.firedActionIndexes, [0]);
+  assert.equal(director.nextEntityId, 1);
+  assert.deepEqual(frame.projectiles, []);
+});
+
+test('future cross beam, wall, and history attachment estimates use their approved multiplicity', () => {
+  const live = Array.from({ length: 159 }, (_, index) => ({
+    attackEntityId: `future-live-${index}`,
+    hostileAttack: true,
+    removed: false
+  }));
+  let allocated = 0;
+  assert.equal(spawnFixture(ATTACK_PRIMITIVE.BEAM, { cross: true }, {
+    frame: { projectiles: live },
+    allocateEntityId: () => { allocated += 1; return allocated; }
+  }).entities, null);
+
+  assert.equal(spawnFixture(ATTACK_PRIMITIVE.WALL, {
+    wallCount: 8,
+    originRule: 'charge_trail'
+  }, {
+    frame: { projectiles: live.slice(0, 100) },
+    allocateEntityId: () => { allocated += 1; return allocated; }
+  }).entities, null);
+
+  assert.deepEqual(spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+    spawnAtEachHistoryPoint: true,
+    targetRule: 'history_three_stops',
+    originRule: 'charge_trail',
+    mirroredPair: true
+  }, {
+    state: { history: [{ x: 1, y: 1 }, { x: 2, y: 2 }, { x: 3, y: 3 }] },
+    frame: { projectiles: live.slice(0, 130) },
+    allocateEntityId: () => { allocated += 1; return allocated; }
+  }).entities, []);
+  assert.equal(allocated, 0);
 });
 
 test('director retries a capped action without marking it fired or consuming its entity ID', () => {
