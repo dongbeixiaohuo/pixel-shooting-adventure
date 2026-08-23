@@ -1345,47 +1345,81 @@ function normalizeCollisionAngle(value) {
   return Math.atan2(Math.sin(value), Math.cos(value));
 }
 
-function collisionShapeIntersectsRect(shape, targetRect, targetCenter, targetRadius) {
-  if (!shape || typeof shape !== 'object') return false;
+function readCollisionShape(shape) {
+  if (!shape || typeof shape !== 'object') return null;
   try {
+    if (Object.values(shape).some((value) => typeof value === 'number' && !Number.isFinite(value))) {
+      return null;
+    }
     if (shape.type === 'rect') {
       const shapeRect = readCollisionRect(shape);
-      return shapeRect ? collisionRectsIntersect(shapeRect, targetRect) : false;
+      return shapeRect ? { type: 'rect', ...shapeRect } : null;
     }
     if (shape.type === 'line') {
       const { x1, y1, x2, y2, width } = shape;
-      if (![x1, y1, x2, y2, width].every(Number.isFinite) || width <= 0) return false;
-      return collisionDistanceToSegment(targetCenter.x, targetCenter.y, x1, y1, x2, y2)
-        <= width / 2 + targetRadius;
+      const lengthSquared = (x2 - x1) ** 2 + (y2 - y1) ** 2;
+      if (![x1, y1, x2, y2, width, lengthSquared].every(Number.isFinite)
+        || width <= 0
+        || lengthSquared <= 0) {
+        return null;
+      }
+      return { type: 'line', x1, y1, x2, y2, width };
     }
 
     const { x, y, radius } = shape;
-    if (![x, y, radius].every(Number.isFinite) || radius < 0) return false;
-    const distance = Math.hypot(targetCenter.x - x, targetCenter.y - y);
+    if (![x, y, radius].every(Number.isFinite) || radius <= 0) return null;
     if (shape.type === 'circle') {
-      return distance <= radius + targetRadius;
+      return { type: 'circle', x, y, radius };
     }
     if (shape.type === 'ring') {
       const { innerRadius } = shape;
-      if (!Number.isFinite(innerRadius) || innerRadius < 0 || innerRadius > radius) return false;
-      return distance + targetRadius >= innerRadius && distance - targetRadius <= radius;
+      if (!Number.isFinite(innerRadius) || innerRadius < 0 || innerRadius >= radius) return null;
+      return { type: 'ring', x, y, radius, innerRadius };
     }
     if (shape.type === 'sector-complement') {
       const { safeAngle, safeRadians } = shape;
       if (!Number.isFinite(safeAngle)
         || !Number.isFinite(safeRadians)
-        || safeRadians < 0
+        || safeRadians <= 0
         || safeRadians > Math.PI * 2) {
-        return false;
+        return null;
       }
-      const angle = Math.atan2(targetCenter.y - y, targetCenter.x - x);
-      const outsideSafeSector = Math.abs(normalizeCollisionAngle(angle - safeAngle)) > safeRadians / 2;
-      return distance <= radius + targetRadius && outsideSafeSector;
+      return { type: 'sector-complement', x, y, radius, safeAngle, safeRadians };
     }
-    return false;
+    return null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+function collisionShapeIntersectsRect(shape, targetRect, targetCenter, targetRadius) {
+  if (shape.type === 'rect') {
+    return collisionRectsIntersect(shape, targetRect);
+  }
+  if (shape.type === 'line') {
+    return collisionDistanceToSegment(
+      targetCenter.x,
+      targetCenter.y,
+      shape.x1,
+      shape.y1,
+      shape.x2,
+      shape.y2
+    ) <= shape.width / 2 + targetRadius;
+  }
+
+  const distance = Math.hypot(targetCenter.x - shape.x, targetCenter.y - shape.y);
+  if (shape.type === 'circle') {
+    return distance <= shape.radius + targetRadius;
+  }
+  if (shape.type === 'ring') {
+    return distance + targetRadius >= shape.innerRadius && distance - targetRadius <= shape.radius;
+  }
+  if (shape.type === 'sector-complement') {
+    const angle = Math.atan2(targetCenter.y - shape.y, targetCenter.x - shape.x);
+    const outsideSafeSector = Math.abs(normalizeCollisionAngle(angle - shape.safeAngle)) > shape.safeRadians / 2;
+    return distance <= shape.radius + targetRadius && outsideSafeSector;
+  }
+  return false;
 }
 
 export function hostileAttackIntersectsRect(entity, target) {
@@ -1403,9 +1437,9 @@ export function hostileAttackIntersectsRect(entity, target) {
     const entityRect = readCollisionRect(entity);
     return entityRect ? collisionRectsIntersect(entityRect, targetRect) : false;
   }
-  if (!Array.isArray(shapes)) return false;
   let shapeCount;
   try {
+    if (!Array.isArray(shapes)) return false;
     shapeCount = shapes.length;
   } catch {
     return false;
@@ -1421,11 +1455,19 @@ export function hostileAttackIntersectsRect(entity, target) {
     y: targetRect.y + targetRect.height / 2
   };
   const targetRadius = Math.min(targetRect.width, targetRect.height) / 2;
+  const validatedShapes = [];
   try {
-    return shapes.some((shape) => collisionShapeIntersectsRect(shape, targetRect, targetCenter, targetRadius));
+    for (let index = 0; index < shapeCount; index += 1) {
+      const shape = readCollisionShape(shapes[index]);
+      if (!shape) return false;
+      validatedShapes.push(shape);
+    }
   } catch {
     return false;
   }
+  return validatedShapes.some((shape) => (
+    collisionShapeIntersectsRect(shape, targetRect, targetCenter, targetRadius)
+  ));
 }
 
 function releaseUnusedSplitSlots(entity) {

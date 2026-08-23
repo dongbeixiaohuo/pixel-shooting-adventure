@@ -76,12 +76,15 @@ test('hostile attack collision honors every authored shape without mutating desc
 
 test('hostile attack collision rejects polluted or non-finite geometry without throwing', () => {
   const target = { x: 0, y: 0, w: 10, h: 10 };
+  const revokedShapes = Proxy.revocable([], {});
+  revokedShapes.revoke();
   const invalidEntities = [
     { collisionShapes: [{ type: 'circle', x: 0, y: 0, radius: Number.NaN }] },
     { collisionShapes: [{ type: 'line', x1: 0, y1: 0, x2: 10, y2: 0, width: -1 }] },
     { collisionShapes: [{ type: 'ring', x: 0, y: 0, innerRadius: 12, radius: 8 }] },
     { collisionShapes: Array.from({ length: 9 }, () => ({ type: 'circle', x: 0, y: 0, radius: 1 })) },
     { collisionShapes: new Proxy([], { get() { throw new Error('polluted array'); } }) },
+    { collisionShapes: revokedShapes.proxy },
     Object.defineProperty({}, 'collisionShapes', { get() { throw new Error('polluted'); } })
   ];
 
@@ -94,6 +97,59 @@ test('hostile attack collision rejects polluted or non-finite geometry without t
     { x: Number.MAX_VALUE, y: 0, width: Number.MAX_VALUE, height: 10 },
     { x: 0, y: 0, width: 10, height: 10 }
   ), false);
+});
+
+test('hostile attack collision rejects degenerate shape descriptors', () => {
+  const fixtures = [
+    [{ type: 'rect', x: 0, y: 0, width: 0, height: 10 }, { x: 0, y: 0, width: 2, height: 2 }],
+    [{ type: 'rect', x: 0, y: 0, width: 10, height: -1 }, { x: 0, y: 0, width: 2, height: 2 }],
+    [{ type: 'line', x1: 5, y1: 5, x2: 5, y2: 5, width: 2 }, { x: 4, y: 4, width: 2, height: 2 }],
+    [{ type: 'line', x1: 0, y1: 5, x2: 10, y2: 5, width: 0 }, { x: 4, y: 4, width: 2, height: 2 }],
+    [{ type: 'circle', x: 5, y: 5, radius: 0 }, { x: 4, y: 4, width: 2, height: 2 }],
+    [{ type: 'ring', x: 0, y: 0, innerRadius: 0, radius: 0 }, { x: -1, y: -1, width: 2, height: 2 }],
+    [{ type: 'ring', x: 0, y: 0, innerRadius: 10, radius: 10 }, { x: 9, y: -1, width: 2, height: 2 }],
+    [{ type: 'ring', x: 0, y: 0, innerRadius: -1, radius: 10 }, { x: 9, y: -1, width: 2, height: 2 }],
+    [{ type: 'sector-complement', x: 5, y: 5, radius: 0, safeAngle: Math.PI, safeRadians: 1 }, { x: 4, y: 4, width: 2, height: 2 }],
+    [{ type: 'sector-complement', x: 0, y: 0, radius: 20, safeAngle: 0, safeRadians: 0 }, { x: -1, y: 9, width: 2, height: 2 }]
+  ];
+
+  for (const [shape, target] of fixtures) {
+    assert.equal(hostileAttackIntersectsRect({ collisionShapes: [shape] }, target), false, JSON.stringify(shape));
+  }
+});
+
+test('hostile attack collision validates every descriptor before accepting any hit', () => {
+  const target = { x: 4, y: 4, width: 2, height: 2 };
+  const hit = { type: 'circle', x: 5, y: 5, radius: 10 };
+  const invalid = { type: 'circle', x: 5, y: 5, radius: Number.NaN };
+  const throwing = Object.defineProperty({ type: 'circle', x: 5, y: 5 }, 'radius', {
+    enumerable: true,
+    get() {
+      throw new Error('polluted descriptor');
+    }
+  });
+  let writes = 0;
+  const proxied = new Proxy({ type: 'circle', x: 5, y: 5, radius: 10 }, {
+    get(targetObject, property, receiver) {
+      if (property === 'radius') throw new Error('polluted proxy');
+      return Reflect.get(targetObject, property, receiver);
+    },
+    set() {
+      writes += 1;
+      return false;
+    }
+  });
+
+  for (const shapes of [
+    [hit, invalid],
+    [invalid, hit],
+    [hit, throwing],
+    [hit, proxied]
+  ]) {
+    assert.doesNotThrow(() => hostileAttackIntersectsRect({ collisionShapes: shapes }, target));
+    assert.equal(hostileAttackIntersectsRect({ collisionShapes: shapes }, target), false);
+  }
+  assert.equal(writes, 0, 'validation must never mutate descriptor inputs');
 });
 
 test('parry removes only hostile parry counters while preserving legacy parry behavior', () => {
@@ -118,6 +174,7 @@ test('parry removes only hostile parry counters while preserving legacy parry be
   assert.deepEqual(hostileRemoved, [['parry', 'parried']]);
   assert.deepEqual(parried, [legacy, parry]);
   assert.equal(parry.removed, true);
+  assert.equal(Object.hasOwn(legacy, 'removed'), false, 'legacy parry must not gain hostile lifecycle state');
   assert.deepEqual(enemyProjectiles, [dodge, reposition, blockedParry, removedParry]);
 });
 
@@ -141,6 +198,30 @@ test('hostile parry removal is exactly-once under callback reentry', () => {
   assert.strictEqual(removals[0][0], hostile);
   assert.equal(removals[0][1], 'parried');
   assert.equal(enemyProjectiles.length, 0);
+});
+
+test('legacy parry callback reentry removes and empowers exactly once without hostile state', () => {
+  const legacy = { x: 10, y: 10, width: 20, height: 20, collides: true, parryable: true };
+  const blade = makeParryBlade();
+  const enemyProjectiles = [legacy];
+  let callbacks = 0;
+  const options = {
+    playerProjectiles: [blade],
+    enemyProjectiles,
+    onParry() {
+      callbacks += 1;
+      resolveProjectileParries(options);
+    }
+  };
+
+  const outcome = resolveProjectileParries(options);
+
+  assert.deepEqual(outcome, { parriedCount: 1, empoweredBlades: 1 });
+  assert.equal(callbacks, 1);
+  assert.equal(enemyProjectiles.length, 0);
+  assert.equal(Object.hasOwn(legacy, 'removed'), false);
+  assert.equal(blade.parriedProjectileCount, 1);
+  assert.equal(blade.damage, 13);
 });
 
 test('persistent hostile hits obey cooldown and spend hit budget only on non-ignored outcomes', () => {
@@ -365,6 +446,208 @@ test('hostile attachments absorb player projectiles before enemies and destroy e
   });
   assert.equal(damaged.length, 1, 'removed attachment cannot be damaged again');
   assert.equal(destroyed.length, 1, 'removed attachment cannot notify destruction again');
+});
+
+test('attachment destroyed callback cannot make another initial projectile hit an enemy twice', () => {
+  const attachment = makeHostileAttack({
+    primitive: 'attachment',
+    consumeOnHit: false,
+    collides: false,
+    remainingHealth: 5,
+    collisionShapes: [{ type: 'circle', x: 20, y: 20, radius: 12 }]
+  });
+  const enemy = { x: 10, y: 10, width: 20, height: 20, health: 100, maxHealth: 100 };
+  const piercingBullet = { x: 15, y: 15, width: 5, height: 5, damage: 10, pierceLeft: 2 };
+  const destroyingBullet = { x: 15, y: 15, width: 5, height: 5, damage: 5, pierceLeft: 1 };
+  const options = {
+    projectiles: [piercingBullet, destroyingBullet],
+    enemyProjectiles: [attachment],
+    enemies: [enemy],
+    boss: null,
+    onHostileAttachmentDestroyed() {
+      resolvePlayerProjectileHits(options);
+    }
+  };
+
+  resolvePlayerProjectileHits(options);
+
+  assert.equal(enemy.health, 90);
+  assert.equal(piercingBullet.pierceLeft, 1);
+});
+
+test('attachment damaged callback cannot reprocess initial projectiles through a new array wrapper', () => {
+  const attachment = makeHostileAttack({
+    primitive: 'attachment',
+    consumeOnHit: false,
+    collides: false,
+    remainingHealth: 100,
+    collisionShapes: [{ type: 'circle', x: 20, y: 20, radius: 12 }]
+  });
+  const enemy = { x: 10, y: 10, width: 20, height: 20, health: 100, maxHealth: 100 };
+  const bullets = [
+    { x: 15, y: 15, width: 5, height: 5, damage: 10, pierceLeft: 2 },
+    { x: 15, y: 15, width: 5, height: 5, damage: 10, pierceLeft: 2 }
+  ];
+  let reentered = false;
+  let damaged = 0;
+  const options = {
+    projectiles: bullets,
+    enemyProjectiles: [attachment],
+    enemies: [enemy],
+    boss: null,
+    onHostileAttachmentDamaged() {
+      damaged += 1;
+      if (reentered) return;
+      reentered = true;
+      resolvePlayerProjectileHits({ ...options, projectiles: [...bullets] });
+    }
+  };
+
+  resolvePlayerProjectileHits(options);
+
+  assert.equal(attachment.remainingHealth, 80);
+  assert.equal(enemy.health, 80);
+  assert.equal(damaged, 2);
+  assert.equal(bullets.length, 0);
+});
+
+test('attachment callback may process a genuinely new projectile without the outer batch repeating it', () => {
+  const attachment = makeHostileAttack({
+    primitive: 'attachment',
+    consumeOnHit: false,
+    collides: false,
+    remainingHealth: 100,
+    collisionShapes: [{ type: 'circle', x: 20, y: 20, radius: 12 }]
+  });
+  const enemy = { x: 10, y: 10, width: 20, height: 20, health: 100, maxHealth: 100 };
+  const initialBullet = { x: 15, y: 15, width: 5, height: 5, damage: 10, pierceLeft: 2 };
+  const newBullet = { x: 15, y: 15, width: 5, height: 5, damage: 10, pierceLeft: 2 };
+  const projectiles = [initialBullet];
+  let added = false;
+  const options = {
+    projectiles,
+    enemyProjectiles: [attachment],
+    enemies: [enemy],
+    boss: null,
+    onHostileAttachmentDamaged() {
+      if (added) return;
+      added = true;
+      projectiles.push(newBullet);
+      resolvePlayerProjectileHits(options);
+    }
+  };
+
+  resolvePlayerProjectileHits(options);
+
+  assert.equal(attachment.remainingHealth, 80);
+  assert.equal(enemy.health, 80);
+  assert.equal(projectiles.length, 0);
+});
+
+test('attachment callback exceptions release projectile ownership for a later combat pass', () => {
+  const attachment = makeHostileAttack({
+    primitive: 'attachment',
+    consumeOnHit: false,
+    collides: false,
+    remainingHealth: 100,
+    collisionShapes: [{ type: 'circle', x: 20, y: 20, radius: 12 }]
+  });
+  const bullet = { x: 15, y: 15, width: 5, height: 5, damage: 10, pierceLeft: 3 };
+  const projectiles = [bullet];
+  const options = {
+    projectiles,
+    enemyProjectiles: [attachment],
+    enemies: [],
+    boss: null,
+    onHostileAttachmentDamaged() {
+      throw new Error('callback failure');
+    }
+  };
+
+  assert.throws(() => resolvePlayerProjectileHits(options), /callback failure/);
+  assert.equal(attachment.remainingHealth, 90);
+  options.onHostileAttachmentDamaged = undefined;
+  resolvePlayerProjectileHits(options);
+
+  assert.equal(attachment.remainingHealth, 80);
+  assert.equal(bullet.pierceLeft, 1);
+});
+
+test('hostile attachments ignore non-positive or non-finite projectile damage completely', () => {
+  for (const damage of [Number.NaN, Number.POSITIVE_INFINITY, 0, -1]) {
+    const attachment = makeHostileAttack({
+      primitive: 'attachment',
+      consumeOnHit: false,
+      collides: false,
+      remainingHealth: 10,
+      collisionShapes: [{ type: 'circle', x: 20, y: 20, radius: 12 }]
+    });
+    const bullet = { x: 15, y: 15, width: 5, height: 5, damage, pierceLeft: 2 };
+    const projectiles = [bullet];
+    let damaged = 0;
+    let destroyed = 0;
+
+    resolvePlayerProjectileHits({
+      projectiles,
+      enemyProjectiles: [attachment],
+      enemies: [],
+      boss: null,
+      onHostileAttachmentDamaged: () => { damaged += 1; },
+      onHostileAttachmentDestroyed: () => { destroyed += 1; }
+    });
+
+    assert.equal(attachment.remainingHealth, 10, String(damage));
+    assert.equal(bullet.pierceLeft, 2, String(damage));
+    assert.equal(bullet.hitTimes, undefined, String(damage));
+    assert.deepEqual(projectiles, [bullet], String(damage));
+    assert.equal(damaged, 0, String(damage));
+    assert.equal(destroyed, 0, String(damage));
+  }
+});
+
+test('fractional attachment damage reaches reliable zero without killing genuine small health', () => {
+  const attachment = makeHostileAttack({
+    primitive: 'attachment',
+    consumeOnHit: false,
+    collides: false,
+    remainingHealth: 1,
+    collisionShapes: [{ type: 'circle', x: 20, y: 20, radius: 12 }]
+  });
+  const projectiles = Array.from({ length: 10 }, () => ({
+    x: 15, y: 15, width: 5, height: 5, damage: 0.1, pierceLeft: 1
+  }));
+  let destroyed = 0;
+
+  resolvePlayerProjectileHits({
+    projectiles,
+    enemyProjectiles: [attachment],
+    enemies: [],
+    boss: null,
+    onHostileAttachmentDestroyed: () => { destroyed += 1; }
+  });
+
+  assert.equal(attachment.remainingHealth, 0);
+  assert.equal(destroyed, 1);
+
+  const smallAttachment = makeHostileAttack({
+    primitive: 'attachment',
+    consumeOnHit: false,
+    collides: false,
+    remainingHealth: 1e-9,
+    collisionShapes: [{ type: 'circle', x: 20, y: 20, radius: 12 }]
+  });
+  let smallDestroyed = 0;
+  resolvePlayerProjectileHits({
+    projectiles: [{ x: 15, y: 15, width: 5, height: 5, damage: 4e-10, pierceLeft: 1 }],
+    enemyProjectiles: [smallAttachment],
+    enemies: [],
+    boss: null,
+    onHostileAttachmentDestroyed: () => { smallDestroyed += 1; }
+  });
+
+  assert.ok(smallAttachment.remainingHealth > 5.9e-10);
+  assert.notEqual(smallAttachment.removed, true);
+  assert.equal(smallDestroyed, 0);
 });
 
 test('piercing player projectile can continue from an attachment into an enemy', () => {
