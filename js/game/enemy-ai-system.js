@@ -26,6 +26,7 @@ export function updateEnemies(options) {
   const aggression = threat.modifiers.enemyAggression;
 
   for (const enemy of enemies) {
+    const usesProfile = Boolean(options.hasHostileAttackProfile?.(enemy));
     applyStatusEffects(enemy, deltaMs, { onStatusTick, onCurseExpire });
     enemy.phase += deltaMs / 450;
     const enemyCenter = getEntityCenter(enemy);
@@ -46,12 +47,12 @@ export function updateEnemies(options) {
     if (behaviorType === 'sniper') {
       enemy.x -= speed * 0.35 * aggression * deltaMs / 1000;
       enemy.y += Math.sin(enemy.phase) * 35 * deltaMs / 1000;
-      if (advanceTelegraph(enemy, deltaMs * aggression)) {
+      if (!usesProfile && advanceTelegraph(enemy, deltaMs * aggression)) {
         setHostileVisualState(enemy, 'attack');
         enemyProjectiles.push(createEnemyShot(enemy, player, 360, enemy.damage, enemy.familyAccent ?? '#ffcd54'));
         enemy.telegraph = null;
         enemy.fireCooldownMs = randomBetween(1300, 2200);
-      } else if (!enemy.telegraph) {
+      } else if (!usesProfile && !enemy.telegraph) {
         enemy.fireCooldownMs -= deltaMs * aggression;
         if (enemy.fireCooldownMs <= 0) {
           enemy.telegraph = createAimedTelegraph(enemy, player, {
@@ -87,7 +88,7 @@ export function updateEnemies(options) {
     } else if (behaviorType === 'time_warper') {
       enemy.x += toPlayer.x * speed * 0.24 * aggression * deltaMs / 1000;
       enemy.y += Math.sin(enemy.phase) * 54 * deltaMs / 1000;
-      if (advanceTelegraph(enemy, deltaMs * aggression)) {
+      if (!usesProfile && advanceTelegraph(enemy, deltaMs * aggression)) {
         setHostileVisualState(enemy, 'attack');
         const shot = createEnemyShot(enemy, player, 150, enemy.damage, enemy.familyAccent ?? '#ffd166', 18);
         shot.timeWarp = true;
@@ -95,7 +96,7 @@ export function updateEnemies(options) {
         enemyProjectiles.push(shot);
         enemy.telegraph = null;
         enemy.fireCooldownMs = randomBetween(1800, 2800);
-      } else if (!enemy.telegraph) {
+      } else if (!usesProfile && !enemy.telegraph) {
         enemy.fireCooldownMs -= deltaMs * aggression;
         if (enemy.fireCooldownMs <= 0) {
           enemy.telegraph = createAimedTelegraph(enemy, player, {
@@ -110,25 +111,29 @@ export function updateEnemies(options) {
     } else if (behaviorType === 'hazard') {
       enemy.x += toPlayer.x * speed * 0.2 * aggression * deltaMs / 1000;
       enemy.y += Math.cos(enemy.phase) * 50 * deltaMs / 1000;
-      enemy.fireCooldownMs -= deltaMs * aggression;
-      if (enemy.fireCooldownMs <= 0) {
-        setHostileVisualState(enemy, 'attack');
-        enemyProjectiles.push(createEnemyShot(enemy, player, 180, enemy.damage, enemy.familyAccent ?? '#ff58d2', 36));
-        enemy.fireCooldownMs = 1700;
+      if (!usesProfile) {
+        enemy.fireCooldownMs -= deltaMs * aggression;
+        if (enemy.fireCooldownMs <= 0) {
+          setHostileVisualState(enemy, 'attack');
+          enemyProjectiles.push(createEnemyShot(enemy, player, 180, enemy.damage, enemy.familyAccent ?? '#ff58d2', 36));
+          enemy.fireCooldownMs = 1700;
+        }
       }
     } else {
       enemy.x += toPlayer.x * speed * aggression * deltaMs / 1000;
       enemy.y += toPlayer.y * speed * aggression * deltaMs / 1000;
     }
 
-    updateBossEcosystemMinion({
-      enemy,
-      player,
-      threat,
-      deltaMs,
-      enemyProjectiles,
-      timeState
-    });
+    if (!usesProfile) {
+      updateBossEcosystemMinion({
+        enemy,
+        player,
+        threat,
+        deltaMs,
+        enemyProjectiles,
+        timeState
+      });
+    }
 
     enemy.x = clamp(enemy.x, -80, WORLD.width + 360);
     enemy.y = clamp(enemy.y, 28, WORLD.height - enemy.height - 28);
@@ -174,6 +179,7 @@ export function updateBoss(options) {
   });
   updateBossPose(boss, deltaMs, worldTimeMs);
   boss.activeTimeRule = boss.timeRule ?? boss.archetype ?? 'phase_barrage';
+  if (options.hasHostileAttackProfile?.(boss)) return;
 
   if (['pressure_vines', 'solar_sniper_lines', 'entropy_overload'].includes(boss.timeRule) || boss.archetype === 'rhythm_gatekeeper') {
     updateRhythmGatekeeper(options);

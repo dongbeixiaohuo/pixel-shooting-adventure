@@ -10,6 +10,8 @@ import { resolveIncomingDamage, resolvePlayerProjectileHits, resolveProjectilePa
 import { advanceCharacterVisual, advanceDeathVisuals, createCharacterVisual, createDeathVisual, setCharacterVisualState } from './character-visual-system.js';
 import { updateBoss as updateBossBehavior, updateEnemies as updateEnemyBehaviors } from './enemy-ai-system.js';
 import { buildEncounter, getThemeForLevel } from './encounter-system.js';
+import { getHostileAttackProfile } from './hostile-attack-data.js';
+import { HostileAttackDirector } from './hostile-attack-system.js';
 import { advanceHostileVisual, setHostileVisualState } from './hostile-visual-system.js';
 import { InputManager } from './input-manager.js';
 import { cancelPlayerAttack, createPlayerAttackState, updatePlayerAttack } from './player-attack-system.js';
@@ -83,6 +85,7 @@ export class GameEngine {
     this.profile = readPersistentProfile(this.storage);
     this.savedLeaderboard = readSavedLeaderboard(this.storage);
     this.random = options.random ?? Math.random;
+    this.hostileAttackDirector = new HostileAttackDirector({ random: this.random });
     this.audio = options.audio ?? new AudioFeedback();
     this.musicEnabled = this.profile.settings?.musicEnabled !== false;
     this.audio?.setMusicEnabled?.(this.musicEnabled);
@@ -258,6 +261,11 @@ export class GameEngine {
   }
 
   resetRun(mode) {
+    this.hostileAttackDirector?.clear?.({
+      sources: this.boss ? [...(this.enemies ?? []), this.boss] : (this.enemies ?? []),
+      projectiles: this.enemyProjectiles ?? [],
+      reason: 'run-reset'
+    });
     this.mode = mode;
     this.level = 1;
     this.score = 0;
@@ -267,6 +275,7 @@ export class GameEngine {
     this.lastShotAt = -Infinity;
     this.attackState = createPlayerAttackState();
     this.attackOrdinal = 0;
+    this.lastHostileAttackOrdinal = 0;
     this.skillReadyAt = 0;
     this.lastForgeReady = false;
     this.messagePriorityMs = 0;
@@ -457,7 +466,6 @@ export class GameEngine {
     if (this.boss) advanceHostileVisual(this.boss, worldDeltaMs);
     this.updateTimers(worldDeltaMs);
     this.updateSummons(worldDeltaMs);
-    updateProjectiles(this.enemyProjectiles, worldDeltaMs, this.player);
     updateEnemyBehaviors({
       enemies: this.enemies,
       player: this.player,
@@ -465,6 +473,7 @@ export class GameEngine {
       deltaMs: worldDeltaMs,
       enemyProjectiles: this.enemyProjectiles,
       timeState: this.timeState,
+      hasHostileAttackProfile: (source) => Boolean(getHostileAttackProfile(source)),
       onHealText: (enemy) => this.particles.text(enemy.x, enemy.y, '+12', '#7dff9b'),
       onStatusTick: (enemy, kind) => this.handleStatusTick(enemy, kind),
       onCurseExpire: (enemy) => this.handleCurseExpire(enemy)
@@ -481,17 +490,43 @@ export class GameEngine {
       level: this.level,
       theme: this.getTheme(),
       timeState: this.timeState,
+      hasHostileAttackProfile: (source) => Boolean(getHostileAttackProfile(source)),
       onStatusTick: (boss, kind) => this.handleStatusTick(boss, kind),
       onCurseExpire: (boss) => this.handleCurseExpire(boss)
     });
     if (this.boss?.health <= 0) {
       this.defeatBoss();
     }
+    this.hostileAttackDirector.setBossMode(Boolean(this.boss));
+    const hostileSources = this.boss ? [...this.enemies, this.boss] : this.enemies;
+    const hostileTimeState = this.getHostileTimeState();
+    this.hostileAttackDirector.update({
+      sources: hostileSources,
+      projectiles: this.enemyProjectiles,
+      player: this.player,
+      deltaMs: worldDeltaMs,
+      worldTimeMs: this.worldTimeMs,
+      timeState: hostileTimeState,
+      onCue: (cue) => this.audio?.playHostileCue?.(cue.counterKind, cue.stage)
+    });
+    updateProjectiles(this.enemyProjectiles, worldDeltaMs, this.player, {
+      targets: hostileSources,
+      timeState: hostileTimeState,
+      onExpire: (entity) => this.hostileAttackDirector.onEntityRemoved(entity)
+    });
+    this.lastHostileAttackOrdinal = this.attackOrdinal;
     updateGems(this.gemsOnMap, worldDeltaMs, this.player);
     this.particles.update(worldDeltaMs);
     this.combo.update(this.worldTimeMs);
     this.handleCollisions();
     this.advanceLevelIfClear(worldDeltaMs);
+  }
+
+  getHostileTimeState() {
+    return {
+      ...this.timeState,
+      playerAttackCount: Math.max(0, (this.attackOrdinal ?? 0) - (this.lastHostileAttackOrdinal ?? 0))
+    };
   }
 
   movePlayer(deltaMs) {
@@ -1029,6 +1064,11 @@ export class GameEngine {
   }
 
   spawnLevel() {
+    this.hostileAttackDirector?.clear?.({
+      sources: this.boss ? [...this.enemies, this.boss] : this.enemies,
+      projectiles: this.enemyProjectiles,
+      reason: 'level-reset'
+    });
     this.enemies = [];
     this.enemyProjectiles = [];
     this.playerProjectiles = [];
@@ -1060,6 +1100,7 @@ export class GameEngine {
     const parry = resolveProjectileParries({
       playerProjectiles: this.playerProjectiles,
       enemyProjectiles: this.enemyProjectiles,
+      onHostileRemoved: (entity) => this.hostileAttackDirector.onEntityRemoved(entity),
       onParry: ({ hostileProjectile, blade }) => {
         const x = hostileProjectile.x + (hostileProjectile.width ?? 0) / 2;
         const y = hostileProjectile.y + (hostileProjectile.height ?? 0) / 2;
@@ -1077,6 +1118,7 @@ export class GameEngine {
 
     resolvePlayerProjectileHits({
       projectiles: this.playerProjectiles,
+      enemyProjectiles: this.enemyProjectiles,
       enemies: this.enemies,
       boss: this.boss,
       onEnemyDefeated: (enemy, projectile) => this.defeatEnemy(enemy, projectile),
@@ -1087,8 +1129,14 @@ export class GameEngine {
         this.particles.text(target.x + target.width / 2, target.y, `-${Math.max(1, Math.round(damage))}`, color);
       },
       onImpactEffect: (effect) => this.renderImpactEffect(effect),
-      onWeaponHit: ({ projectile, target }) => {
+      onHostileAttachmentDestroyed: (entity) => this.hostileAttackDirector.onEntityRemoved(entity),
+      onWeaponHit: ({ projectile, target, damage }) => {
         this.weaponTriggers?.recordHit({ projectile, target, nowMs: this.worldTimeMs });
+        this.hostileAttackDirector.recordSourceHit({
+          source: target,
+          damage,
+          absorbedByShield: Boolean(target.shieldActive && damage < projectile.damage)
+        });
       }
     });
     this.flushWeaponTriggers();
@@ -1247,6 +1295,8 @@ export class GameEngine {
       enemyProjectiles: this.enemyProjectiles,
       boss: this.boss,
       movementDistance: this.lastMovementDistance,
+      nowMs: this.worldTimeMs,
+      onHostileRemoved: (entity) => this.hostileAttackDirector.onEntityRemoved(entity),
       onDamage: (_player, damageOutcome) => {
         this.particles.burst(this.player.x, this.player.y, '#ff3d5a', 16);
         this.audio?.playPlayerHit?.();
@@ -1344,6 +1394,13 @@ export class GameEngine {
   }
 
   defeatEnemy(enemy, projectile = null) {
+    this.hostileAttackDirector?.onSourceDefeated?.({
+      source: enemy,
+      projectiles: this.enemyProjectiles,
+      sources: this.boss ? [...this.enemies, this.boss] : this.enemies
+    });
+    enemy.attackState = null;
+    enemy.attackTelegraphs = [];
     const deathVisual = createDeathVisual(enemy, {
       kind: 'enemy',
       id: enemy.visualId ?? enemy.type,
@@ -1466,6 +1523,11 @@ export class GameEngine {
 
   defeatBoss() {
     const boss = this.boss;
+    this.hostileAttackDirector?.onSourceDefeated?.({
+      source: boss,
+      projectiles: this.enemyProjectiles,
+      sources: [...this.enemies, boss]
+    });
     const deathVisual = createDeathVisual(boss, {
       kind: 'boss',
       id: boss.visualId ?? boss.archetype
@@ -1796,6 +1858,11 @@ export class GameEngine {
       return false;
     }
 
+    this.hostileAttackDirector?.clear?.({
+      sources: this.boss ? [...this.enemies, this.boss] : this.enemies,
+      projectiles: this.enemyProjectiles,
+      reason: 'level-reset'
+    });
     const encounter = buildHiddenTrialStage(this.hiddenTrialRun.stage);
     this.enemies = encounter.enemies;
     this.boss = encounter.boss;

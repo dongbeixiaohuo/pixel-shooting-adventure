@@ -147,3 +147,29 @@ test('late chapter environment rules change enemy combat properties', () => {
   assert.ok(gravity.enemies.every((enemy) => enemy.encounterRule === 'gravity_gate'));
   assert.notEqual(solar.enemies[0].fireCooldownMs, gravity.enemies[0].fireCooldownMs);
 });
+
+test('encounter sources receive stable hostile attack integration state', () => {
+  const theme = getThemeForLevel(1);
+  const enemies = [0, 5, 6, 11].map((index) => createEnemy('thorn_hound', {
+    level: 1,
+    index,
+    theme
+  }));
+
+  assert.deepEqual(enemies.map((enemy) => enemy.attackProfileId), [
+    'thorn_hound',
+    'thorn_hound',
+    'thorn_hound',
+    'thorn_hound'
+  ]);
+  assert.deepEqual(enemies.map((enemy) => enemy.attackInitialDelayMs), [0, 700, 0, 700]);
+  assert.ok(enemies.every((enemy) => enemy.attackInitialDelayMs >= 0 && enemy.attackInitialDelayMs <= 700));
+  assert.ok(enemies.every((enemy) => enemy.attackState === null));
+  assert.ok(enemies.every((enemy) => Array.isArray(enemy.attackTelegraphs) && enemy.attackTelegraphs.length === 0));
+
+  const boss = buildEncounter({ level: 5, mode: 'normal' }).boss;
+  assert.equal(boss.attackProfileId, 'rhythm_gatekeeper');
+  assert.equal(boss.attackInitialDelayMs, 0);
+  assert.equal(boss.attackState, null);
+  assert.deepEqual(boss.attackTelegraphs, []);
+});

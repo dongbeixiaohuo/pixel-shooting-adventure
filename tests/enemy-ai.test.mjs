@@ -261,6 +261,197 @@ test('time warper telegraphs before firing a marked slow projectile', () => {
   assert.ok(Math.hypot(enemyProjectiles[0].vx, enemyProjectiles[0].vy) < 200);
 });
 
+test('profiled ranged enemies move without entering legacy remote fire branches', () => {
+  for (const behaviorType of ['sniper', 'time_warper', 'hazard']) {
+    const enemy = {
+      id: `profiled-${behaviorType}`,
+      type: behaviorType,
+      behaviorType,
+      attackProfileId: behaviorType,
+      x: 400,
+      y: 100,
+      width: 24,
+      height: 24,
+      speed: 120,
+      damage: 12,
+      fireCooldownMs: 0,
+      phase: 0,
+      telegraph: null,
+      familyAbilityEnabled: false,
+      familyTelegraphs: []
+    };
+    const enemyProjectiles = [];
+    const before = { x: enemy.x, y: enemy.y };
+
+    updateEnemies({
+      enemies: [enemy],
+      player: { x: 100, y: 100, width: 20, height: 20 },
+      threat,
+      deltaMs: 100,
+      enemyProjectiles,
+      hasHostileAttackProfile: () => true
+    });
+
+    assert.notDeepEqual({ x: enemy.x, y: enemy.y }, before, behaviorType);
+    assert.equal(enemy.telegraph, null, behaviorType);
+    assert.deepEqual(enemy.familyTelegraphs, [], behaviorType);
+    assert.equal(enemyProjectiles.length, 0, behaviorType);
+  }
+});
+
+test('profiled ecosystem enemies move without entering the legacy family volley', () => {
+  const enemy = {
+    id: 'profiled-thorn-hound',
+    type: 'thorn_hound',
+    behaviorType: 'charger',
+    attackProfileId: 'thorn_hound',
+    familyMechanic: 'pressure_vines',
+    familyAbilityEnabled: true,
+    familyCooldownMs: 0,
+    familyTelegraphs: [],
+    telegraph: null,
+    x: 400,
+    y: 100,
+    width: 24,
+    height: 24,
+    speed: 120,
+    damage: 12,
+    phase: 0
+  };
+  const before = { x: enemy.x, y: enemy.y };
+  const enemyProjectiles = [];
+
+  updateEnemies({
+    enemies: [enemy],
+    player: { x: 100, y: 100, width: 20, height: 20 },
+    threat,
+    deltaMs: 100,
+    enemyProjectiles,
+    hasHostileAttackProfile: () => true
+  });
+
+  assert.notDeepEqual({ x: enemy.x, y: enemy.y }, before);
+  assert.equal(enemy.telegraph, null);
+  assert.deepEqual(enemy.familyTelegraphs, []);
+  assert.equal(enemyProjectiles.length, 0);
+});
+
+test('profiled support enemies retain movement and healing', () => {
+  const support = {
+    id: 'profiled-support',
+    type: 'spore_chanter',
+    behaviorType: 'support',
+    attackProfileId: 'spore_chanter',
+    x: 300,
+    y: 100,
+    width: 24,
+    height: 24,
+    speed: 120,
+    damage: 8,
+    health: 80,
+    maxHealth: 80,
+    specialCooldownMs: 0,
+    phase: 0,
+    familyAbilityEnabled: false,
+    familyTelegraphs: [],
+    telegraph: null
+  };
+  const ally = {
+    id: 'ally',
+    type: 'basic',
+    x: 330,
+    y: 100,
+    width: 20,
+    height: 20,
+    speed: 0,
+    damage: 1,
+    health: 50,
+    maxHealth: 100,
+    phase: 0,
+    familyAbilityEnabled: false,
+    familyTelegraphs: [],
+    telegraph: null
+  };
+  const beforeX = support.x;
+
+  updateEnemies({
+    enemies: [support, ally],
+    player: { x: 100, y: 100, width: 20, height: 20 },
+    threat,
+    deltaMs: 100,
+    enemyProjectiles: [],
+    hasHostileAttackProfile: (source) => source === support
+  });
+
+  assert.ok(support.x < beforeX);
+  assert.equal(ally.health, 62);
+});
+
+test('unprofiled enemies retain legacy remote fire during migration', () => {
+  const enemy = {
+    id: 'legacy-hazard',
+    type: 'legacy-hazard',
+    behaviorType: 'hazard',
+    x: 400,
+    y: 100,
+    width: 24,
+    height: 24,
+    speed: 0,
+    damage: 12,
+    fireCooldownMs: 0,
+    phase: 0,
+    familyAbilityEnabled: false,
+    familyTelegraphs: [],
+    telegraph: null
+  };
+  const enemyProjectiles = [];
+
+  updateEnemies({
+    enemies: [enemy],
+    player: { x: 100, y: 100, width: 20, height: 20 },
+    threat,
+    deltaMs: 16,
+    enemyProjectiles,
+    hasHostileAttackProfile: (source) => Boolean(source.attackProfileId)
+  });
+
+  assert.equal(enemyProjectiles.length, 1);
+});
+
+test('profiled bosses update facing status and pose without legacy authored volleys', () => {
+  const boss = createTestBoss({
+    attackProfileId: 'rhythm_gatekeeper',
+    fireCooldownMs: 0,
+    health: 350,
+    dotMs: 1000,
+    dotDps: 10
+  });
+  const before = { x: boss.x, rotation: boss.rotation, health: boss.health };
+  const enemyProjectiles = [];
+
+  updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles,
+    player: { x: 100, y: 100, width: 20, height: 20 },
+    threat,
+    deltaMs: 100,
+    worldTimeMs: 100,
+    level: 5,
+    theme: { enemyColor: '#ffcd54' },
+    timeState: { actionPulseMs: 0 },
+    hasHostileAttackProfile: () => true
+  });
+
+  assert.equal(boss.facingX, -1);
+  assert.ok(boss.health < before.health);
+  assert.ok(boss.x < before.x);
+  assert.ok(boss.rotation > before.rotation);
+  assert.equal(boss.activeTimeRule, 'rhythm_gatekeeper');
+  assert.deepEqual(boss.telegraphs, []);
+  assert.equal(enemyProjectiles.length, 0);
+});
+
 test('rhythm gatekeeper telegraphs before firing its volley', () => {
   const boss = createTestBoss({ fireCooldownMs: 1 });
   const enemyProjectiles = [];
