@@ -20,6 +20,7 @@ test('threat budget enforces normal and boss limits plus one full-screen cast', 
     assert.equal(budget.reserve({ castId: `boss-light-${index}`, cost: 1 }), true);
   }
   assert.equal(budget.reserved, 22);
+  assert.equal(budget.reserve({ castId: 'boss-overflow', cost: 1 }), false);
 });
 
 test('a full-screen cast waits for existing heavy casts to finish', () => {
@@ -43,4 +44,5 @@ test('reservation release is idempotent and reset clears every token', () => {
   budget.reset();
   assert.equal(budget.reserved, 0);
   assert.equal(budget.fullScreenCastId, null);
+  assert.equal(budget.reservations.size, 0);
 });
