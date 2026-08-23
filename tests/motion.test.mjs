@@ -1,7 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { ATTACK_PRIMITIVE, COUNTER_KIND, defineAction } from '../js/game/hostile-attack-data.js';
+import * as hostileAttackSystem from '../js/game/hostile-attack-system.js';
 import { updateGems, updateProjectiles } from '../js/game/motion-system.js';
+
+function hostileProjectile(primitive = ATTACK_PRIMITIVE.AIMED, params = {}) {
+  const action = defineAction({
+    primitive,
+    counterKind: COUNTER_KIND.PARRY,
+    visualKind: `${primitive}-motion-test`,
+    damageShare: 1,
+    params
+  });
+  return hostileAttackSystem.spawnHostileActionEntities({
+    source: { id: 'motion-source', x: -4, y: -4, width: 8, height: 8, damage: 10 },
+    profile: { id: 'motion-profile' },
+    pattern: { id: 'motion-pattern', threatCost: 1, fullScreen: false },
+    action,
+    actionIndex: 0,
+    state: { castId: 'motion-cast', targetSnapshot: { x: 100, y: 0 }, history: [] },
+    frame: { projectiles: [] },
+    allocateEntityId: () => 1
+  })[0];
+}
 
 test('projectiles move by velocity and expired projectiles are removed', () => {
   const projectiles = [
@@ -142,4 +164,106 @@ test('spiral motion offsets its base path and returning projectiles expose inbou
   updateProjectiles(returning, 16, { x: 0, y: 0, width: 20, height: 20 });
   assert.equal(returning[0].returnPhase, 'inbound');
   assert.equal(returning[0].hitTimes.size, 0);
+});
+
+test('mixed legacy and hostile projectiles each move exactly once with legacy semantics unchanged', () => {
+  const legacy = { x: 0, y: 0, vx: 100, vy: 50, width: 4, height: 4, lifeMs: 1000, ageMs: 0 };
+  const hostile = hostileProjectile(ATTACK_PRIMITIVE.AIMED, { speed: 100, lifeMs: 1000, size: 8 });
+  hostile.x = 0;
+  hostile.y = 0;
+  hostile.vx = 100;
+  hostile.vy = 50;
+  const projectiles = [legacy, hostile];
+
+  updateProjectiles(projectiles, 100, { x: 0, y: 0, width: 20, height: 20 });
+
+  assert.deepEqual({ x: legacy.x, y: legacy.y, ageMs: legacy.ageMs, lifeMs: legacy.lifeMs }, {
+    x: 10, y: 5, ageMs: 100, lifeMs: 900
+  });
+  assert.deepEqual({ x: hostile.x, y: hostile.y, ageMs: hostile.ageMs, lifeMs: hostile.lifeMs }, {
+    x: 10, y: 5, ageMs: 100, lifeMs: 900
+  });
+});
+
+test('hostile life, explicit expiration, and invalid motion notify once with a reason', () => {
+  const reasons = [];
+  const ended = hostileProjectile(ATTACK_PRIMITIVE.AIMED, { speed: 100, lifeMs: 10, size: 8 });
+  const explicit = hostileProjectile(ATTACK_PRIMITIVE.AIMED, { speed: 100, lifeMs: 1000, size: 8 });
+  explicit.attackEntityId = 'hae-explicit';
+  explicit.expired = true;
+  explicit.expiredReason = 'source-defeated';
+  const expired = hostileProjectile(ATTACK_PRIMITIVE.AIMED, { speed: 100, lifeMs: 1000, size: 8 });
+  expired.attackEntityId = 'hae-expired';
+  expired.expired = true;
+  const invalid = hostileProjectile(ATTACK_PRIMITIVE.AIMED, { speed: 100, lifeMs: 1000, size: 8 });
+  invalid.attackEntityId = 'hae-invalid';
+  invalid.vx = Number.NaN;
+  const projectiles = [ended, explicit, expired, invalid];
+  const onExpire = (entity, reason) => reasons.push([entity.attackEntityId, reason]);
+
+  updateProjectiles(projectiles, 10, { x: 0, y: 0, width: 20, height: 20 }, { onExpire });
+  updateProjectiles(projectiles, 10, { x: 0, y: 0, width: 20, height: 20 }, { onExpire });
+
+  assert.deepEqual(projectiles, []);
+  assert.deepEqual(Object.fromEntries(reasons), {
+    'hae-1': 'life-ended',
+    'hae-explicit': 'source-defeated',
+    'hae-expired': 'expired',
+    'hae-invalid': 'invalid-motion'
+  });
+});
+
+test('split children append after iteration and do not move in their birth frame', () => {
+  const parent = hostileProjectile(ATTACK_PRIMITIVE.SPLIT, {
+    speed: 180,
+    splitAfterMs: 450,
+    childCount: 4,
+    childSpeed: 260,
+    lifeMs: 2200,
+    size: 12
+  });
+  const projectiles = [parent];
+  const expired = [];
+
+  updateProjectiles(projectiles, 450, { x: 0, y: 0, width: 20, height: 20 }, {
+    onExpire: (entity, reason) => expired.push([entity.attackEntityId, reason])
+  });
+
+  assert.equal(projectiles.length, 4);
+  assert.deepEqual(expired, [[parent.attackEntityId, 'split']]);
+  assert.ok(projectiles.every((child) => child.ageMs === 0 && child.lifeMs >= 800));
+  const birthPositions = projectiles.map((child) => ({ x: child.x, y: child.y }));
+
+  updateProjectiles(projectiles, 100, { x: 0, y: 0, width: 20, height: 20 });
+  assert.ok(projectiles.every((child, index) => (
+    child.ageMs === 100
+    && (child.x !== birthPositions[index].x || child.y !== birthPositions[index].y)
+  )));
+});
+
+test('boss transition fade neither moves nor collides and expires at zero', () => {
+  const entity = hostileProjectile(ATTACK_PRIMITIVE.AIMED, { speed: 100, lifeMs: 1000, size: 8 });
+  entity.fadeMs = 100;
+  entity.lifeMs = 0;
+  entity.expiredReason = 'boss-phase-transition';
+  entity.collides = false;
+  const start = { x: entity.x, y: entity.y, ageMs: entity.ageMs, lifeMs: entity.lifeMs };
+  const projectiles = [entity];
+  const reasons = [];
+
+  updateProjectiles(projectiles, 50, { x: 0, y: 0, width: 20, height: 20 }, {
+    onExpire: (expired, reason) => reasons.push([expired, reason])
+  });
+  assert.equal(projectiles.length, 1);
+  assert.deepEqual({ x: entity.x, y: entity.y, ageMs: entity.ageMs, lifeMs: entity.lifeMs }, start);
+  assert.equal(entity.collides, false);
+  assert.equal(entity.fadeMs, 50);
+
+  updateProjectiles(projectiles, 50, { x: 0, y: 0, width: 20, height: 20 }, {
+    onExpire: (expired, reason) => reasons.push([expired, reason])
+  });
+  assert.equal(projectiles.length, 0);
+  assert.equal(reasons.length, 1);
+  assert.equal(reasons[0][0], entity);
+  assert.equal(reasons[0][1], 'boss-phase-transition');
 });

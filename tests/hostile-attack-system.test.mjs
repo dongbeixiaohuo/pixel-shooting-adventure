@@ -10,7 +10,14 @@ import {
 } from '../js/game/hostile-attack-data.js';
 import * as hostileAttackSystem from '../js/game/hostile-attack-system.js';
 
-const { HostileAttackDirector, HostileThreatBudget } = hostileAttackSystem;
+const {
+  HostileAttackDirector,
+  HostileThreatBudget,
+  MAX_HOSTILE_ATTACK_ENTITIES,
+  isFiniteHostileEntity,
+  spawnHostileActionEntities,
+  updateHostileAttackEntity
+} = hostileAttackSystem;
 
 const LOCKED_ATTACK_STATE_KEYS = [
   'castId', 'cooldownMs', 'disabledReason', 'elapsedMs', 'firedActionIndexes',
@@ -104,8 +111,77 @@ function lockedAttackState(cooldownMs = 0) {
   };
 }
 
+function primitiveAction(primitive, params, overrides = {}) {
+  return defineAction({
+    primitive,
+    counterKind: COUNTER_KIND.PARRY,
+    visualKind: `${primitive}-test`,
+    damageShare: 1,
+    maxHits: 1,
+    params,
+    ...overrides
+  });
+}
+
+function spawnFixture(primitive, params, overrides = {}) {
+  const profile = { id: 'direct-profile' };
+  const pattern = {
+    id: 'direct-pattern',
+    threatCost: 1,
+    fullScreen: false,
+    ...overrides.pattern
+  };
+  const source = {
+    id: 'direct-source',
+    x: 700,
+    y: 260,
+    w: 40,
+    h: 40,
+    damage: 100,
+    ...overrides.source
+  };
+  const action = primitiveAction(primitive, params, overrides.action);
+  const state = {
+    castId: 'direct-cast',
+    targetSnapshot: { x: 110, y: 210 },
+    history: [],
+    ...overrides.state
+  };
+  const frame = {
+    projectiles: [],
+    ...overrides.frame
+  };
+  let nextEntityId = overrides.nextEntityId ?? 1;
+  const entities = spawnHostileActionEntities({
+    source,
+    profile,
+    pattern,
+    action,
+    actionIndex: 0,
+    state,
+    frame,
+    allocateEntityId: overrides.allocateEntityId ?? (() => nextEntityId++)
+  });
+  return { action, entities, frame, pattern, profile, source, state };
+}
+
+function angleDelta(left, right) {
+  return Math.atan2(Math.sin(left - right), Math.cos(left - right));
+}
+
+function assertClose(actual, expected, epsilon = 1e-9) {
+  assert.ok(Math.abs(actual - expected) <= epsilon, `${actual} != ${expected}`);
+}
+
 test('attack state uses the locked serializable field names', () => {
-  assert.deepEqual(Object.keys(hostileAttackSystem).sort(), ['HostileAttackDirector', 'HostileThreatBudget']);
+  assert.deepEqual(Object.keys(hostileAttackSystem).sort(), [
+    'HostileAttackDirector',
+    'HostileThreatBudget',
+    'MAX_HOSTILE_ATTACK_ENTITIES',
+    'isFiniteHostileEntity',
+    'spawnHostileActionEntities',
+    'updateHostileAttackEntity'
+  ]);
   const source = sourceFor({ id: 'missing-state' });
   const director = new HostileAttackDirector({ profileLookup: () => null, logger: { warn() {} } });
   director.update(frameFor(source));
@@ -1340,4 +1416,358 @@ test('reservation release is idempotent and reset clears every token', () => {
   assert.equal(budget.reserved, 0);
   assert.equal(budget.fullScreenCastId, null);
   assert.equal(budget.reservations.size, 0);
+});
+
+test('seven projectile primitives spawn finite entities with the locked base schema', () => {
+  const cases = [
+    [ATTACK_PRIMITIVE.AIMED, { speed: 300, lifeMs: 2000, size: 8 }, 1],
+    [ATTACK_PRIMITIVE.SPREAD, { count: 5, spread: Math.PI / 2, speed: 260, lifeMs: 2200, size: 8 }, 5],
+    [ATTACK_PRIMITIVE.RADIAL, { count: 8, gapRadians: 0.8, speed: 230, lifeMs: 2400, size: 8 }, 7],
+    [ATTACK_PRIMITIVE.CURVE, { speed: 240, angularVelocity: 1.4, lifeMs: 2400, size: 9 }, 1],
+    [ATTACK_PRIMITIVE.RETURN, { speed: 280, returnAfterMs: 500, returnSpeed: 340, lifeMs: 1800, size: 10 }, 1],
+    [ATTACK_PRIMITIVE.SPLIT, { speed: 180, splitAfterMs: 450, childCount: 4, childSpeed: 260, lifeMs: 2200, size: 12 }, 1],
+    [ATTACK_PRIMITIVE.HOMING, { speed: 170, turnRate: 2.2, homingMs: 900, lifeMs: 2400, size: 11 }, 1]
+  ];
+
+  for (const [primitive, params, expectedCount] of cases) {
+    const { entities } = spawnFixture(primitive, params);
+    assert.equal(entities.length, expectedCount, primitive);
+    for (const entity of entities) {
+      assert.equal(isFiniteHostileEntity(entity), true, primitive);
+      assert.equal(Number.isFinite(entity.vx), true, primitive);
+      assert.equal(Number.isFinite(entity.vy), true, primitive);
+      assert.deepEqual(entity.trail, [], primitive);
+      assert.deepEqual(
+        LOCKED_ATTACK_ENTITY_KEYS.filter((key) => Object.hasOwn(entity, key)),
+        LOCKED_ATTACK_ENTITY_KEYS,
+        primitive
+      );
+    }
+  }
+});
+
+test('spread angles are symmetric around an exact aimed center line', () => {
+  const { entities, source, state } = spawnFixture(ATTACK_PRIMITIVE.SPREAD, {
+    count: 5,
+    spread: Math.PI / 2,
+    speed: 260,
+    lifeMs: 2200,
+    size: 8
+  });
+  const origin = { x: source.x + source.w / 2, y: source.y + source.h / 2 };
+  const aimedAngle = Math.atan2(state.targetSnapshot.y - origin.y, state.targetSnapshot.x - origin.x);
+  const angles = entities.map((entity) => Math.atan2(entity.vy, entity.vx));
+
+  assertClose(angleDelta(angles[2], aimedAngle), 0);
+  assertClose(angleDelta(angles[0], aimedAngle), -Math.PI / 4);
+  assertClose(angleDelta(angles[4], aimedAngle), Math.PI / 4);
+  assertClose(angleDelta(angles[0], aimedAngle), -angleDelta(angles[4], aimedAngle));
+  assertClose(angleDelta(angles[1], aimedAngle), -angleDelta(angles[3], aimedAngle));
+});
+
+test('radial gap removes the unique index nearest the target while retaining uniform slots', () => {
+  const { entities, source, state } = spawnFixture(ATTACK_PRIMITIVE.RADIAL, {
+    count: 8,
+    gapRadians: 0.8,
+    speed: 230,
+    lifeMs: 2400,
+    size: 8
+  });
+  const origin = { x: source.x + source.w / 2, y: source.y + source.h / 2 };
+  const targetAngle = Math.atan2(state.targetSnapshot.y - origin.y, state.targetSnapshot.x - origin.x);
+  const removedIndex = Array.from({ length: 8 }, (_, index) => index).reduce((best, index) => (
+    Math.abs(angleDelta(index * Math.PI / 4, targetAngle))
+      < Math.abs(angleDelta(best * Math.PI / 4, targetAngle)) ? index : best
+  ), 0);
+  const expectedIndexes = Array.from({ length: 8 }, (_, index) => index).filter((index) => index !== removedIndex);
+  const actualIndexes = entities.map((entity) => {
+    const angle = Math.atan2(entity.vy, entity.vx);
+    return Array.from({ length: 8 }, (_, index) => index).reduce((best, index) => (
+      Math.abs(angleDelta(index * Math.PI / 4, angle))
+        < Math.abs(angleDelta(best * Math.PI / 4, angle)) ? index : best
+    ), 0);
+  });
+
+  assert.deepEqual(actualIndexes, expectedIndexes);
+  assert.equal(new Set(actualIndexes).size, 7);
+  for (const [entityIndex, slotIndex] of actualIndexes.entries()) {
+    assertClose(angleDelta(Math.atan2(entities[entityIndex].vy, entities[entityIndex].vx), slotIndex * Math.PI / 4), 0);
+  }
+});
+
+test('entity and future split hit slots share one bounded action damage budget', () => {
+  const spread = spawnFixture(ATTACK_PRIMITIVE.SPREAD, {
+    count: 5,
+    spread: 1,
+    speed: 260,
+    lifeMs: 2200,
+    size: 8
+  }, {
+    source: { damage: 120 },
+    action: { damageShare: 0.75, maxHits: 2 }
+  }).entities;
+  assertClose(spread.reduce((sum, entity) => sum + entity.damagePerHit * entity.remainingHits, 0), 90);
+  assert.ok(spread.every((entity) => entity.plannedEntityCount === spread.length));
+
+  const radial = spawnFixture(ATTACK_PRIMITIVE.RADIAL, {
+    count: 8,
+    gapRadians: 0.8,
+    speed: 230,
+    lifeMs: 2400,
+    size: 8
+  }, {
+    source: { damage: 120 },
+    action: { damageShare: 0.75, maxHits: 2 }
+  }).entities;
+  assertClose(radial.reduce((sum, entity) => sum + entity.damagePerHit * entity.remainingHits, 0), 90);
+  assert.ok(radial.every((entity) => entity.plannedEntityCount === radial.length));
+
+  const split = spawnFixture(ATTACK_PRIMITIVE.SPLIT, {
+    speed: 180,
+    splitAfterMs: 450,
+    childCount: 4,
+    childSpeed: 260,
+    lifeMs: 2200,
+    size: 12
+  }, {
+    source: { damage: 120 },
+    action: { damageShare: 0.75, maxHits: 2 }
+  }).entities[0];
+  const children = updateHostileAttackEntity(split, 450, { x: 0, y: 0, width: 20, height: 20 });
+  const allSplitEntities = [split, ...children];
+  assert.equal(split.plannedEntityCount, 5);
+  assert.ok(children.every((child) => child.damagePerHit === split.damagePerHit));
+  assertClose(allSplitEntities.reduce((sum, entity) => sum + entity.damagePerHit * entity.remainingHits, 0), 90);
+
+  const dodge = spawnFixture(ATTACK_PRIMITIVE.AIMED, {
+    speed: 300,
+    lifeMs: 2000,
+    size: 8
+  }, { action: { counterKind: COUNTER_KIND.DODGE } }).entities[0];
+  assert.equal(dodge.parryable, false);
+});
+
+test('curve, return, split, and homing updates are deterministic and one-shot', () => {
+  const curve = spawnFixture(ATTACK_PRIMITIVE.CURVE, {
+    speed: 240,
+    angularVelocity: 1.4,
+    lifeMs: 2400,
+    size: 9
+  }).entities[0];
+  const curveSpeed = Math.hypot(curve.vx, curve.vy);
+  const curveVy = curve.vy;
+  updateHostileAttackEntity(curve, 500, { x: 0, y: 0, width: 20, height: 20 });
+  assert.notEqual(curve.vy, curveVy);
+  assertClose(Math.hypot(curve.vx, curve.vy), curveSpeed, 1e-7);
+
+  const returning = spawnFixture(ATTACK_PRIMITIVE.RETURN, {
+    speed: 280,
+    returnAfterMs: 500,
+    returnSpeed: 340,
+    lifeMs: 1800,
+    size: 10
+  }).entities[0];
+  updateHostileAttackEntity(returning, 499, { x: 0, y: 0, width: 20, height: 20 });
+  updateHostileAttackEntity(returning, 1, { x: 0, y: 0, width: 20, height: 20 });
+  assert.equal(returning.motionPhase, 'return');
+  assertClose(Math.hypot(returning.vx, returning.vy), 340, 1e-7);
+  const returnAngle = Math.atan2(returning.vy, returning.vx);
+  updateHostileAttackEntity(returning, 100, { x: 9999, y: 9999, width: 20, height: 20 });
+  assert.equal(returning.motionPhase, 'return');
+  assertClose(angleDelta(Math.atan2(returning.vy, returning.vx), returnAngle), 0);
+
+  const splitting = spawnFixture(ATTACK_PRIMITIVE.SPLIT, {
+    speed: 180,
+    splitAfterMs: 450,
+    childCount: 4,
+    childSpeed: 260,
+    lifeMs: 2200,
+    size: 12
+  }).entities[0];
+  const children = updateHostileAttackEntity(splitting, 450, { x: 0, y: 0, width: 20, height: 20 });
+  assert.equal(children.length, 4);
+  assert.equal(splitting.splitDone, true);
+  assert.equal(splitting.expired, true);
+  assert.equal(splitting.expiredReason, 'split');
+  assert.deepEqual(updateHostileAttackEntity(splitting, 450, { x: 0, y: 0, width: 20, height: 20 }), []);
+  assert.deepEqual(children.map((child) => child.attackEntityId), [
+    `${splitting.attackEntityId}-child-0`,
+    `${splitting.attackEntityId}-child-1`,
+    `${splitting.attackEntityId}-child-2`,
+    `${splitting.attackEntityId}-child-3`
+  ]);
+  assert.ok(children.every((child) => child.primitive === ATTACK_PRIMITIVE.AIMED && child.trail.length === 0));
+  assert.ok(children.every((child) => !Object.hasOwn(child, 'expiredReason')));
+
+  const homing = spawnFixture(ATTACK_PRIMITIVE.HOMING, {
+    speed: 170,
+    turnRate: 2.2,
+    homingMs: 900,
+    lifeMs: 2400,
+    size: 11
+  }).entities[0];
+  const homingSpeed = Math.hypot(homing.vx, homing.vy);
+  updateHostileAttackEntity(homing, 2000, { x: 900, y: 500, width: 20, height: 20 });
+  assert.equal(homing.homingMs, 0);
+  assertClose(Math.hypot(homing.vx, homing.vy), homingSpeed, 1e-7);
+  const homingAngle = Math.atan2(homing.vy, homing.vx);
+  updateHostileAttackEntity(homing, 100, { x: -900, y: -500, width: 20, height: 20 });
+  assertClose(angleDelta(Math.atan2(homing.vy, homing.vx), homingAngle), 0);
+});
+
+test('hostile update bounds trails and rejects invalid motion without producing NaN', () => {
+  const entity = spawnFixture(ATTACK_PRIMITIVE.AIMED, {
+    speed: 300,
+    lifeMs: 2000,
+    size: 8
+  }).entities[0];
+  for (let index = 0; index < 20; index += 1) {
+    updateHostileAttackEntity(entity, 80, { x: 0, y: 0, width: 20, height: 20 });
+  }
+  assert.equal(entity.trail.length, 12);
+
+  entity.vx = Number.NaN;
+  assert.equal(isFiniteHostileEntity(entity), false);
+  assert.deepEqual(updateHostileAttackEntity(entity, 16, { x: 0, y: 0, width: 20, height: 20 }), []);
+  assert.equal(entity.expired, true);
+  assert.equal(entity.expiredReason, 'invalid-motion');
+  assert.equal(entity.collides, false);
+  assert.equal(Number.isNaN(entity.x), false);
+});
+
+test('hard cap reserves full spread and future split multiplicity without consuming IDs', () => {
+  assert.equal(MAX_HOSTILE_ATTACK_ENTITIES, 160);
+  const live = Array.from({ length: 156 }, (_, index) => ({
+    attackEntityId: `live-${index}`,
+    hostileAttack: true,
+    removed: false
+  }));
+  let allocated = 0;
+  const spreadBlocked = spawnFixture(ATTACK_PRIMITIVE.SPREAD, {
+    count: 5,
+    spread: 1,
+    speed: 260,
+    lifeMs: 2200,
+    size: 8
+  }, {
+    frame: { projectiles: live },
+    allocateEntityId: () => { allocated += 1; return allocated; }
+  }).entities;
+  assert.equal(spreadBlocked, null);
+  assert.equal(allocated, 0);
+
+  const splitBlocked = spawnFixture(ATTACK_PRIMITIVE.SPLIT, {
+    speed: 180,
+    splitAfterMs: 450,
+    childCount: 4,
+    childSpeed: 260,
+    lifeMs: 2200,
+    size: 12
+  }, {
+    frame: { projectiles: live },
+    allocateEntityId: () => { allocated += 1; return allocated; }
+  }).entities;
+  assert.equal(splitBlocked, null);
+  assert.equal(allocated, 0);
+
+  const atCapacity = live.slice(0, 155);
+  assert.equal(spawnFixture(ATTACK_PRIMITIVE.SPREAD, {
+    count: 5,
+    spread: 1,
+    speed: 260,
+    lifeMs: 2200,
+    size: 8
+  }, { frame: { projectiles: atCapacity } }).entities.length, 5);
+  assert.equal(spawnFixture(ATTACK_PRIMITIVE.SPLIT, {
+    speed: 180,
+    splitAfterMs: 450,
+    childCount: 4,
+    childSpeed: 260,
+    lifeMs: 2200,
+    size: 12
+  }, { frame: { projectiles: atCapacity } }).entities.length, 1);
+});
+
+test('director retries a capped action without marking it fired or consuming its entity ID', () => {
+  const action = primitiveAction(ATTACK_PRIMITIVE.SPREAD, {
+    count: 5,
+    spread: 1,
+    speed: 260,
+    lifeMs: 2200,
+    size: 8
+  });
+  const pattern = definePattern({
+    id: 'capped-spread',
+    telegraphMs: 550,
+    recoverMs: 700,
+    threatCost: 1,
+    actions: [action]
+  });
+  const profile = attackProfile({ id: 'capped-spread-profile', initialCooldownMs: 0, patterns: [pattern] });
+  const source = sourceFor(profile);
+  const live = Array.from({ length: 160 }, (_, index) => ({
+    attackEntityId: `live-${index}`,
+    hostileAttack: true,
+    removed: false
+  }));
+  const frame = frameFor(source, { deltaMs: 0, projectiles: live });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  frame.deltaMs = 550;
+  director.update(frame);
+  assert.equal(source.attackState.phase, 'release');
+  assert.deepEqual(source.attackState.firedActionIndexes, []);
+  assert.equal(director.nextEntityId, 1);
+
+  frame.projectiles.length = 0;
+  frame.deltaMs = 0;
+  director.update(frame);
+  assert.equal(frame.projectiles.length, 5);
+  assert.deepEqual(source.attackState.firedActionIndexes, [0]);
+  assert.equal(director.nextEntityId, 6);
+});
+
+test('primitive scalar validation throws directly and is isolated by the director', () => {
+  const invalidCases = [
+    [ATTACK_PRIMITIVE.AIMED, { speed: Number.NaN, lifeMs: 2000, size: 8 }],
+    [ATTACK_PRIMITIVE.SPREAD, { count: 0, spread: 1, speed: 260, lifeMs: 2200, size: 8 }],
+    [ATTACK_PRIMITIVE.SPREAD, { count: 1.5, spread: 1, speed: 260, lifeMs: 2200, size: 8 }],
+    [ATTACK_PRIMITIVE.SPREAD, { count: 161, spread: 1, speed: 260, lifeMs: 2200, size: 8 }],
+    [ATTACK_PRIMITIVE.RADIAL, { count: 8, gapRadians: Number.POSITIVE_INFINITY, speed: 230, lifeMs: 2400, size: 8 }],
+    [ATTACK_PRIMITIVE.CURVE, { speed: 240, angularVelocity: Number.NaN, lifeMs: 2400, size: 9 }],
+    [ATTACK_PRIMITIVE.RETURN, { speed: 280, returnAfterMs: Number.NaN, returnSpeed: 340, lifeMs: 1800, size: 10 }],
+    [ATTACK_PRIMITIVE.SPLIT, { speed: 180, splitAfterMs: 450, childCount: 0, childSpeed: 260, lifeMs: 2200, size: 12 }],
+    [ATTACK_PRIMITIVE.SPLIT, { speed: 180, splitAfterMs: 450, childCount: 160, childSpeed: 260, lifeMs: 2200, size: 12 }],
+    [ATTACK_PRIMITIVE.HOMING, { speed: 170, turnRate: Number.NaN, homingMs: 900, lifeMs: 2400, size: 11 }]
+  ];
+
+  for (const [primitive, params] of invalidCases) {
+    assert.throws(() => spawnFixture(primitive, params), TypeError, primitive);
+  }
+
+  const invalidAction = primitiveAction(ATTACK_PRIMITIVE.SPLIT, {
+    speed: 180,
+    splitAfterMs: 450,
+    childCount: 160,
+    childSpeed: 260,
+    lifeMs: 2200,
+    size: 12
+  });
+  const pattern = definePattern({
+    id: 'invalid-split',
+    telegraphMs: 550,
+    recoverMs: 700,
+    threatCost: 1,
+    actions: [invalidAction]
+  });
+  const profile = attackProfile({ id: 'invalid-split-profile', initialCooldownMs: 0, patterns: [pattern] });
+  const source = sourceFor(profile);
+  const frame = frameFor(source, { deltaMs: 0 });
+  const director = new HostileAttackDirector({ profileLookup: () => profile, logger: { warn() {} } });
+  director.update(frame);
+  frame.deltaMs = 550;
+  director.update(frame);
+  assert.equal(source.attackState.disabledReason, 'invalid-profile');
+  assert.deepEqual(frame.projectiles, []);
 });

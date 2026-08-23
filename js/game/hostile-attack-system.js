@@ -4,6 +4,10 @@ import { clamp, normalize } from '../core/math.js';
 const ATTACK_PRIMITIVES = new Set(Object.values(ATTACK_PRIMITIVE));
 const COUNTER_KINDS = new Set(Object.values(COUNTER_KIND));
 
+export const MAX_HOSTILE_ATTACK_ENTITIES = 160;
+
+let nextStandaloneEntityId = 1;
+
 export class HostileThreatBudget {
   constructor() {
     this.limit = THREAT_LIMITS.normal;
@@ -266,6 +270,399 @@ function triggerReady(pattern) {
   return pattern.trigger?.type === 'cooldown';
 }
 
+function requireFiniteParams(params, names, primitive) {
+  for (const name of names) {
+    if (!Number.isFinite(params[name])) {
+      throw new TypeError(`Non-finite ${primitive} hostile attack parameter: ${name}`);
+    }
+  }
+}
+
+function requireBoundedCount(value, name, maximum = MAX_HOSTILE_ATTACK_ENTITIES) {
+  if (!Number.isInteger(value) || value < 1 || value > maximum) {
+    throw new TypeError(`${name} must be a bounded positive integer`);
+  }
+}
+
+function normalizedPrimitiveParams(action) {
+  const params = action.params ?? {};
+  const normalized = {
+    ...params,
+    speed: params.speed ?? 0,
+    lifeMs: params.lifeMs ?? 1800,
+    size: params.size ?? 8
+  };
+  requireFiniteParams(normalized, ['speed', 'lifeMs', 'size'], action.primitive);
+
+  if (action.primitive === ATTACK_PRIMITIVE.SPREAD) {
+    requireBoundedCount(normalized.count, 'spread.count');
+    requireFiniteParams(normalized, ['spread'], action.primitive);
+  } else if (action.primitive === ATTACK_PRIMITIVE.RADIAL) {
+    requireBoundedCount(normalized.count, 'radial.count');
+    normalized.gapRadians ??= 0;
+    requireFiniteParams(normalized, ['gapRadians'], action.primitive);
+  } else if (action.primitive === ATTACK_PRIMITIVE.CURVE) {
+    requireFiniteParams(normalized, ['angularVelocity'], action.primitive);
+  } else if (action.primitive === ATTACK_PRIMITIVE.RETURN) {
+    requireFiniteParams(normalized, ['returnAfterMs', 'returnSpeed'], action.primitive);
+  } else if (action.primitive === ATTACK_PRIMITIVE.SPLIT) {
+    requireBoundedCount(normalized.childCount, 'split.childCount', MAX_HOSTILE_ATTACK_ENTITIES - 1);
+    requireFiniteParams(normalized, ['splitAfterMs', 'childSpeed'], action.primitive);
+  } else if (action.primitive === ATTACK_PRIMITIVE.HOMING) {
+    requireFiniteParams(normalized, ['turnRate', 'homingMs'], action.primitive);
+  }
+  return normalized;
+}
+
+function estimateActionEntityCount(action, state, params) {
+  const targetCount = params.targetMode === 'history'
+    ? Math.max(1, Math.min(3, state.history?.length ?? 0))
+    : 1;
+  const originCount = params.originMode === 'charge_trail'
+    ? 8
+    : params.originMode === 'charge_turns' ? 3 : 1;
+  const mirroredCount = params.mirroredPair ? 2 : 1;
+  if (action.primitive === ATTACK_PRIMITIVE.SPREAD) {
+    return params.count * targetCount * originCount;
+  }
+  if (action.primitive === ATTACK_PRIMITIVE.RADIAL) {
+    return Math.max(0, params.count - (params.gapRadians > 0 ? 1 : 0)) * originCount;
+  }
+  if (action.primitive === ATTACK_PRIMITIVE.SPLIT) {
+    return 1 + params.childCount;
+  }
+  return targetCount * originCount * mirroredCount;
+}
+
+function directionFromAngle(angle) {
+  return { x: Math.cos(angle), y: Math.sin(angle) };
+}
+
+function createBaseEntity(context, angle) {
+  const { source, profile, pattern, action, actionIndex, state, origin, targetSnapshot, params, allocateEntityId } = context;
+  const size = clamp(params.size, 1, 96);
+  const speed = clamp(params.speed, 0, 2000);
+  const lifeMs = clamp(params.lifeMs, 1, 10000);
+  const direction = directionFromAngle(angle);
+  return {
+    owner: 'enemy',
+    hostileAttack: true,
+    attackEntityId: `hae-${allocateEntityId()}`,
+    sourceId: source.id,
+    castId: state.castId,
+    profileId: profile.id,
+    patternId: pattern.id,
+    actionIndex,
+    primitive: action.primitive,
+    counterKind: action.counterKind,
+    visualKind: action.visualKind,
+    parryable: action.counterKind === COUNTER_KIND.PARRY,
+    consumeOnHit: true,
+    collides: true,
+    damage: 0,
+    damagePerHit: 0,
+    remainingHits: action.maxHits,
+    plannedEntityCount: 0,
+    hitCooldownMs: 0,
+    nextPlayerHitMs: 0,
+    x: origin.x - size / 2,
+    y: origin.y - size / 2,
+    width: size,
+    height: size,
+    vx: direction.x * speed,
+    vy: direction.y * speed,
+    ageMs: 0,
+    lifeMs,
+    sourceSnapshot: { ...origin },
+    targetSnapshot: { ...targetSnapshot },
+    params: { ...action.params },
+    trail: [],
+    collisionShapes: [],
+    threatCost: pattern.threatCost,
+    fullScreen: pattern.fullScreen,
+    removed: false
+  };
+}
+
+function aimedAngle(context) {
+  return Math.atan2(
+    context.targetSnapshot.y - context.origin.y,
+    context.targetSnapshot.x - context.origin.x
+  );
+}
+
+function spawnAimedEntities(context) {
+  return [createBaseEntity(context, aimedAngle(context))];
+}
+
+function spawnSpreadEntities(context) {
+  const baseAngle = aimedAngle(context);
+  const denominator = Math.max(1, context.params.count - 1);
+  return Array.from({ length: context.params.count }, (_, index) => createBaseEntity(
+    context,
+    baseAngle + (index - (context.params.count - 1) / 2) * context.params.spread / denominator
+  ));
+}
+
+function spawnRadialEntities(context) {
+  const targetAngle = aimedAngle(context);
+  let gapIndex = -1;
+  if (context.params.gapRadians > 0) {
+    let nearest = Infinity;
+    for (let index = 0; index < context.params.count; index += 1) {
+      const angle = index * Math.PI * 2 / context.params.count;
+      const difference = Math.abs(Math.atan2(Math.sin(angle - targetAngle), Math.cos(angle - targetAngle)));
+      if (difference < nearest) {
+        nearest = difference;
+        gapIndex = index;
+      }
+    }
+  }
+  const entities = [];
+  for (let index = 0; index < context.params.count; index += 1) {
+    if (index === gapIndex) continue;
+    entities.push(createBaseEntity(context, index * Math.PI * 2 / context.params.count));
+  }
+  return entities;
+}
+
+function spawnCurveEntities(context) {
+  return spawnAimedEntities(context).map((entity) => ({
+    ...entity,
+    angularVelocity: context.params.angularVelocity
+  }));
+}
+
+function spawnReturnEntities(context) {
+  return spawnAimedEntities(context).map((entity) => ({
+    ...entity,
+    returnAfterMs: context.params.returnAfterMs,
+    returnSpeed: context.params.returnSpeed,
+    motionPhase: 'outbound'
+  }));
+}
+
+function spawnSplitEntities(context) {
+  return spawnAimedEntities(context).map((entity) => ({
+    ...entity,
+    splitAfterMs: context.params.splitAfterMs,
+    childCount: context.params.childCount,
+    childSpeed: context.params.childSpeed,
+    splitDone: false
+  }));
+}
+
+function spawnHomingEntities(context) {
+  return spawnAimedEntities(context).map((entity) => ({
+    ...entity,
+    turnRate: context.params.turnRate,
+    homingMs: context.params.homingMs
+  }));
+}
+
+function allocateActionDamage(entities, damageBudget, maxHits, futureChildCount = 0) {
+  const plannedEntityCount = entities.length + futureChildCount;
+  const damagePerHit = plannedEntityCount > 0
+    ? Math.max(0, damageBudget) / (plannedEntityCount * maxHits)
+    : 0;
+  if (!Number.isFinite(damagePerHit)) throw new TypeError('Non-finite hostile attack damage');
+  for (const entity of entities) {
+    entity.damage = damagePerHit;
+    entity.damagePerHit = damagePerHit;
+    entity.remainingHits = maxHits;
+    entity.plannedEntityCount = plannedEntityCount;
+  }
+}
+
+export function spawnHostileActionEntities(input) {
+  const { source, profile, pattern, action, actionIndex, state, frame } = input;
+  const params = normalizedPrimitiveParams(action);
+  const plannedCount = estimateActionEntityCount(action, state, params);
+  const configuredCap = Number.isFinite(frame.hostileEntityCap)
+    ? clamp(frame.hostileEntityCap, 0, MAX_HOSTILE_ATTACK_ENTITIES)
+    : MAX_HOSTILE_ATTACK_ENTITIES;
+  const activeCount = frame.projectiles.filter((entity) => entity.hostileAttack && !entity.removed).length;
+  if (activeCount + plannedCount > configuredCap) return null;
+
+  const origin = getCenter(source);
+  const targetSnapshot = { ...state.targetSnapshot };
+  if (![source.damage, origin.x, origin.y, targetSnapshot.x, targetSnapshot.y].every(Number.isFinite)) {
+    throw new TypeError('Non-finite hostile attack entity input');
+  }
+  const context = {
+    source,
+    profile,
+    pattern,
+    action,
+    actionIndex,
+    state,
+    frame,
+    params,
+    origin,
+    targetSnapshot,
+    allocateEntityId: input.allocateEntityId ?? (() => nextStandaloneEntityId++)
+  };
+  let entities;
+  if (action.primitive === ATTACK_PRIMITIVE.AIMED) entities = spawnAimedEntities(context);
+  else if (action.primitive === ATTACK_PRIMITIVE.SPREAD) entities = spawnSpreadEntities(context);
+  else if (action.primitive === ATTACK_PRIMITIVE.RADIAL) entities = spawnRadialEntities(context);
+  else if (action.primitive === ATTACK_PRIMITIVE.CURVE) entities = spawnCurveEntities(context);
+  else if (action.primitive === ATTACK_PRIMITIVE.RETURN) entities = spawnReturnEntities(context);
+  else if (action.primitive === ATTACK_PRIMITIVE.SPLIT) entities = spawnSplitEntities(context);
+  else if (action.primitive === ATTACK_PRIMITIVE.HOMING) entities = spawnHomingEntities(context);
+  else return [];
+
+  allocateActionDamage(
+    entities,
+    source.damage * action.damageShare,
+    action.maxHits,
+    action.primitive === ATTACK_PRIMITIVE.SPLIT ? params.childCount : 0
+  );
+  return entities;
+}
+
+export function isFiniteHostileEntity(entity) {
+  return [entity?.x, entity?.y, entity?.vx, entity?.vy, entity?.lifeMs, entity?.ageMs].every(Number.isFinite);
+}
+
+function expireInvalidMotion(entity) {
+  entity.expired = true;
+  entity.expiredReason = 'invalid-motion';
+  entity.collides = false;
+}
+
+function rotateVelocity(entity, angle) {
+  const cosine = Math.cos(angle);
+  const sine = Math.sin(angle);
+  const vx = entity.vx * cosine - entity.vy * sine;
+  const vy = entity.vx * sine + entity.vy * cosine;
+  entity.vx = vx;
+  entity.vy = vy;
+}
+
+function createSplitChildren(parent) {
+  const lifeMs = Math.max(800, parent.lifeMs);
+  return Array.from({ length: parent.childCount }, (_, index) => {
+    const angle = index * Math.PI * 2 / parent.childCount;
+    const direction = directionFromAngle(angle);
+    const child = {
+      ...parent,
+      attackEntityId: `${parent.attackEntityId}-child-${index}`,
+      primitive: ATTACK_PRIMITIVE.AIMED,
+      x: parent.x,
+      y: parent.y,
+      vx: direction.x * parent.childSpeed,
+      vy: direction.y * parent.childSpeed,
+      ageMs: 0,
+      lifeMs,
+      params: { ...parent.params, speed: parent.childSpeed },
+      trail: [],
+      collisionShapes: [],
+      splitDone: true,
+      expired: false,
+      collides: true,
+      removed: false
+    };
+    delete child.expiredReason;
+    return child;
+  });
+}
+
+function updateHostileTrail(entity, start, startAgeMs, endAgeMs) {
+  const firstSampleAge = Math.floor(startAgeMs / 80) * 80 + 80;
+  for (let sampleAge = firstSampleAge; sampleAge <= endAgeMs; sampleAge += 80) {
+    const progress = (sampleAge - startAgeMs) / Math.max(1, endAgeMs - startAgeMs);
+    entity.trail.push({
+      x: start.x + (entity.x - start.x) * progress,
+      y: start.y + (entity.y - start.y) * progress
+    });
+  }
+  while (entity.trail.length > 12) entity.trail.shift();
+}
+
+export function updateHostileAttackEntity(entity, deltaMs, player) {
+  if (entity.expired) return [];
+  const elapsedMs = normalizeDeltaMs(deltaMs);
+  if (entity.fadeMs !== undefined) {
+    if (!Number.isFinite(entity.fadeMs)) {
+      expireInvalidMotion(entity);
+      return [];
+    }
+    entity.collides = false;
+    entity.fadeMs = Math.max(0, entity.fadeMs - elapsedMs);
+    if (entity.fadeMs === 0) {
+      entity.expired = true;
+      entity.expiredReason ??= 'expired';
+    }
+    return [];
+  }
+  if (!isFiniteHostileEntity(entity)) {
+    expireInvalidMotion(entity);
+    return [];
+  }
+
+  const start = { x: entity.x, y: entity.y };
+  const startAgeMs = entity.ageMs;
+  entity.ageMs += elapsedMs;
+  entity.lifeMs -= elapsedMs;
+  const seconds = elapsedMs / 1000;
+
+  if (entity.primitive === ATTACK_PRIMITIVE.CURVE) {
+    rotateVelocity(entity, entity.angularVelocity * seconds);
+  } else if (
+    entity.primitive === ATTACK_PRIMITIVE.RETURN
+    && entity.motionPhase !== 'return'
+    && entity.ageMs >= entity.returnAfterMs
+  ) {
+    const direction = normalize({
+      x: entity.sourceSnapshot.x - (entity.x + entity.width / 2),
+      y: entity.sourceSnapshot.y - (entity.y + entity.height / 2)
+    });
+    entity.vx = direction.x * entity.returnSpeed;
+    entity.vy = direction.y * entity.returnSpeed;
+    entity.motionPhase = 'return';
+  } else if (entity.primitive === ATTACK_PRIMITIVE.HOMING && entity.homingMs > 0) {
+    const activeMs = Math.min(elapsedMs, entity.homingMs);
+    const center = getCenter(entity);
+    const playerCenter = getCenter(player ?? { x: center.x, y: center.y });
+    const currentAngle = Math.atan2(entity.vy, entity.vx);
+    const desiredAngle = Math.atan2(playerCenter.y - center.y, playerCenter.x - center.x);
+    const difference = Math.atan2(Math.sin(desiredAngle - currentAngle), Math.cos(desiredAngle - currentAngle));
+    const turn = clamp(difference, -entity.turnRate * activeMs / 1000, entity.turnRate * activeMs / 1000);
+    rotateVelocity(entity, turn);
+    entity.homingMs = Math.max(0, entity.homingMs - elapsedMs);
+  }
+
+  if (entity.primitive === ATTACK_PRIMITIVE.SPLIT && !entity.splitDone && entity.ageMs >= entity.splitAfterMs) {
+    entity.splitDone = true;
+    entity.expired = true;
+    entity.expiredReason = 'split';
+    entity.collides = false;
+    return createSplitChildren(entity);
+  }
+  if (!isFiniteHostileEntity(entity)) {
+    expireInvalidMotion(entity);
+    return [];
+  }
+  if (entity.lifeMs <= 0) {
+    entity.expired = true;
+    entity.expiredReason ??= 'life-ended';
+    entity.collides = false;
+    return [];
+  }
+
+  const nextX = entity.x + entity.vx * seconds;
+  const nextY = entity.y + entity.vy * seconds;
+  if (!Number.isFinite(nextX) || !Number.isFinite(nextY)) {
+    expireInvalidMotion(entity);
+    return [];
+  }
+  entity.x = nextX;
+  entity.y = nextY;
+  updateHostileTrail(entity, start, startAgeMs, entity.ageMs);
+  return [];
+}
+
 export class HostileAttackDirector {
   constructor(options = {}) {
     this.logger = options.logger ?? console;
@@ -449,7 +846,16 @@ export class HostileAttackDirector {
           state.firedActionIndexes.push(index);
           continue;
         }
-        const entities = this.spawnHostileActionEntities({ source, profile, pattern, action, actionIndex: index, state, frame });
+        const entities = spawnHostileActionEntities({
+          source,
+          profile,
+          pattern,
+          action,
+          actionIndex: index,
+          state,
+          frame,
+          allocateEntityId: () => this.nextEntityId++
+        });
         if (entities === null) break;
         frame.projectiles.push(...entities);
         state.firedActionIndexes.push(index);
@@ -464,72 +870,6 @@ export class HostileAttackDirector {
     if (state.phase === 'recover' && state.elapsedMs >= pattern.recoverMs) {
       this.finishCast(source, state, profile, pattern);
     }
-  }
-
-  spawnHostileActionEntities({ source, profile, pattern, action, actionIndex, state, frame }) {
-    if (action.primitive !== ATTACK_PRIMITIVE.AIMED) return [];
-    const cap = Number.isFinite(frame.hostileEntityCap) ? Math.max(0, frame.hostileEntityCap) : Infinity;
-    const liveHostileCount = frame.projectiles.filter((entity) => entity.hostileAttack && !entity.removed).length;
-    if (liveHostileCount >= cap) return null;
-
-    const origin = getCenter(source);
-    const targetSnapshot = Object.freeze({ ...state.targetSnapshot });
-    const rawSize = action.params.size ?? 8;
-    const rawSpeed = action.params.speed ?? 0;
-    const rawLifeMs = action.params.lifeMs ?? 1800;
-    if (![source.damage, origin.x, origin.y, targetSnapshot.x, targetSnapshot.y, rawSize, rawSpeed, rawLifeMs]
-      .every(Number.isFinite)) {
-      throw new TypeError('Non-finite aimed hostile attack entity input');
-    }
-    const direction = normalize({
-      x: targetSnapshot.x - origin.x,
-      y: targetSnapshot.y - origin.y
-    });
-    const size = clamp(rawSize, 1, 96);
-    const speed = clamp(rawSpeed, 0, 2000);
-    const lifeMs = clamp(rawLifeMs, 1, 10000);
-    const plannedEntityCount = 1;
-    const damagePerHit = Math.max(0, (source.damage ?? 0) * action.damageShare)
-      / (plannedEntityCount * action.maxHits);
-    if (!Number.isFinite(damagePerHit)) throw new TypeError('Non-finite aimed hostile attack damage');
-    return [{
-      owner: 'enemy',
-      hostileAttack: true,
-      attackEntityId: `hae-${this.nextEntityId++}`,
-      sourceId: source.id,
-      castId: state.castId,
-      profileId: profile.id,
-      patternId: pattern.id,
-      actionIndex,
-      primitive: action.primitive,
-      counterKind: action.counterKind,
-      visualKind: action.visualKind,
-      parryable: action.counterKind === COUNTER_KIND.PARRY,
-      consumeOnHit: true,
-      collides: true,
-      damage: damagePerHit,
-      damagePerHit,
-      remainingHits: action.maxHits,
-      plannedEntityCount,
-      hitCooldownMs: 0,
-      nextPlayerHitMs: 0,
-      x: origin.x - size / 2,
-      y: origin.y - size / 2,
-      width: size,
-      height: size,
-      vx: direction.x * speed,
-      vy: direction.y * speed,
-      ageMs: 0,
-      lifeMs,
-      sourceSnapshot: getCenter(source),
-      targetSnapshot,
-      params: action.params,
-      trail: [],
-      collisionShapes: [],
-      threatCost: pattern.threatCost,
-      fullScreen: pattern.fullScreen,
-      removed: false
-    }];
   }
 
   finishCast(source, state, profile, pattern) {

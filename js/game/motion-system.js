@@ -1,8 +1,14 @@
 import { clamp, distance, normalize } from '../core/math.js';
+import { isFiniteHostileEntity, updateHostileAttackEntity } from './hostile-attack-system.js';
 import { WORLD } from './world-data.js';
 
 export function updateProjectiles(projectiles, deltaMs, player, options = {}) {
+  const hostileChildren = [];
   for (const projectile of projectiles) {
+    if (projectile.hostileAttack) {
+      hostileChildren.push(...updateHostileAttackEntity(projectile, deltaMs, player, options));
+      continue;
+    }
     projectile.ageMs += deltaMs;
 
     applyHoming(projectile, deltaMs, options.targets ?? []);
@@ -31,6 +37,20 @@ export function updateProjectiles(projectiles, deltaMs, player, options = {}) {
   }
 
   for (let i = projectiles.length - 1; i >= 0; i -= 1) {
+    if (projectiles[i].hostileAttack) {
+      const projectile = projectiles[i];
+      const fading = Number.isFinite(projectile.fadeMs) && projectile.fadeMs > 0;
+      if (!fading && (!isFiniteHostileEntity(projectile) || projectile.expired || projectile.lifeMs <= 0)) {
+        if (!projectile.expireNotified) {
+          projectile.expireNotified = true;
+          projectile.removed = true;
+          const reason = projectile.expiredReason ?? (projectile.lifeMs <= 0 ? 'life-ended' : 'expired');
+          options.onExpire?.(projectile, reason);
+        }
+        projectiles.splice(i, 1);
+      }
+      continue;
+    }
     if (!shouldKeepProjectile(projectiles[i])) {
       const projectile = projectiles[i];
       if (!projectile.expireNotified) {
@@ -44,6 +64,7 @@ export function updateProjectiles(projectiles, deltaMs, player, options = {}) {
       projectiles.splice(i, 1);
     }
   }
+  projectiles.push(...hostileChildren);
 }
 
 function updateVisualMotion(projectile, progress) {
