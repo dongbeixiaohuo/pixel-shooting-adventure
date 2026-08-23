@@ -226,6 +226,7 @@ test('attack state uses the locked serializable field names', () => {
     'MAX_HOSTILE_ATTACK_ENTITIES',
     'cancelHostileSpawnReservation',
     'commitHostileSpawnReservation',
+    'hostileAttackIntersectsRect',
     'isFiniteHostileEntity',
     'spawnHostileActionEntities',
     'updateHostileAttackEntity'

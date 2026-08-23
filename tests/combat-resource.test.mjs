@@ -1,7 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { applyPlayerDamage, projectileIntersectsTarget, resolveIncomingDamage, resolvePlayerProjectileHits } from '../js/game/combat-system.js';
+import {
+  applyPlayerDamage,
+  projectileIntersectsTarget,
+  resolveIncomingDamage,
+  resolvePlayerProjectileHits,
+  resolveProjectileParries
+} from '../js/game/combat-system.js';
+import {
+  commitHostileSpawnReservation,
+  hostileAttackIntersectsRect,
+  spawnHostileActionEntities
+} from '../js/game/hostile-attack-system.js';
 import {
   addGems,
   collectGems,
@@ -36,6 +47,442 @@ test('player damage reports death when health reaches zero', () => {
   const outcome = applyPlayerDamage({ player, progression, amount: 25 });
   assert.equal(outcome.result, 'dead');
   assert.equal(player.health, 0);
+});
+
+test('hostile attack collision falls back to rectangle geometry without shape descriptors', () => {
+  const target = { x: 10, y: 10, width: 20, height: 20 };
+
+  assert.equal(hostileAttackIntersectsRect({ x: 15, y: 15, width: 5, height: 5 }, target), true);
+  assert.equal(hostileAttackIntersectsRect({ x: 40, y: 40, width: 5, height: 5 }, target), false);
+});
+
+test('hostile attack collision honors every authored shape without mutating descriptors', () => {
+  const fixtures = [
+    [{ type: 'rect', x: 8, y: 8, width: 4, height: 4 }, { x: 9, y: 9, width: 2, height: 2 }, true],
+    [{ type: 'line', x1: 0, y1: 0, x2: 20, y2: 0, width: 2 }, { x: 9, y: 1, width: 2, height: 2 }, true],
+    [{ type: 'circle', x: 0, y: 0, radius: 8 }, { x: 8, y: -1, width: 2, height: 2 }, true],
+    [{ type: 'ring', x: 0, y: 0, innerRadius: 9, radius: 11 }, { x: 9, y: -1, width: 2, height: 2 }, true],
+    [{ type: 'ring', x: 0, y: 0, innerRadius: 9, radius: 11 }, { x: -1, y: -1, width: 2, height: 2 }, false],
+    [{ type: 'sector-complement', x: 0, y: 0, radius: 20, safeAngle: 0, safeRadians: Math.PI / 2 }, { x: 9, y: -1, width: 2, height: 2 }, false],
+    [{ type: 'sector-complement', x: 0, y: 0, radius: 20, safeAngle: 0, safeRadians: Math.PI / 2 }, { x: -1, y: 9, width: 2, height: 2 }, true]
+  ];
+
+  for (const [shape, target, expected] of fixtures) {
+    const before = structuredClone(shape);
+    assert.equal(hostileAttackIntersectsRect({ collisionShapes: [shape] }, target), expected, shape.type);
+    assert.deepEqual(shape, before, `${shape.type} descriptor must remain immutable`);
+  }
+});
+
+test('hostile attack collision rejects polluted or non-finite geometry without throwing', () => {
+  const target = { x: 0, y: 0, w: 10, h: 10 };
+  const invalidEntities = [
+    { collisionShapes: [{ type: 'circle', x: 0, y: 0, radius: Number.NaN }] },
+    { collisionShapes: [{ type: 'line', x1: 0, y1: 0, x2: 10, y2: 0, width: -1 }] },
+    { collisionShapes: [{ type: 'ring', x: 0, y: 0, innerRadius: 12, radius: 8 }] },
+    { collisionShapes: Array.from({ length: 9 }, () => ({ type: 'circle', x: 0, y: 0, radius: 1 })) },
+    { collisionShapes: new Proxy([], { get() { throw new Error('polluted array'); } }) },
+    Object.defineProperty({}, 'collisionShapes', { get() { throw new Error('polluted'); } })
+  ];
+
+  for (const entity of invalidEntities) {
+    assert.doesNotThrow(() => hostileAttackIntersectsRect(entity, target));
+    assert.equal(hostileAttackIntersectsRect(entity, target), false);
+  }
+  assert.equal(hostileAttackIntersectsRect({ x: 0, y: 0, width: 10, height: 10 }, { x: 0, y: 0, width: 0, height: 10 }), false);
+  assert.equal(hostileAttackIntersectsRect(
+    { x: Number.MAX_VALUE, y: 0, width: Number.MAX_VALUE, height: 10 },
+    { x: 0, y: 0, width: 10, height: 10 }
+  ), false);
+});
+
+test('parry removes only hostile parry counters while preserving legacy parry behavior', () => {
+  const parry = makeHostileAttack({ attackEntityId: 'parry', counterKind: 'parry', parryable: true });
+  const dodge = makeHostileAttack({ attackEntityId: 'dodge', counterKind: 'dodge', parryable: true });
+  const reposition = makeHostileAttack({ attackEntityId: 'reposition', counterKind: 'reposition', parryable: true });
+  const blockedParry = makeHostileAttack({ attackEntityId: 'blocked', counterKind: 'parry', parryable: false });
+  const removedParry = makeHostileAttack({ attackEntityId: 'removed', counterKind: 'parry', parryable: true, removed: true });
+  const legacy = { x: 10, y: 10, width: 20, height: 20, collides: true, parryable: true };
+  const enemyProjectiles = [parry, dodge, reposition, blockedParry, removedParry, legacy];
+  const hostileRemoved = [];
+  const parried = [];
+
+  const outcome = resolveProjectileParries({
+    playerProjectiles: [makeParryBlade()],
+    enemyProjectiles,
+    onHostileRemoved: (entity, reason) => hostileRemoved.push([entity.attackEntityId, reason]),
+    onParry: ({ hostileProjectile }) => parried.push(hostileProjectile)
+  });
+
+  assert.equal(outcome.parriedCount, 2, 'one hostile parry counter and one legacy projectile are parried');
+  assert.deepEqual(hostileRemoved, [['parry', 'parried']]);
+  assert.deepEqual(parried, [legacy, parry]);
+  assert.equal(parry.removed, true);
+  assert.deepEqual(enemyProjectiles, [dodge, reposition, blockedParry, removedParry]);
+});
+
+test('hostile parry removal is exactly-once under callback reentry', () => {
+  const hostile = makeHostileAttack();
+  const blade = makeParryBlade();
+  const enemyProjectiles = [hostile];
+  const removals = [];
+  const options = {
+    playerProjectiles: [blade],
+    enemyProjectiles,
+    onHostileRemoved(entity, reason) {
+      removals.push([entity, reason]);
+      resolveProjectileParries(options);
+    }
+  };
+
+  resolveProjectileParries(options);
+
+  assert.equal(removals.length, 1);
+  assert.strictEqual(removals[0][0], hostile);
+  assert.equal(removals[0][1], 'parried');
+  assert.equal(enemyProjectiles.length, 0);
+});
+
+test('persistent hostile hits obey cooldown and spend hit budget only on non-ignored outcomes', () => {
+  const zone = makeHostileAttack({
+    primitive: 'zone',
+    counterKind: 'reposition',
+    parryable: false,
+    consumeOnHit: false,
+    remainingHits: 3,
+    hitCooldownMs: 100
+  });
+  const player = makeDamageablePlayer();
+  const progression = { shieldCharges: 0 };
+  const enemyProjectiles = [zone];
+  const damaged = [];
+  const shielded = [];
+  const hit = (nowMs) => resolveIncomingDamage({
+    player,
+    progression,
+    enemies: [],
+    enemyProjectiles,
+    boss: null,
+    nowMs,
+    onDamage: (_target, outcome) => damaged.push(outcome.result),
+    onShielded: (_target, outcome) => shielded.push(outcome.result)
+  });
+
+  hit(0);
+  assert.equal(player.health, 90);
+  assert.equal(zone.remainingHits, 2);
+  assert.equal(zone.nextPlayerHitMs, 100);
+
+  player.invulnerableMs = 0;
+  hit(0);
+  assert.equal(player.health, 90, 'same-timestamp overlap is blocked by hostile cooldown');
+  assert.equal(zone.remainingHits, 2);
+
+  player.invulnerableMs = 50;
+  hit(100);
+  assert.equal(zone.remainingHits, 2, 'invulnerability ignores do not spend the hit budget');
+  assert.equal(zone.nextPlayerHitMs, 100);
+
+  player.invulnerableMs = 0;
+  player.shieldCharges = 1;
+  progression.shieldCharges = 1;
+  hit(100);
+  assert.equal(zone.remainingHits, 1, 'shielded is a real, non-ignored hit');
+  assert.equal(zone.nextPlayerHitMs, 200);
+
+  player.invulnerableMs = 0;
+  hit(200);
+  assert.equal(player.health, 80);
+  assert.equal(zone.remainingHits, 0);
+  assert.equal(zone.damageExhausted, true);
+  assert.equal(zone.collides, false);
+  assert.deepEqual(enemyProjectiles, [zone], 'persistent hostile entity stays for visuals after exhaustion');
+  assert.deepEqual(damaged, ['damaged', 'damaged']);
+  assert.deepEqual(shielded, ['shielded']);
+});
+
+test('non-finite combat clocks cannot poison persistent hostile cooldowns', () => {
+  const zone = makeHostileAttack({ consumeOnHit: false, remainingHits: 2, hitCooldownMs: 100 });
+  const player = makeDamageablePlayer();
+  const options = {
+    player,
+    progression: { shieldCharges: 0 },
+    enemies: [],
+    enemyProjectiles: [zone],
+    boss: null,
+    nowMs: Number.NaN
+  };
+
+  resolveIncomingDamage(options);
+  assert.equal(zone.nextPlayerHitMs, 100);
+  player.invulnerableMs = 0;
+  resolveIncomingDamage(options);
+  assert.equal(player.health, 90);
+  assert.equal(zone.remainingHits, 1);
+});
+
+test('five-hit hostile zone cannot exceed its authored action damage share', () => {
+  const source = { id: 'source-budget', x: 0, y: 0, width: 20, height: 20, damage: 100 };
+  const frame = { projectiles: [], sources: [source] };
+  const spawned = spawnHostileActionEntities({
+    source,
+    profile: { id: 'fixture-profile' },
+    pattern: { id: 'fixture-pattern', threatCost: 1, fullScreen: false },
+    action: {
+      primitive: 'zone',
+      counterKind: 'reposition',
+      visualKind: 'fixture-zone',
+      damageShare: 0.5,
+      maxHits: 5,
+      params: { shape: 'circle', radius: 30, activeMs: 1000, pulseMs: 100, pulseActiveMs: 100 }
+    },
+    actionIndex: 0,
+    state: { castId: 'cast-budget', targetSnapshot: { x: 20, y: 20 }, history: [], liveTags: [] },
+    frame,
+    allocateEntityId: () => 'budget-zone'
+  });
+  frame.projectiles.push(...spawned);
+  assert.equal(commitHostileSpawnReservation(spawned), true);
+  const zone = spawned[0];
+  zone.collides = true;
+  zone.collisionShapes = [{ type: 'circle', x: 20, y: 20, radius: 30 }];
+  zone.hitCooldownMs = 0;
+
+  const player = makeDamageablePlayer({ health: 1000, startingHealth: 1000 });
+  const progression = { shieldCharges: 0 };
+  player.invulnerableMs = 10;
+  resolveIncomingDamage({ player, progression, enemies: [], enemyProjectiles: frame.projectiles, boss: null, nowMs: 0 });
+  assert.equal(zone.remainingHits, 5, 'ignored overlap leaves the authored budget untouched');
+
+  for (let hit = 0; hit < 5; hit += 1) {
+    player.invulnerableMs = 0;
+    resolveIncomingDamage({ player, progression, enemies: [], enemyProjectiles: frame.projectiles, boss: null, nowMs: hit });
+  }
+
+  assert.equal(zone.damage, 10);
+  assert.equal(player.startingHealth - player.health, source.damage * 0.5);
+  assert.equal(zone.remainingHits, 0);
+  player.invulnerableMs = 0;
+  resolveIncomingDamage({ player, progression, enemies: [], enemyProjectiles: frame.projectiles, boss: null, nowMs: 99 });
+  assert.equal(player.startingHealth - player.health, source.damage * 0.5, 'exhausted zone cannot exceed its action share');
+
+  delete zone.damageExhausted;
+  zone.collides = true;
+  player.invulnerableMs = 0;
+  resolveIncomingDamage({ player, progression, enemies: [], enemyProjectiles: frame.projectiles, boss: null, nowMs: 100 });
+  assert.equal(player.startingHealth - player.health, source.damage * 0.5, 'zero remaining hits enforce the budget even if an exhaustion flag is lost');
+});
+
+test('consuming hostile hit removes and notifies once while legacy projectile behavior stays intact', () => {
+  const hostile = makeHostileAttack();
+  const player = makeDamageablePlayer();
+  const enemyProjectiles = [hostile];
+  const removals = [];
+  const hostileOptions = {
+    player,
+    progression: { shieldCharges: 0 },
+    enemies: [],
+    enemyProjectiles,
+    boss: null,
+    nowMs: 0,
+    onHostileRemoved(entity, reason) {
+      removals.push([entity, reason]);
+      resolveIncomingDamage(hostileOptions);
+    }
+  };
+
+  resolveIncomingDamage(hostileOptions);
+  assert.equal(hostile.removed, true);
+  assert.equal(hostile.remainingHits, 0);
+  assert.equal(enemyProjectiles.length, 0);
+  assert.deepEqual(removals, [[hostile, 'hit']]);
+
+  const legacy = { x: 10, y: 10, width: 20, height: 20, damage: 4, consumeOnHit: false };
+  player.invulnerableMs = 0;
+  const legacyProjectiles = [legacy];
+  resolveIncomingDamage({
+    player,
+    progression: { shieldCharges: 0 },
+    enemies: [],
+    enemyProjectiles: legacyProjectiles,
+    boss: null,
+    onHostileRemoved: () => removals.push(['legacy'])
+  });
+  assert.equal(legacyProjectiles.length, 0);
+  assert.equal(legacy.removed, undefined);
+  assert.equal(removals.length, 1);
+});
+
+test('hostile attachments absorb player projectiles before enemies and destroy exactly once', () => {
+  const attachment = makeHostileAttack({
+    primitive: 'attachment',
+    consumeOnHit: false,
+    collides: false,
+    remainingHealth: 5,
+    collisionShapes: [{ type: 'circle', x: 20, y: 20, radius: 12 }]
+  });
+  const enemy = { x: 10, y: 10, width: 20, height: 20, health: 20, maxHealth: 20 };
+  const bullet = { x: 15, y: 15, width: 5, height: 5, damage: 5, pierceLeft: 1, collides: true };
+  const projectiles = [bullet];
+  const enemyProjectiles = [attachment];
+  const damaged = [];
+  const destroyed = [];
+  const options = {
+    projectiles,
+    enemyProjectiles,
+    enemies: [enemy],
+    boss: null,
+    onHostileAttachmentDamaged: (...event) => {
+      damaged.push(event);
+      resolvePlayerProjectileHits(options);
+    },
+    onHostileAttachmentDestroyed: (...event) => {
+      destroyed.push(event);
+      resolvePlayerProjectileHits(options);
+    }
+  };
+
+  resolvePlayerProjectileHits(options);
+
+  assert.equal(attachment.remainingHealth, 0);
+  assert.equal(attachment.removed, true);
+  assert.equal(attachment.expired, true);
+  assert.equal(attachment.expiredReason, 'attachment-destroyed');
+  assert.equal(attachment.collides, false);
+  assert.deepEqual(attachment.collisionShapes, []);
+  assert.equal(enemy.health, 20, 'depleted projectile cannot continue into the enemy');
+  assert.equal(projectiles.length, 0);
+  assert.deepEqual(damaged, [[attachment, 5, bullet]]);
+  assert.deepEqual(destroyed, [[attachment, bullet]]);
+
+  resolvePlayerProjectileHits({
+    projectiles: [{ x: 15, y: 15, width: 5, height: 5, damage: 5, pierceLeft: 1 }],
+    enemyProjectiles,
+    enemies: [],
+    boss: null,
+    onHostileAttachmentDamaged: (...event) => damaged.push(event),
+    onHostileAttachmentDestroyed: (...event) => destroyed.push(event)
+  });
+  assert.equal(damaged.length, 1, 'removed attachment cannot be damaged again');
+  assert.equal(destroyed.length, 1, 'removed attachment cannot notify destruction again');
+});
+
+test('piercing player projectile can continue from an attachment into an enemy', () => {
+  const attachment = makeHostileAttack({
+    primitive: 'attachment',
+    consumeOnHit: false,
+    collides: false,
+    remainingHealth: 20,
+    collisionShapes: [{ type: 'circle', x: 20, y: 20, radius: 12 }]
+  });
+  const enemy = { x: 10, y: 10, width: 20, height: 20, health: 20, maxHealth: 20 };
+  const bullet = { x: 15, y: 15, width: 5, height: 5, damage: 5, pierceLeft: 2, collides: true };
+  const projectiles = [bullet];
+  const damaged = [];
+
+  resolvePlayerProjectileHits({
+    projectiles,
+    enemyProjectiles: [attachment],
+    enemies: [enemy],
+    boss: null,
+    onHostileAttachmentDamaged: (...event) => damaged.push(event)
+  });
+
+  assert.equal(attachment.remainingHealth, 15);
+  assert.equal(enemy.health, 15);
+  assert.equal(bullet.pierceLeft, 0);
+  assert.equal(projectiles.length, 0);
+  assert.deepEqual(damaged, [[attachment, 5, bullet]]);
+});
+
+test('multiple player projectiles cannot destroy one hostile attachment twice in the same frame', () => {
+  const attachment = makeHostileAttack({
+    primitive: 'attachment',
+    consumeOnHit: false,
+    collides: false,
+    remainingHealth: 5,
+    collisionShapes: [{ type: 'circle', x: 20, y: 20, radius: 12 }]
+  });
+  const projectiles = [
+    { x: 15, y: 15, width: 5, height: 5, damage: 5, pierceLeft: 1 },
+    { x: 15, y: 15, width: 5, height: 5, damage: 5, pierceLeft: 1 }
+  ];
+  const destroyed = [];
+
+  resolvePlayerProjectileHits({
+    projectiles,
+    enemyProjectiles: [attachment],
+    enemies: [],
+    boss: null,
+    onHostileAttachmentDestroyed: (...event) => destroyed.push(event)
+  });
+
+  assert.equal(destroyed.length, 1);
+  assert.strictEqual(destroyed[0][0], attachment);
+  assert.equal(projectiles.length, 1, 'the second projectile keeps flying after the attachment is already gone');
+});
+
+test('geometric player projectiles can damage hostile attachments without a rectangle body', () => {
+  const attachment = makeHostileAttack({
+    primitive: 'attachment',
+    consumeOnHit: false,
+    collides: false,
+    remainingHealth: 5,
+    collisionShapes: [{ type: 'circle', x: 20, y: 20, radius: 10 }]
+  });
+  const line = {
+    shape: 'line',
+    startX: 0,
+    startY: 20,
+    endX: 40,
+    endY: 20,
+    lineWidth: 4,
+    damage: 5,
+    pierceLeft: 1,
+    collides: true
+  };
+
+  resolvePlayerProjectileHits({
+    projectiles: [line],
+    enemyProjectiles: [attachment],
+    enemies: [],
+    boss: null
+  });
+
+  assert.equal(attachment.remainingHealth, 0);
+  assert.equal(attachment.removed, true);
+});
+
+test('delayed player zones cannot damage hostile attachments before their pulse activates', () => {
+  const attachment = makeHostileAttack({
+    primitive: 'attachment',
+    consumeOnHit: false,
+    collides: false,
+    remainingHealth: 10,
+    collisionShapes: [{ type: 'circle', x: 100, y: 100, radius: 12 }]
+  });
+  const zone = {
+    x: 70,
+    y: 70,
+    width: 60,
+    height: 60,
+    zoneRadius: 30,
+    zoneTickMs: 100,
+    zonePulseLimit: 1,
+    zonePulseCount: 0,
+    lastZonePulseAt: -Infinity,
+    activationDelayMs: 100,
+    ageMs: 99,
+    damage: 5,
+    pierceLeft: 999
+  };
+
+  resolvePlayerProjectileHits({ projectiles: [zone], enemyProjectiles: [attachment], enemies: [], boss: null });
+  assert.equal(attachment.remainingHealth, 10);
+
+  zone.ageMs = 100;
+  resolvePlayerProjectileHits({ projectiles: [zone], enemyProjectiles: [attachment], enemies: [], boss: null });
+  assert.equal(attachment.remainingHealth, 5);
 });
 
 test('direct projectiles apply curse and shield multipliers to bosses', () => {
@@ -520,3 +967,55 @@ test('splitter enemy creates small children when defeated', () => {
   assert.notStrictEqual(enemies[0].visual, enemies[1].visual);
   assert.ok(enemies.every((enemy) => enemy.visual.lastX === enemy.x && enemy.visual.lastY === enemy.y));
 });
+
+function makeHostileAttack(overrides = {}) {
+  return {
+    owner: 'enemy',
+    hostileAttack: true,
+    attackEntityId: 'hostile-test',
+    castId: 'cast-test',
+    primitive: 'aimed',
+    counterKind: 'parry',
+    parryable: true,
+    consumeOnHit: true,
+    collides: true,
+    damage: 10,
+    remainingHits: 1,
+    hitCooldownMs: 0,
+    nextPlayerHitMs: 0,
+    x: 10,
+    y: 10,
+    width: 20,
+    height: 20,
+    ...overrides
+  };
+}
+
+function makeParryBlade(overrides = {}) {
+  return {
+    x: 10,
+    y: 10,
+    width: 20,
+    height: 20,
+    damage: 10,
+    collides: true,
+    parriesProjectiles: true,
+    parryDamageBonus: 0.25,
+    parryDamageCap: 0.75,
+    ...overrides
+  };
+}
+
+function makeDamageablePlayer(overrides = {}) {
+  return {
+    x: 10,
+    y: 10,
+    width: 20,
+    height: 20,
+    health: 100,
+    startingHealth: 100,
+    shieldCharges: 0,
+    invulnerableMs: 0,
+    ...overrides
+  };
+}

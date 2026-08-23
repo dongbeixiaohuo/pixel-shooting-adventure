@@ -1,6 +1,9 @@
 import { clamp, normalize, rectsIntersect } from '../core/math.js';
+import { hostileAttackIntersectsRect } from './hostile-attack-system.js';
 import { createHostileVisual } from './hostile-visual-system.js';
 import { WORLD } from './world-data.js';
+
+const resolvingAttachmentProjectiles = new WeakSet();
 
 export function applyPlayerDamage({ player, progression, amount }) {
   if (player.invulnerableMs > 0) {
@@ -25,20 +28,71 @@ export function applyPlayerDamage({ player, progression, amount }) {
 export function resolvePlayerProjectileHits(options) {
   const {
     projectiles,
+    enemyProjectiles = [],
     enemies,
     boss,
     onEnemyDefeated,
     onBossDefeated,
     onDamageText,
     onImpactEffect,
-    onWeaponHit
+    onWeaponHit,
+    onHostileAttachmentDamaged,
+    onHostileAttachmentDestroyed
   } = options;
 
   let bossDefeated = false;
 
   for (let b = projectiles.length - 1; b >= 0; b -= 1) {
     const bullet = projectiles[b];
-    if (bullet.collides === false) {
+    if (!bullet || resolvingAttachmentProjectiles.has(bullet) || bullet.collides === false) {
+      continue;
+    }
+
+    let attachmentHit = false;
+    for (let attachmentIndex = enemyProjectiles.length - 1; attachmentIndex >= 0; attachmentIndex -= 1) {
+      const attachment = enemyProjectiles[attachmentIndex];
+      if (!attachment?.hostileAttack
+        || attachment.primitive !== 'attachment'
+        || attachment.removed
+        || attachment.expired
+        || !Number.isFinite(attachment.remainingHealth)
+        || attachment.remainingHealth <= 0
+        || !canHitTargetAgain(bullet, attachment)
+        || ((bullet.zoneRadius ?? 0) > 0 && !canApplyZonePulse(bullet))
+        || (!hostileAttackIntersectsRect(attachment, bullet)
+          && !projectileIntersectsTarget(bullet, attachment))) {
+        continue;
+      }
+
+      attachmentHit = true;
+      recordProjectileHit(bullet, attachment);
+      const damage = bullet.damage;
+      attachment.remainingHealth = Math.max(0, attachment.remainingHealth - damage);
+      bullet.pierceLeft -= 1;
+      const destroyed = attachment.remainingHealth === 0;
+      if (destroyed) {
+        attachment.removed = true;
+        attachment.expired = true;
+        attachment.expiredReason = 'attachment-destroyed';
+        attachment.collides = false;
+        attachment.collisionShapes = [];
+      }
+      if (bullet.pierceLeft <= 0 && !bullet.deferRemovalOnDeplete) {
+        const index = projectiles.indexOf(bullet);
+        if (index >= 0) projectiles.splice(index, 1);
+      }
+
+      resolvingAttachmentProjectiles.add(bullet);
+      try {
+        onHostileAttachmentDamaged?.(attachment, damage, bullet);
+        if (destroyed) onHostileAttachmentDestroyed?.(attachment, bullet);
+      } finally {
+        resolvingAttachmentProjectiles.delete(bullet);
+      }
+      break;
+    }
+
+    if (attachmentHit && (bullet.pierceLeft <= 0 || !projectiles.includes(bullet))) {
       continue;
     }
 
@@ -175,7 +229,8 @@ export function resolvePlayerProjectileHits(options) {
 export function resolveProjectileParries({
   playerProjectiles = [],
   enemyProjectiles = [],
-  onParry
+  onParry,
+  onHostileRemoved
 } = {}) {
   let parriedCount = 0;
   let empoweredBlades = 0;
@@ -186,18 +241,31 @@ export function resolveProjectileParries({
     }
 
     let bladeParries = 0;
-    for (let index = enemyProjectiles.length - 1; index >= 0; index -= 1) {
-      const hostileProjectile = enemyProjectiles[index];
-      if (hostileProjectile.parryable === false || hostileProjectile.collides === false) {
+    const hostileSnapshot = enemyProjectiles.slice().reverse();
+    for (const hostileProjectile of hostileSnapshot) {
+      if (!hostileProjectile || hostileProjectile.removed || hostileProjectile.collides === false) {
+        continue;
+      }
+      if (hostileProjectile.hostileAttack) {
+        if (hostileProjectile.counterKind !== 'parry' || hostileProjectile.parryable !== true) {
+          continue;
+        }
+      } else if (hostileProjectile.parryable === false) {
         continue;
       }
       if (!projectileIntersectsTarget(blade, hostileProjectile)) {
         continue;
       }
 
+      const index = enemyProjectiles.indexOf(hostileProjectile);
+      if (index < 0 || hostileProjectile.removed) continue;
+      hostileProjectile.removed = true;
       enemyProjectiles.splice(index, 1);
       bladeParries += 1;
       parriedCount += 1;
+      if (hostileProjectile.hostileAttack) {
+        onHostileRemoved?.(hostileProjectile, 'parried');
+      }
       onParry?.({ blade, hostileProjectile });
     }
 
@@ -457,16 +525,12 @@ function applyZoneDamage({
   onDamageText,
   onImpactEffect
 }) {
-  const radius = projectile.zoneRadius ?? 0;
-  const ageMs = projectile.ageMs ?? 0;
-  if (
-    radius <= 0
-    || ageMs < (projectile.activationDelayMs ?? 0)
-    || (projectile.zonePulseCount ?? 0) >= (projectile.zonePulseLimit ?? Infinity)
-    || ageMs - (projectile.lastZonePulseAt ?? -Infinity) < (projectile.zoneTickMs ?? 360)
-  ) {
+  if (!canApplyZonePulse(projectile)) {
     return bossDefeated;
   }
+
+  const radius = projectile.zoneRadius ?? 0;
+  const ageMs = projectile.ageMs ?? 0;
 
   projectile.lastZonePulseAt = ageMs;
   projectile.zonePulseCount = (projectile.zonePulseCount ?? 0) + 1;
@@ -510,6 +574,15 @@ function applyZoneDamage({
   }
 
   return bossDefeated;
+}
+
+function canApplyZonePulse(projectile) {
+  const radius = projectile.zoneRadius ?? 0;
+  const ageMs = projectile.ageMs ?? 0;
+  return radius > 0
+    && ageMs >= (projectile.activationDelayMs ?? 0)
+    && (projectile.zonePulseCount ?? 0) < (projectile.zonePulseLimit ?? Infinity)
+    && ageMs - (projectile.lastZonePulseAt ?? -Infinity) >= (projectile.zoneTickMs ?? 360);
 }
 
 function removeDefeatedEnemy(enemy, enemies, onEnemyDefeated, projectile) {
@@ -582,27 +655,77 @@ export function resolveIncomingDamage(options) {
     enemyProjectiles,
     boss,
     movementDistance = 0,
+    nowMs = 0,
     onDamage,
     onShielded,
     onPerfectDodge,
-    onContactAttack
+    onContactAttack,
+    onHostileRemoved
   } = options;
 
   let dead = false;
   let perfectDodges = 0;
+  const currentNowMs = Number.isFinite(nowMs) ? Math.max(0, nowMs) : 0;
 
-  for (let i = enemyProjectiles.length - 1; i >= 0; i -= 1) {
-    const projectile = enemyProjectiles[i];
-    if (rectsIntersect(player, projectile)) {
-      const outcome = applyPlayerDamage({ player, progression, amount: projectile.damage });
-      notifyDamageOutcome(outcome, { player, onDamage, onShielded });
-      dead ||= outcome.result === 'dead';
-      enemyProjectiles.splice(i, 1);
-    } else if (isPerfectDodge({ player, projectile, movementDistance })) {
-      projectile.perfectDodged = true;
-      perfectDodges += 1;
-      player.counterWindowMs = Math.max(player.counterWindowMs ?? 0, 900);
-      onPerfectDodge?.({ player, projectile, counterWindowMs: player.counterWindowMs });
+  for (const projectile of enemyProjectiles.slice().reverse()) {
+    if (!projectile || enemyProjectiles.indexOf(projectile) < 0) continue;
+    const hostileAttack = projectile.hostileAttack === true;
+    const remainingHits = projectile.remainingHits ?? 1;
+    if (hostileAttack && (!Number.isFinite(remainingHits) || remainingHits <= 0)) {
+      projectile.damageExhausted = true;
+      projectile.collides = false;
+      continue;
+    }
+    if (hostileAttack && (
+      projectile.removed
+      || projectile.expired
+      || projectile.collides === false
+      || projectile.damageExhausted
+      || (projectile.consumeOnHit === false
+        && currentNowMs < (Number.isFinite(projectile.nextPlayerHitMs) ? projectile.nextPlayerHitMs : 0))
+    )) {
+      continue;
+    }
+
+    const intersects = hostileAttack
+      ? hostileAttackIntersectsRect(projectile, player)
+      : rectsIntersect(player, projectile);
+    if (!intersects) {
+      if (isPerfectDodge({ player, projectile, movementDistance })) {
+        projectile.perfectDodged = true;
+        perfectDodges += 1;
+        player.counterWindowMs = Math.max(player.counterWindowMs ?? 0, 900);
+        onPerfectDodge?.({ player, projectile, counterWindowMs: player.counterWindowMs });
+      }
+      continue;
+    }
+
+    const outcome = applyPlayerDamage({ player, progression, amount: projectile.damage });
+    notifyDamageOutcome(outcome, { player, onDamage, onShielded });
+    dead ||= outcome.result === 'dead';
+    if (outcome.result === 'ignored') {
+      if (!hostileAttack) {
+        const index = enemyProjectiles.indexOf(projectile);
+        if (index >= 0) enemyProjectiles.splice(index, 1);
+      }
+      continue;
+    }
+
+    if (hostileAttack) {
+      projectile.remainingHits = Math.max(0, remainingHits - 1);
+      const hitCooldownMs = Number.isFinite(projectile.hitCooldownMs)
+        ? Math.max(0, projectile.hitCooldownMs)
+        : 0;
+      projectile.nextPlayerHitMs = currentNowMs + hitCooldownMs;
+    }
+    if (!hostileAttack || projectile.consumeOnHit !== false) {
+      const index = enemyProjectiles.indexOf(projectile);
+      if (hostileAttack) projectile.removed = true;
+      if (index >= 0) enemyProjectiles.splice(index, 1);
+      if (hostileAttack) onHostileRemoved?.(projectile, 'hit');
+    } else if (hostileAttack && projectile.remainingHits === 0) {
+      projectile.damageExhausted = true;
+      projectile.collides = false;
     }
   }
 
