@@ -138,11 +138,16 @@ export class AudioFeedback {
   }
 
   playHostileCue(counterKind, stage = 'telegraph') {
-    const counter = typeof counterKind === 'string' && counterKind.length > 0
-      ? counterKind
-      : 'unknown';
-    const cueStage = typeof stage === 'string' && stage.length > 0 ? stage : 'telegraph';
-    const key = `hostile:${counter}:${cueStage}`;
+    const counterFrequencies = typeof counterKind === 'string'
+      && Object.hasOwn(HOSTILE_CUE_FREQUENCIES, counterKind)
+      ? HOSTILE_CUE_FREQUENCIES[counterKind]
+      : null;
+    const hasAuthoredCue = counterFrequencies
+      && typeof stage === 'string'
+      && Object.hasOwn(counterFrequencies, stage);
+    const key = hasAuthoredCue
+      ? `hostile:${counterKind}:${stage}`
+      : 'hostile:fallback:fallback';
     let now;
     try {
       now = this.clock();
@@ -157,13 +162,8 @@ export class AudioFeedback {
     }
     this.lastPlayedAt.set(key, now);
 
-    const counterFrequencies = Object.hasOwn(HOSTILE_CUE_FREQUENCIES, counter)
-      ? HOSTILE_CUE_FREQUENCIES[counter]
-      : null;
-    const frequency = counterFrequencies && Object.hasOwn(counterFrequencies, cueStage)
-      ? counterFrequencies[cueStage]
-      : 260;
-    const durationSeconds = cueStage === 'telegraph' ? 0.1 : 0.07;
+    const frequency = hasAuthoredCue ? counterFrequencies[stage] : 260;
+    const durationSeconds = stage === 'telegraph' ? 0.1 : 0.07;
     return this.playCue(key, frequency, durationSeconds, 0.045);
   }
 

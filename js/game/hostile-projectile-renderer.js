@@ -59,7 +59,8 @@ export class HostileProjectileRenderer {
       const ageMs = finiteOr(telegraph?.ageMs, 0);
       const chargeMs = finiteOr(telegraph?.chargeMs, 1);
       const progress = clamp01(ageMs / Math.max(1, chargeMs));
-      const baseWidth = clamp(finiteOr(telegraph?.width, 2), 1, 96);
+      const authoredWidth = telegraph?.width;
+      const baseWidth = Number.isFinite(authoredWidth) && authoredWidth > 0 ? authoredWidth : 2;
       const authoredColor = typeof telegraph?.color === 'string' && telegraph.color.length > 0
         ? telegraph.color
         : null;
@@ -69,15 +70,15 @@ export class HostileProjectileRenderer {
       ctx.globalAlpha = 0.35 + progress * 0.55;
       ctx.strokeStyle = color;
       ctx.fillStyle = visual.fill;
-      ctx.lineWidth = clamp(baseWidth + progress * 2, 1, 98);
+      ctx.lineWidth = baseWidth + progress * 2;
       ctx.setLineDash?.(telegraph?.counterKind === 'reposition' ? [6, 5] : [14, 8]);
 
       const kind = telegraph?.kind;
       let drawn = false;
       if (kind === 'circle') {
-        drawn = drawCircleTelegraph(ctx, telegraph, visual, progress, reducedEffects);
+        drawn = drawCircleTelegraph(ctx, telegraph, progress, reducedEffects);
       } else if (kind === 'cone') {
-        drawn = drawConeTelegraph(ctx, telegraph, visual);
+        drawn = drawConeTelegraph(ctx, telegraph);
       } else if (kind === 'wall') {
         drawn = drawWallTelegraph(ctx, telegraph);
       } else if (kind === 'path') {
@@ -117,7 +118,7 @@ export class HostileProjectileRenderer {
         drawn = drawProjectileGlyph(ctx, entity, visual);
       }
 
-      if (drawn && !reducedEffects) drawBossAccent(ctx, entity, visual);
+      if (drawn) drawBossAccent(ctx, entity, visual);
       return drawn;
     });
   }
@@ -257,12 +258,11 @@ function drawPointPath(ctx, points) {
   return true;
 }
 
-function drawCircleTelegraph(ctx, telegraph, visual, progress, reducedEffects) {
+function drawCircleTelegraph(ctx, telegraph, progress, reducedEffects) {
   const { x, y, radius } = telegraph;
   if (!finitePoint(x, y) || !Number.isFinite(radius) || radius <= 0) return false;
   ctx.beginPath();
   ctx.arc(x, y, radius, 0, TWO_PI);
-  if (!isHollowVisual(visual)) ctx.fill();
   ctx.stroke();
   if (!reducedEffects) {
     ctx.beginPath();
@@ -272,7 +272,7 @@ function drawCircleTelegraph(ctx, telegraph, visual, progress, reducedEffects) {
   return true;
 }
 
-function drawConeTelegraph(ctx, telegraph, visual) {
+function drawConeTelegraph(ctx, telegraph) {
   const { x1, y1, leftX, leftY, rightX, rightY } = telegraph;
   if (!finitePoint(x1, y1)
     || !finitePoint(leftX, leftY)
@@ -285,7 +285,6 @@ function drawConeTelegraph(ctx, telegraph, visual) {
   ctx.lineTo(leftX, leftY);
   ctx.lineTo(rightX, rightY);
   ctx.closePath();
-  if (!isHollowVisual(visual)) ctx.fill();
   ctx.stroke();
   return true;
 }

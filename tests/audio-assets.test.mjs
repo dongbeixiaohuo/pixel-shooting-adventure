@@ -157,17 +157,33 @@ test('hostile cues encode counter and stage with independent 120ms throttles', (
     { name: 'hostile:dodge:release', frequency: 96, durationSeconds: 0.07 },
     { name: 'hostile:reposition:telegraph', frequency: 240, durationSeconds: 0.1 },
     { name: 'hostile:reposition:release', frequency: 190, durationSeconds: 0.07 },
-    { name: 'hostile:unknown:telegraph', frequency: 260, durationSeconds: 0.1 },
-    { name: 'hostile:parry:warning', frequency: 260, durationSeconds: 0.07 },
-    { name: 'hostile:parry:toString', frequency: 260, durationSeconds: 0.07 }
+    { name: 'hostile:fallback:fallback', frequency: 260, durationSeconds: 0.1 }
   ]);
 
   now += 119;
   audio.playHostileCue('parry', 'telegraph');
-  assert.equal(audio.history.length, 9);
+  assert.equal(audio.history.length, 7);
   now += 1;
   audio.playHostileCue('parry', 'telegraph');
-  assert.equal(audio.history.length, 10);
+  assert.equal(audio.history.length, 8);
+});
+
+test('hostile cue fallback throttling keeps abnormal counter and stage keys bounded', () => {
+  let now = 0;
+  const audio = new AudioFeedback({
+    clock: () => (now += 121),
+    contextFactory: () => null,
+    assetPlayer: { activate: () => false }
+  });
+
+  for (let index = 0; index < 40; index += 1) {
+    audio.playHostileCue(`unknown-${index}`, `stage-${index}`);
+  }
+
+  assert.equal(audio.lastPlayedAt.size, 1);
+  assert.ok(audio.history.every(({ name, frequency }) => (
+    name === 'hostile:fallback:fallback' && frequency === 260
+  )));
 });
 
 test('hostile cue synthesis uses the authored gain and survives non-finite or rewound clocks without spam', () => {
@@ -202,7 +218,8 @@ test('hostile cue history retains the existing 200 entry ceiling', () => {
     audio.playHostileCue(`counter-${index}`, 'telegraph');
   }
   assert.equal(audio.history.length, 200);
-  assert.equal(audio.history[0].name, 'hostile:counter-5:telegraph');
+  assert.equal(audio.history[0].name, 'hostile:fallback:fallback');
+  assert.equal(audio.lastPlayedAt.size, 1);
 });
 
 test('charge thresholds change playback rate and burst followups reduce gain', () => {

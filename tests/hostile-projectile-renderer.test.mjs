@@ -116,14 +116,43 @@ test('all six telegraph kinds draw real geometry with bounded charge presentatio
   assert.equal(end.strokes[0].alpha, 0.9);
   assert.equal(end.strokes[0].lineWidth, 6);
 
+  const wide = createRecordingContext();
+  new HostileProjectileRenderer(wide.ctx).drawTelegraph({
+    kind: 'line', counterKind: 'parry', ageMs: 100, chargeMs: 100,
+    width: 200, x1: 0, y1: 0, x2: 100, y2: 100
+  });
+  assert.equal(wide.strokes[0].lineWidth, 202, 'large authored widths are not arbitrarily capped');
+
+  for (const width of [0, -10, Number.NaN, Number.POSITIVE_INFINITY]) {
+    const invalidWidth = createRecordingContext();
+    new HostileProjectileRenderer(invalidWidth.ctx).drawTelegraph({
+      kind: 'line', counterKind: 'parry', ageMs: 0, chargeMs: 100,
+      width, x1: 0, y1: 0, x2: 100, y2: 100
+    });
+    assert.equal(invalidWidth.strokes[0].lineWidth, 2, `${width} falls back to the default width`);
+  }
+
   const fullCircle = createRecordingContext();
   const reducedCircle = createRecordingContext();
   const circle = { kind: 'circle', counterKind: 'reposition', ageMs: 50, chargeMs: 100, x: 80, y: 90, radius: 30 };
   new HostileProjectileRenderer(fullCircle.ctx).drawTelegraph(circle);
   new HostileProjectileRenderer(reducedCircle.ctx).drawTelegraph(circle, { reducedEffects: true });
   assert.ok(fullCircle.arcs.length > reducedCircle.arcs.length, 'full effects add the growing charge ring');
-  assert.ok(fullCircle.fills.some((entry) => entry.style === 'rgba(184,108,255,0.18)'));
   assert.ok(fullCircle.lineDashes.some((dash) => dash.length > 0), 'reposition uses a grid/boundary dash');
+});
+
+test('circle and cone telegraphs stay outline-only for solid counter languages', () => {
+  for (const telegraph of [
+    { kind: 'circle', counterKind: 'reposition', x: 80, y: 90, radius: 30 },
+    { kind: 'cone', counterKind: 'dodge', x1: 10, y1: 10, leftX: 80, leftY: 20, rightX: 70, rightY: 90 }
+  ]) {
+    const recorder = createRecordingContext();
+    assert.equal(new HostileProjectileRenderer(recorder.ctx).drawTelegraph({
+      ...telegraph, ageMs: 100, chargeMs: 100
+    }), true);
+    assert.ok(recorder.strokes.length > 0);
+    assert.equal(recorder.fills.length, 0);
+  }
 });
 
 test('known telegraph counters keep their contract stroke while unknown counters may use authored color', () => {
@@ -309,13 +338,14 @@ test('offscreen attacks draw exactly one clamped edge triangle while onscreen at
   assert.equal(onscreen.fills.length, 0);
 });
 
-test('boss signatures add a lightweight accent only outside reduced effects', () => {
+test('boss signatures remain readable in reduced effects without enabling shadow blur', () => {
   const full = createRecordingContext();
   const reduced = createRecordingContext();
   const entity = { ...BASE_ATTACK, profileId: 'null_regent' };
   new HostileProjectileRenderer(full.ctx).drawAttack(entity);
   new HostileProjectileRenderer(reduced.ctx).drawAttack(entity, { reducedEffects: true });
-  assert.ok(full.strokes.length > reduced.strokes.length);
+  assert.equal(reduced.strokes.length, full.strokes.length);
+  assert.ok(reduced.strokes.length > 1, 'reduced effects retains the boss signature accent');
   assert.deepEqual(full.positiveShadowBlurs, []);
   assert.deepEqual(reduced.positiveShadowBlurs, []);
 });
