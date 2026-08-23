@@ -496,6 +496,40 @@ test('boss starts directly in the phase matching its initial health', () => {
   assert.equal(source.attackState.phaseTransitionMs, 0);
 });
 
+test('boss pattern selection follows its current health phase after healing', () => {
+  const patterns = [
+    definePattern({ id: 'healthy', telegraphMs: 800, recoverMs: 0, threatCost: 1, actions: [aimedAction()] }),
+    definePattern({ id: 'wounded', telegraphMs: 800, recoverMs: 0, threatCost: 1, actions: [aimedAction()] })
+  ];
+  const profile = attackProfile({
+    id: 'healing-boss',
+    boss: true,
+    initialCooldownMs: 0,
+    phases: [
+      { minHealthRatio: 0.67, rotation: ['healthy'] },
+      { minHealthRatio: 0, rotation: ['wounded'] }
+    ],
+    patterns
+  });
+  const source = sourceFor(profile, { health: 50 });
+  const frame = frameFor(source, { deltaMs: 0 });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  assert.equal(source.attackState.patternId, 'wounded');
+
+  frame.deltaMs = 800;
+  director.update(frame);
+  assert.equal(source.attackState.phase, 'cooldown');
+
+  source.health = 100;
+  frame.deltaMs = 0;
+  director.update(frame);
+
+  assert.equal(source.attackState.patternId, 'healthy');
+  assert.equal(source.attackState.phaseIndex, 1);
+});
+
 test('missing profile disables one source and warns only once', () => {
   const warnings = [];
   const source = sourceFor({ id: 'missing' });

@@ -87,8 +87,8 @@ function selectPhaseIndex(profile, source) {
 
 function selectPattern(profile, source, state) {
   const phases = Array.isArray(profile.phases) ? profile.phases : Object.values(profile.phases ?? {});
-  const rotation = phases[state.phaseIndex]?.rotation?.length
-    ? phases[state.phaseIndex].rotation
+  const rotation = phases.length > 0
+    ? phases[selectPhaseIndex(profile, source)].rotation
     : profile.rotation;
   const patternId = rotation[state.rotationIndex % rotation.length];
   return profile.patterns[patternId];
