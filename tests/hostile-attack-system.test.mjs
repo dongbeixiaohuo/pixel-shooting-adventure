@@ -4404,3 +4404,272 @@ test('task 5 caches view identity when domain symbol definition is not retained'
     return { backing, projectiles };
   }, 'unstored-domain-definition');
 });
+
+function primeImplicitProjectileDomain(projectiles, id) {
+  const entities = spawnCapacityAction(
+    { projectiles },
+    primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+      length: 900, width: 18, activeMs: 420
+    }),
+    () => id
+  );
+  assert.equal(entities.length, 1);
+  assert.equal(cancelHostileSpawnReservation(entities), true);
+}
+
+test('task 5 late explicit domains conflict with cached views and backing symbols before IDs', () => {
+  const backing = [];
+  const firstView = new Proxy(backing, {});
+  const secondView = new Proxy(backing, {});
+  const explicitDomain = {};
+  primeImplicitProjectileDomain(firstView, 'implicit-prime');
+
+  const fullAction = primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    lineCount: 160, safeLane: 0, length: 900, width: 18, activeMs: 420
+  });
+  let cachedIds = 0;
+  let cachedEntities = null;
+  let cachedError = null;
+  try {
+    cachedEntities = spawnCapacityAction(
+      { projectiles: firstView, hostileCapacityDomain: explicitDomain },
+      fullAction,
+      () => ++cachedIds
+    );
+  } catch (error) {
+    cachedError = error;
+  }
+  if (cachedEntities !== null) cancelHostileSpawnReservation(cachedEntities);
+
+  let backingIds = 0;
+  let backingEntities = null;
+  let backingError = null;
+  try {
+    backingEntities = spawnCapacityAction(
+      { projectiles: secondView, hostileCapacityDomain: explicitDomain },
+      fullAction,
+      () => ++backingIds
+    );
+  } catch (error) {
+    backingError = error;
+  }
+  if (backingEntities !== null) cancelHostileSpawnReservation(backingEntities);
+
+  const retry = spawnCapacityAction(
+    { projectiles: firstView },
+    fullAction,
+    () => 'retry'
+  );
+  const retryCancelled = cancelHostileSpawnReservation(retry);
+  assert.deepEqual({
+    cachedError: cachedError?.constructor,
+    cachedMessage: cachedError?.message,
+    cachedIds,
+    backingError: backingError?.constructor,
+    backingMessage: backingError?.message,
+    backingIds,
+    retryCount: retry?.length,
+    retryCancelled
+  }, {
+    cachedError: TypeError,
+    cachedMessage: 'Conflicting hostile capacity domain for projectile view',
+    cachedIds: 0,
+    backingError: TypeError,
+    backingMessage: 'Conflicting hostile capacity domain for projectile container',
+    backingIds: 0,
+    retryCount: 160,
+    retryCancelled: true
+  });
+});
+
+test('task 5 late explicit conflicts cannot split director reentry capacity', () => {
+  const backing = [];
+  const firstView = new Proxy(backing, {});
+  const secondView = new Proxy(backing, {});
+  const explicitDomain = {};
+  primeImplicitProjectileDomain(firstView, 'director-implicit-prime');
+
+  const fullAction = primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    lineCount: 160, safeLane: 0, length: 900, width: 18, activeMs: 420
+  });
+  const oneAction = primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    length: 900, width: 18, activeMs: 420
+  });
+  const pattern = definePattern({
+    id: 'late-explicit-director-pattern', telegraphMs: 550, recoverMs: 700,
+    threatCost: 1, actions: [fullAction]
+  });
+  const profile = attackProfile({
+    id: 'late-explicit-director-profile', initialCooldownMs: 0, patterns: [pattern]
+  });
+  const source = sourceFor(profile, { id: 'late-explicit-director-source' });
+  const frame = frameFor(source, {
+    deltaMs: 0,
+    projectiles: firstView,
+    hostileCapacityDomain: explicitDomain
+  });
+  const nestedFrame = { ...frame, projectiles: secondView };
+  const director = new HostileAttackDirector({
+    profileLookup: () => profile,
+    logger: { warn() {} }
+  });
+  let nextEntityId = 1;
+  let nestedIds = 0;
+  let reentered = false;
+  Object.defineProperty(director, 'nextEntityId', {
+    configurable: true,
+    get() {
+      if (!reentered) {
+        reentered = true;
+        const nested = spawnHostileActionEntities({
+          source,
+          profile,
+          pattern,
+          action: oneAction,
+          actionIndex: 1,
+          state: source.attackState,
+          frame: nestedFrame,
+          allocateEntityId: () => `nested-${++nestedIds}`
+        });
+        if (nested !== null) {
+          secondView.push(...nested);
+          commitHostileSpawnReservation(nested);
+        }
+      }
+      return nextEntityId;
+    },
+    set(value) {
+      nextEntityId = value;
+    }
+  });
+
+  director.update(frame);
+  frame.deltaMs = 550;
+  director.update(frame);
+  const capacityCount = backing.length;
+  for (const entity of backing) entity.removed = true;
+  const retry = spawnCapacityAction(
+    { projectiles: firstView },
+    fullAction,
+    () => 'retry'
+  );
+  const retryCancelled = cancelHostileSpawnReservation(retry);
+  assert.deepEqual({
+    capacityCount,
+    nestedIds,
+    nextEntityId,
+    disabledReason: source.attackState.disabledReason,
+    retryCount: retry?.length,
+    retryCancelled
+  }, {
+    capacityCount: 0,
+    nestedIds: 0,
+    nextEntityId: 1,
+    disabledReason: 'invalid-profile',
+    retryCount: 160,
+    retryCancelled: true
+  });
+});
+
+test('task 5 validates late explicit domains before cached reservations or IDs', () => {
+  const projectiles = [];
+  primeImplicitProjectileDomain(projectiles, 'invalid-explicit-prime');
+  let ids = 0;
+  let entities = null;
+  let caught = null;
+  try {
+    entities = spawnCapacityAction(
+      { projectiles, hostileCapacityDomain: 1 },
+      primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+        length: 900, width: 18, activeMs: 420
+      }),
+      () => ++ids
+    );
+  } catch (error) {
+    caught = error;
+  }
+  if (entities !== null) cancelHostileSpawnReservation(entities);
+
+  const retry = spawnCapacityAction(
+    { projectiles },
+    primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+      lineCount: 160, safeLane: 0, length: 900, width: 18, activeMs: 420
+    }),
+    () => 'retry'
+  );
+  const retryCancelled = cancelHostileSpawnReservation(retry);
+  assert.deepEqual({
+    error: caught?.constructor,
+    message: caught?.message,
+    ids,
+    retryCount: retry?.length,
+    retryCancelled
+  }, {
+    error: TypeError,
+    message: 'frame.hostileCapacityDomain must be an object or function',
+    ids: 0,
+    retryCount: 160,
+    retryCancelled: true
+  });
+});
+
+test('task 5 first-use explicit domains share capacity across opaque views', () => {
+  const backing = [];
+  const createOpaqueView = () => new Proxy(backing, {
+    get(target, property, receiver) {
+      if (typeof property === 'symbol' && property !== Symbol.iterator) return {};
+      return Reflect.get(target, property, receiver);
+    },
+    defineProperty(target, property, descriptor) {
+      if (typeof property === 'symbol') return true;
+      return Reflect.defineProperty(target, property, descriptor);
+    }
+  });
+  const firstView = createOpaqueView();
+  const secondView = createOpaqueView();
+  const explicitDomain = function sharedHostileCapacityDomain() {};
+  const firstFrame = { projectiles: firstView, hostileCapacityDomain: explicitDomain };
+  const secondFrame = { projectiles: secondView, hostileCapacityDomain: explicitDomain };
+  let outerIds = 0;
+  let nestedIds = 0;
+  const outer = spawnCapacityAction(
+    firstFrame,
+    primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+      lineCount: 160, safeLane: 0, length: 900, width: 18, activeMs: 420
+    }),
+    () => {
+      outerIds += 1;
+      if (outerIds === 1) {
+        const nested = spawnCapacityAction(
+          secondFrame,
+          primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+            length: 900, width: 18, activeMs: 420
+          }),
+          () => ++nestedIds
+        );
+        if (nested !== null) cancelHostileSpawnReservation(nested);
+      }
+      return `opaque-explicit-${outerIds}`;
+    }
+  );
+  const cancelled = cancelHostileSpawnReservation(outer);
+  const retry = spawnCapacityAction(secondFrame, primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    lineCount: 160, safeLane: 0, length: 900, width: 18, activeMs: 420
+  }), () => 'retry');
+  const retryCancelled = cancelHostileSpawnReservation(retry);
+  assert.deepEqual({
+    outerCount: outer?.length,
+    outerIds,
+    nestedIds,
+    cancelled,
+    retryCount: retry?.length,
+    retryCancelled
+  }, {
+    outerCount: 160,
+    outerIds: 160,
+    nestedIds: 0,
+    cancelled: true,
+    retryCount: 160,
+    retryCancelled: true
+  });
+});

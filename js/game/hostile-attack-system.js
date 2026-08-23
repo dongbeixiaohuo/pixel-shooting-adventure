@@ -1107,17 +1107,35 @@ function isCapacityDomain(value) {
 }
 
 function resolveHostileCapacityDomain(frame, projectiles) {
-  const cachedDomain = capacityDomainByProjectileView.get(projectiles);
-  if (cachedDomain !== undefined) return cachedDomain;
-
   const explicitDomain = frame.hostileCapacityDomain;
   if (explicitDomain !== undefined) {
     if (!isCapacityDomain(explicitDomain)) {
-      throw new TypeError('frame.hostileCapacityDomain must be an object');
+      throw new TypeError('frame.hostileCapacityDomain must be an object or function');
+    }
+  }
+
+  const cachedDomain = capacityDomainByProjectileView.get(projectiles);
+  if (explicitDomain !== undefined) {
+    if (cachedDomain !== undefined && cachedDomain !== explicitDomain) {
+      throw new TypeError('Conflicting hostile capacity domain for projectile view');
+    }
+    let containerDomain;
+    try {
+      const firstRead = Reflect.get(projectiles, HOSTILE_CAPACITY_DOMAIN);
+      const secondRead = Reflect.get(projectiles, HOSTILE_CAPACITY_DOMAIN);
+      if (isCapacityDomain(firstRead) && secondRead === firstRead) {
+        containerDomain = firstRead;
+      }
+    } catch {
+      // An opaque view can still use an explicit shared domain.
+    }
+    if (containerDomain !== undefined && containerDomain !== explicitDomain) {
+      throw new TypeError('Conflicting hostile capacity domain for projectile container');
     }
     capacityDomainByProjectileView.set(projectiles, explicitDomain);
     return explicitDomain;
   }
+  if (cachedDomain !== undefined) return cachedDomain;
 
   try {
     const existingDomain = Reflect.get(projectiles, HOSTILE_CAPACITY_DOMAIN);
