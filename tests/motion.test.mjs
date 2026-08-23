@@ -25,6 +25,26 @@ function hostileProjectile(primitive = ATTACK_PRIMITIVE.AIMED, params = {}) {
   })[0];
 }
 
+function hostileProjectilesForFrame(primitive, params, projectiles, allocateEntityId) {
+  const action = defineAction({
+    primitive,
+    counterKind: COUNTER_KIND.PARRY,
+    visualKind: `${primitive}-capacity-test`,
+    damageShare: 1,
+    params
+  });
+  return hostileAttackSystem.spawnHostileActionEntities({
+    source: { id: 'capacity-source', x: -4, y: -4, width: 8, height: 8, damage: 10 },
+    profile: { id: 'capacity-profile' },
+    pattern: { id: 'capacity-pattern', threatCost: 1, fullScreen: false },
+    action,
+    actionIndex: 0,
+    state: { castId: 'capacity-cast', targetSnapshot: { x: 100, y: 0 }, history: [] },
+    frame: { projectiles },
+    allocateEntityId
+  });
+}
+
 test('projectiles move by velocity and expired projectiles are removed', () => {
   const projectiles = [
     { x: 0, y: 0, vx: 100, vy: 50, width: 4, height: 4, lifeMs: 1000, ageMs: 0 },
@@ -239,6 +259,86 @@ test('split children append after iteration and do not move in their birth frame
     child.ageMs === 100
     && (child.x !== birthPositions[index].x || child.y !== birthPositions[index].y)
   )));
+});
+
+test('split capacity stays atomic while the parent expiration callback re-enters spawning', () => {
+  const projectiles = [];
+  let nextEntityId = 1;
+  const [parent] = hostileProjectilesForFrame(ATTACK_PRIMITIVE.SPLIT, {
+    speed: 180,
+    splitAfterMs: 0,
+    childCount: 159,
+    childSpeed: 260,
+    lifeMs: 2200,
+    size: 12
+  }, projectiles, () => nextEntityId++);
+  projectiles.push(parent);
+  let acceptedAimed = 0;
+  let splitExpirations = 0;
+  const onExpire = (entity, reason) => {
+    if (reason !== 'split') return;
+    splitExpirations += 1;
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const aimed = hostileProjectilesForFrame(ATTACK_PRIMITIVE.AIMED, {
+        speed: 300,
+        lifeMs: 2000,
+        size: 8
+      }, projectiles, () => nextEntityId++);
+      if (aimed === null) break;
+      acceptedAimed += aimed.length;
+      projectiles.push(...aimed);
+    }
+  };
+
+  updateProjectiles(projectiles, 0, { x: 0, y: 0, width: 20, height: 20 }, { onExpire });
+
+  assert.equal(splitExpirations, 1);
+  assert.equal(acceptedAimed, 1);
+  assert.equal(projectiles.length, 160);
+  assert.equal(new Set(projectiles.map((entity) => entity.attackEntityId)).size, 160);
+  assert.ok(projectiles.every((entity) => !Object.hasOwn(entity, 'splitChildrenPending')));
+
+  const ids = projectiles.map((entity) => entity.attackEntityId);
+  updateProjectiles(projectiles, 0, { x: 0, y: 0, width: 20, height: 20 }, { onExpire });
+  assert.equal(splitExpirations, 1);
+  assert.deepEqual(projectiles.map((entity) => entity.attackEntityId), ids);
+});
+
+test('split pending slots remain visible while child expiration callbacks re-enter spawning', () => {
+  const projectiles = [];
+  let nextEntityId = 1;
+  const [parent] = hostileProjectilesForFrame(ATTACK_PRIMITIVE.SPLIT, {
+    speed: 180,
+    splitAfterMs: 0,
+    childCount: 159,
+    childSpeed: 260,
+    lifeMs: 1000,
+    size: 12
+  }, projectiles, () => nextEntityId++);
+  projectiles.push(parent);
+  let childExpirations = 0;
+  let acceptedAimed = 0;
+  const onExpire = (_entity, reason) => {
+    if (reason !== 'life-ended') return;
+    childExpirations += 1;
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const aimed = hostileProjectilesForFrame(ATTACK_PRIMITIVE.AIMED, {
+        speed: 300,
+        lifeMs: 2000,
+        size: 8
+      }, projectiles, () => nextEntityId++);
+      if (aimed === null) break;
+      acceptedAimed += aimed.length;
+      projectiles.push(...aimed);
+    }
+  };
+
+  updateProjectiles(projectiles, 1000, { x: 0, y: 0, width: 20, height: 20 }, { onExpire });
+
+  assert.equal(childExpirations, 159);
+  assert.equal(acceptedAimed, 1);
+  assert.equal(projectiles.length, 1);
+  assert.equal(new Set(projectiles.map((entity) => entity.attackEntityId)).size, 1);
 });
 
 test('split children that exhaust life in the remaining frame expire once without being appended', () => {

@@ -475,7 +475,8 @@ function spawnSplitEntities(context) {
     childCount: context.params.childCount,
     childSpeed: context.params.childSpeed,
     splitDone: false,
-    reservedChildSlots: context.params.childCount
+    reservedChildSlots: context.params.childCount,
+    splitChildrenPending: 0
   }));
 }
 
@@ -483,7 +484,8 @@ function spawnHomingEntities(context) {
   return spawnAimedEntities(context).map((entity) => ({
     ...entity,
     turnRate: context.params.turnRate,
-    homingMs: context.params.homingMs
+    homingMs: context.params.homingMs,
+    homingStepRemainingMs: 0
   }));
 }
 
@@ -504,8 +506,9 @@ function allocateActionDamage(entities, damageBudget, maxHits, futureChildCount 
 function getHostileCapacityUsage(projectiles) {
   let usage = 0;
   for (const entity of projectiles) {
-    if (!entity.hostileAttack || entity.removed) continue;
-    usage += 1;
+    if (!entity.hostileAttack) continue;
+    if (!entity.removed) usage += 1;
+    usage += Math.max(0, entity.splitChildrenPending ?? 0);
     if (entity.primitive === ATTACK_PRIMITIVE.SPLIT && !entity.splitDone && !entity.expired) {
       usage += Math.max(0, entity.reservedChildSlots ?? 0);
     }
@@ -564,10 +567,17 @@ export function isFiniteHostileEntity(entity) {
   return [entity?.x, entity?.y, entity?.vx, entity?.vy, entity?.lifeMs, entity?.ageMs].every(Number.isFinite);
 }
 
+function releaseUnusedSplitSlots(entity) {
+  if (entity?.primitive !== ATTACK_PRIMITIVE.SPLIT) return;
+  entity.reservedChildSlots = 0;
+  entity.splitChildrenPending = 0;
+}
+
 function expireInvalidMotion(entity) {
   entity.expired = true;
   entity.expiredReason = 'invalid-motion';
   entity.collides = false;
+  releaseUnusedSplitSlots(entity);
 }
 
 function rotateVelocity(entity, angle) {
@@ -604,6 +614,7 @@ function createSplitChildren(parent) {
     };
     delete child.expiredReason;
     delete child.reservedChildSlots;
+    delete child.splitChildrenPending;
     return child;
   });
 }
@@ -684,19 +695,23 @@ function steerHoming(entity, durationMs, player) {
   const difference = Math.atan2(Math.sin(desiredAngle - currentAngle), Math.cos(desiredAngle - currentAngle));
   const turn = clamp(difference, -entity.turnRate * durationMs / 1000, entity.turnRate * durationMs / 1000);
   rotateVelocity(entity, turn);
-  advanceStraight(entity, durationMs);
-  entity.homingMs = Math.max(0, entity.homingMs - durationMs);
 }
 
 function advanceHoming(entity, durationMs, player) {
   const activeMs = Math.min(durationMs, entity.homingMs);
-  if (activeMs > 0) {
-    const stepCount = Math.min(90, Math.ceil(activeMs / 10));
-    const stepMs = activeMs / stepCount;
-    for (let index = 0; index < stepCount; index += 1) {
-      steerHoming(entity, stepMs, player);
+  let remainingActiveMs = activeMs;
+  while (remainingActiveMs > 0) {
+    if (!Number.isFinite(entity.homingStepRemainingMs) || entity.homingStepRemainingMs <= 0) {
+      entity.homingStepRemainingMs = Math.min(10, entity.homingMs);
+      steerHoming(entity, entity.homingStepRemainingMs, player);
     }
+    const stepMs = Math.min(remainingActiveMs, entity.homingStepRemainingMs, entity.homingMs);
+    advanceStraight(entity, stepMs);
+    remainingActiveMs = Math.max(0, remainingActiveMs - stepMs);
+    entity.homingMs = Math.max(0, entity.homingMs - stepMs);
+    entity.homingStepRemainingMs = Math.max(0, entity.homingStepRemainingMs - stepMs);
   }
+  if (entity.homingMs === 0) entity.homingStepRemainingMs = 0;
   const remainingMs = durationMs - activeMs;
   if (remainingMs > 0) advanceStraight(entity, remainingMs);
 }
@@ -720,7 +735,7 @@ function finishLife(entity) {
   entity.expired = true;
   entity.expiredReason = 'life-ended';
   entity.collides = false;
-  if (entity.primitive === ATTACK_PRIMITIVE.SPLIT) entity.reservedChildSlots = 0;
+  releaseUnusedSplitSlots(entity);
 }
 
 export function updateHostileAttackEntity(entity, deltaMs, player) {
@@ -738,7 +753,10 @@ export function updateHostileAttackEntity(entity, deltaMs, player) {
     }
     return [];
   }
-  if (entity.expired) return [];
+  if (entity.expired) {
+    if (entity.expiredReason !== 'split') releaseUnusedSplitSlots(entity);
+    return [];
+  }
   if (!isFiniteHostileEntity(entity)) {
     expireInvalidMotion(entity);
     return [];
@@ -766,6 +784,7 @@ export function updateHostileAttackEntity(entity, deltaMs, player) {
     advancePrimitive(entity, untilSplitMs, player);
     entity.splitDone = true;
     entity.reservedChildSlots = 0;
+    entity.splitChildrenPending = entity.childCount;
     entity.expired = true;
     entity.expiredReason = 'split';
     entity.collides = false;
@@ -1051,7 +1070,10 @@ export class HostileAttackDirector {
   }
 
   onEntityRemoved(entity) {
-    if (entity?.hostileAttack) entity.removed = true;
+    if (entity?.hostileAttack) {
+      entity.removed = true;
+      if (entity.expiredReason !== 'split') releaseUnusedSplitSlots(entity);
+    }
   }
 
   onSourceDefeated({ source, projectiles = [], sources = [] }) {

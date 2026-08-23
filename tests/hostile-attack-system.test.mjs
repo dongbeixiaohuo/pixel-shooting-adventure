@@ -1761,6 +1761,68 @@ test('return, curve, and homing motion are stable across frame partitions', () =
   }
 });
 
+test('homing uses the same ten millisecond steering grid across 100ms frame partitions', () => {
+  const params = {
+    speed: 170,
+    turnRate: 4.34317318145202,
+    homingMs: 2300.817180529087,
+    lifeMs: 4000,
+    size: 11
+  };
+  const player = {
+    x: 37.44208491839211,
+    y: -28.28578555734026,
+    width: 8,
+    height: 8
+  };
+  const oneFrame = spawnFixture(ATTACK_PRIMITIVE.HOMING, params).entities[0];
+  const tenFrames = spawnFixture(ATTACK_PRIMITIVE.HOMING, params).entities[0];
+
+  updateHostileAttackEntity(oneFrame, 1000, player);
+  for (let index = 0; index < 10; index += 1) {
+    updateHostileAttackEntity(tenFrames, 100, player);
+  }
+
+  assertClose(oneFrame.x, tenFrames.x, 1e-7);
+  assertClose(oneFrame.y, tenFrames.y, 1e-7);
+  assertClose(oneFrame.vx, tenFrames.vx, 1e-7);
+  assertClose(oneFrame.vy, tenFrames.vy, 1e-7);
+  assertClose(Math.hypot(oneFrame.vx, oneFrame.vy), 170, 1e-7);
+  assertClose(Math.hypot(tenFrames.vx, tenFrames.vy), 170, 1e-7);
+});
+
+test('homing remains stable across irregular partitions through its final partial grid cell', () => {
+  const params = {
+    speed: 170,
+    turnRate: 4.34317318145202,
+    homingMs: 2300.817180529087,
+    lifeMs: 4000,
+    size: 11
+  };
+  const player = {
+    x: 37.44208491839211,
+    y: -28.28578555734026,
+    width: 8,
+    height: 8
+  };
+  const oneFrame = spawnFixture(ATTACK_PRIMITIVE.HOMING, params).entities[0];
+  const irregular = spawnFixture(ATTACK_PRIMITIVE.HOMING, params).entities[0];
+  const partitions = [7, 13, 29, 41, 83, 127, 211, 389, 601, 1499];
+
+  updateHostileAttackEntity(oneFrame, 3000, player);
+  for (const deltaMs of partitions) updateHostileAttackEntity(irregular, deltaMs, player);
+
+  assert.equal(partitions.reduce((sum, value) => sum + value, 0), 3000);
+  assertClose(oneFrame.x, irregular.x, 1e-7);
+  assertClose(oneFrame.y, irregular.y, 1e-7);
+  assertClose(oneFrame.vx, irregular.vx, 1e-7);
+  assertClose(oneFrame.vy, irregular.vy, 1e-7);
+  assert.equal(oneFrame.homingMs, 0);
+  assert.equal(irregular.homingMs, 0);
+  assertClose(Math.hypot(oneFrame.vx, oneFrame.vy), 170, 1e-7);
+  assertClose(Math.hypot(irregular.vx, irregular.vy), 170, 1e-7);
+});
+
 test('hostile update bounds trails and rejects invalid motion without producing NaN', () => {
   const entity = spawnFixture(ATTACK_PRIMITIVE.AIMED, {
     speed: 300,
@@ -1934,6 +1996,73 @@ test('pending split child slots keep repeated zero-delay splits under the hard c
   });
   assert.equal(frame.projectiles.length, 140);
   assert.equal(expired.length, 14);
+});
+
+test('split child slots stay reserved until direct callers commit the returned children', () => {
+  const frame = { projectiles: [] };
+  let nextEntityId = 1;
+  const parent = spawnFixture(ATTACK_PRIMITIVE.SPLIT, {
+    speed: 180,
+    splitAfterMs: 0,
+    childCount: 159,
+    childSpeed: 260,
+    lifeMs: 2200,
+    size: 12
+  }, {
+    frame,
+    allocateEntityId: () => nextEntityId++
+  }).entities[0];
+  frame.projectiles.push(parent);
+
+  const children = updateHostileAttackEntity(parent, 0, { x: 0, y: 0, width: 20, height: 20 });
+  let acceptedAimed = 0;
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const aimed = spawnFixture(ATTACK_PRIMITIVE.AIMED, {
+      speed: 300,
+      lifeMs: 2000,
+      size: 8
+    }, {
+      frame,
+      allocateEntityId: () => nextEntityId++
+    }).entities;
+    if (aimed === null) break;
+    acceptedAimed += aimed.length;
+    frame.projectiles.push(...aimed);
+  }
+
+  assert.equal(children.length, 159);
+  assert.equal(acceptedAimed, 0);
+  frame.projectiles.splice(frame.projectiles.indexOf(parent), 1, ...children);
+  assert.ok(frame.projectiles.length <= MAX_HOSTILE_ATTACK_ENTITIES);
+  assert.equal(new Set(frame.projectiles.map((entity) => entity.attackEntityId)).size, frame.projectiles.length);
+  assert.ok(children.every((child) => !Object.hasOwn(child, 'reservedChildSlots')));
+  assert.ok(children.every((child) => !Object.hasOwn(child, 'splitChildrenPending')));
+});
+
+test('unused split child reservations release on invalid motion and explicit removal', () => {
+  const params = {
+    speed: 180,
+    splitAfterMs: 450,
+    childCount: 4,
+    childSpeed: 260,
+    lifeMs: 2200,
+    size: 12
+  };
+  const invalid = spawnFixture(ATTACK_PRIMITIVE.SPLIT, params).entities[0];
+  invalid.vx = Number.NaN;
+
+  updateHostileAttackEntity(invalid, 0, { x: 0, y: 0, width: 20, height: 20 });
+
+  assert.equal(invalid.expiredReason, 'invalid-motion');
+  assert.equal(invalid.reservedChildSlots, 0);
+  assert.equal(invalid.splitChildrenPending ?? 0, 0);
+
+  const removed = spawnFixture(ATTACK_PRIMITIVE.SPLIT, params).entities[0];
+  const director = new HostileAttackDirector();
+  director.onEntityRemoved(removed);
+  assert.equal(removed.removed, true);
+  assert.equal(removed.reservedChildSlots, 0);
+  assert.equal(removed.splitChildrenPending ?? 0, 0);
 });
 
 test('hard cap estimates history targets and charge origins from the approved rule fields', () => {

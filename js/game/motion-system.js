@@ -16,10 +16,11 @@ function notifyHostileExpiration(projectile, options) {
 }
 
 export function updateProjectiles(projectiles, deltaMs, player, options = {}) {
-  const hostileChildren = [];
+  const hostileChildBatches = [];
   for (const projectile of projectiles) {
     if (projectile.hostileAttack) {
-      hostileChildren.push(...updateHostileAttackEntity(projectile, deltaMs, player, options));
+      const children = updateHostileAttackEntity(projectile, deltaMs, player, options);
+      if (children.length > 0) hostileChildBatches.push({ parent: projectile, children });
       continue;
     }
     projectile.ageMs += deltaMs;
@@ -54,7 +55,7 @@ export function updateProjectiles(projectiles, deltaMs, player, options = {}) {
       const projectile = projectiles[i];
       if (shouldRemoveHostileProjectile(projectile)) {
         notifyHostileExpiration(projectile, options);
-        projectiles.splice(i, 1);
+        if (!(projectile.splitChildrenPending > 0)) projectiles.splice(i, 1);
       }
       continue;
     }
@@ -71,9 +72,14 @@ export function updateProjectiles(projectiles, deltaMs, player, options = {}) {
       projectiles.splice(i, 1);
     }
   }
-  for (const child of hostileChildren) {
-    if (shouldRemoveHostileProjectile(child)) notifyHostileExpiration(child, options);
-    else projectiles.push(child);
+  for (const { parent, children } of hostileChildBatches) {
+    for (const child of children) {
+      if (shouldRemoveHostileProjectile(child)) notifyHostileExpiration(child, options);
+      else projectiles.push(child);
+    }
+    parent.splitChildrenPending = 0;
+    const parentIndex = projectiles.indexOf(parent);
+    if (parentIndex >= 0) projectiles.splice(parentIndex, 1);
   }
 }
 
