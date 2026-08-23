@@ -9,6 +9,7 @@ import {
   definePattern
 } from '../js/game/hostile-attack-data.js';
 import * as hostileAttackSystem from '../js/game/hostile-attack-system.js';
+import { updateProjectiles } from '../js/game/motion-system.js';
 
 const {
   HostileAttackDirector,
@@ -1615,6 +1616,112 @@ test('curve, return, split, and homing updates are deterministic and one-shot', 
   assertClose(angleDelta(Math.atan2(homing.vy, homing.vx), homingAngle), 0);
 });
 
+test('life ending before or at split wins and advances only to the life boundary', () => {
+  const parent = spawnFixture(ATTACK_PRIMITIVE.SPLIT, {
+    speed: 180,
+    splitAfterMs: 200,
+    childCount: 4,
+    childSpeed: 260,
+    lifeMs: 100,
+    size: 12
+  }).entities[0];
+  const start = { x: parent.x, y: parent.y };
+  const velocity = { x: parent.vx, y: parent.vy };
+
+  const children = updateHostileAttackEntity(parent, 250, { x: 0, y: 0, width: 20, height: 20 });
+
+  assert.deepEqual(children, []);
+  assert.equal(parent.expired, true);
+  assert.equal(parent.expiredReason, 'life-ended');
+  assert.equal(parent.ageMs, 100);
+  assert.equal(parent.lifeMs, 0);
+  assert.equal(parent.reservedChildSlots, 0);
+  assertClose(parent.x, start.x + velocity.x * 0.1, 1e-7);
+  assertClose(parent.y, start.y + velocity.y * 0.1, 1e-7);
+});
+
+test('split consumes its exact event time and advances children only through the remainder', () => {
+  const params = {
+    speed: 180,
+    splitAfterMs: 450,
+    childCount: 4,
+    childSpeed: 260,
+    lifeMs: 2200,
+    size: 12
+  };
+  const bigParent = spawnFixture(ATTACK_PRIMITIVE.SPLIT, params).entities[0];
+  const smallParent = spawnFixture(ATTACK_PRIMITIVE.SPLIT, params).entities[0];
+  const player = { x: 0, y: 0, width: 20, height: 20 };
+
+  const bigChildren = updateHostileAttackEntity(bigParent, 650, player);
+  const smallChildren = updateHostileAttackEntity(smallParent, 450, player);
+  for (const child of smallChildren) updateHostileAttackEntity(child, 200, player);
+
+  assert.equal(bigParent.ageMs, 450);
+  assert.equal(bigParent.reservedChildSlots, 0);
+  assert.equal(bigChildren.length, 4);
+  assert.equal(smallChildren.length, 4);
+  for (let index = 0; index < 4; index += 1) {
+    assertClose(bigChildren[index].x, smallChildren[index].x, 1e-7);
+    assertClose(bigChildren[index].y, smallChildren[index].y, 1e-7);
+    assertClose(bigChildren[index].vx, smallChildren[index].vx, 1e-7);
+    assertClose(bigChildren[index].vy, smallChildren[index].vy, 1e-7);
+    assert.equal(bigChildren[index].ageMs, 200);
+    assert.equal(bigChildren[index].lifeMs, smallChildren[index].lifeMs);
+  }
+});
+
+test('return, curve, and homing motion are stable across frame partitions', () => {
+  const player = { x: 900, y: 500, width: 20, height: 20 };
+  const cases = [
+    [ATTACK_PRIMITIVE.RETURN, {
+      speed: 280,
+      returnAfterMs: 500,
+      returnSpeed: 340,
+      lifeMs: 1800,
+      size: 10
+    }, 1e-7],
+    [ATTACK_PRIMITIVE.CURVE, {
+      speed: 240,
+      angularVelocity: 1.4,
+      lifeMs: 2400,
+      size: 9
+    }, 1e-7],
+    [ATTACK_PRIMITIVE.HOMING, {
+      speed: 170,
+      turnRate: 2.2,
+      homingMs: 900,
+      lifeMs: 2400,
+      size: 11
+    }, 1e-6]
+  ];
+
+  for (const [primitive, params, epsilon] of cases) {
+    const oneFrame = spawnFixture(primitive, params).entities[0];
+    const tenFrames = spawnFixture(primitive, params).entities[0];
+    updateHostileAttackEntity(oneFrame, 1000, player);
+    for (let index = 0; index < 10; index += 1) {
+      updateHostileAttackEntity(tenFrames, 100, player);
+    }
+
+    assertClose(oneFrame.x, tenFrames.x, epsilon);
+    assertClose(oneFrame.y, tenFrames.y, epsilon);
+    assertClose(oneFrame.vx, tenFrames.vx, epsilon);
+    assertClose(oneFrame.vy, tenFrames.vy, epsilon);
+    assert.equal(oneFrame.ageMs, tenFrames.ageMs);
+    assert.equal(oneFrame.lifeMs, tenFrames.lifeMs);
+    if (primitive === ATTACK_PRIMITIVE.RETURN) {
+      assert.equal(oneFrame.motionPhase, 'return');
+      assert.equal(tenFrames.motionPhase, 'return');
+    }
+    if (primitive === ATTACK_PRIMITIVE.HOMING) {
+      assert.equal(oneFrame.homingMs, 0);
+      assert.equal(tenFrames.homingMs, 0);
+      assertClose(Math.hypot(oneFrame.vx, oneFrame.vy), 170, 1e-7);
+    }
+  }
+});
+
 test('hostile update bounds trails and rejects invalid motion without producing NaN', () => {
   const entity = spawnFixture(ATTACK_PRIMITIVE.AIMED, {
     speed: 300,
@@ -1633,6 +1740,29 @@ test('hostile update bounds trails and rejects invalid motion without producing 
   assert.equal(entity.expiredReason, 'invalid-motion');
   assert.equal(entity.collides, false);
   assert.equal(Number.isNaN(entity.x), false);
+});
+
+test('huge hostile deltas create only the final bounded trail samples', () => {
+  const entity = spawnFixture(ATTACK_PRIMITIVE.AIMED, {
+    speed: 1,
+    lifeMs: 2000,
+    size: 8
+  }).entities[0];
+  entity.lifeMs = 9_000_000;
+  let createdSamples = 0;
+  entity.trail.push = (...samples) => {
+    createdSamples += samples.length;
+    return Array.prototype.push.apply(entity.trail, samples);
+  };
+
+  const startedAt = performance.now();
+  updateHostileAttackEntity(entity, 8_000_000, { x: 0, y: 0, width: 20, height: 20 });
+  const elapsedMs = performance.now() - startedAt;
+
+  assert.ok(elapsedMs < 500, `trail sampling took ${elapsedMs}ms`);
+  assert.ok(createdSamples <= 12, `created ${createdSamples} trail samples`);
+  assert.equal(entity.trail.length, 12);
+  assert.ok(entity.trail.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y)));
 });
 
 test('expired hostile entities finish their fade before removal state wins', () => {
@@ -1709,6 +1839,62 @@ test('hard cap reserves full spread and future split multiplicity without consum
     lifeMs: 2200,
     size: 12
   }, { frame: { projectiles: atCapacity } }).entities.length, 1);
+});
+
+test('pending split child slots keep repeated zero-delay splits under the hard cap', () => {
+  const frame = { projectiles: [] };
+  let nextEntityId = 1;
+  const acceptedParents = [];
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const { entities } = spawnFixture(ATTACK_PRIMITIVE.SPLIT, {
+      speed: 180,
+      splitAfterMs: 0,
+      childCount: 10,
+      childSpeed: 260,
+      lifeMs: 2200,
+      size: 12
+    }, {
+      frame,
+      allocateEntityId: () => nextEntityId++
+    });
+    if (entities === null) break;
+    assert.equal(entities.length, 1);
+    acceptedParents.push(entities[0]);
+    frame.projectiles.push(...entities);
+  }
+
+  assert.equal(acceptedParents.length, 14);
+  assert.ok(acceptedParents.every((parent) => parent.reservedChildSlots === 10));
+  assert.equal(nextEntityId, 15);
+  const blocked = spawnFixture(ATTACK_PRIMITIVE.SPLIT, {
+    speed: 180,
+    splitAfterMs: 0,
+    childCount: 10,
+    childSpeed: 260,
+    lifeMs: 2200,
+    size: 12
+  }, {
+    frame,
+    allocateEntityId: () => nextEntityId++
+  }).entities;
+  assert.equal(blocked, null);
+  assert.equal(nextEntityId, 15);
+
+  const expired = [];
+  updateProjectiles(frame.projectiles, 0, { x: 0, y: 0, width: 20, height: 20 }, {
+    onExpire: (entity) => expired.push(entity.attackEntityId)
+  });
+  assert.equal(frame.projectiles.length, 140);
+  assert.ok(frame.projectiles.length <= MAX_HOSTILE_ATTACK_ENTITIES);
+  assert.ok(acceptedParents.every((parent) => parent.reservedChildSlots === 0));
+  assert.ok(frame.projectiles.every((child) => !Object.hasOwn(child, 'reservedChildSlots')));
+  assert.equal(new Set([...acceptedParents, ...frame.projectiles].map((entity) => entity.attackEntityId)).size, 154);
+
+  updateProjectiles(frame.projectiles, 0, { x: 0, y: 0, width: 20, height: 20 }, {
+    onExpire: (entity) => expired.push(entity.attackEntityId)
+  });
+  assert.equal(frame.projectiles.length, 140);
+  assert.equal(expired.length, 14);
 });
 
 test('hard cap estimates history targets and charge origins from the approved rule fields', () => {
@@ -1895,5 +2081,86 @@ test('primitive scalar validation throws directly and is isolated by the directo
   frame.deltaMs = 550;
   director.update(frame);
   assert.equal(source.attackState.disabledReason, 'invalid-profile');
+  assert.deepEqual(frame.projectiles, []);
+});
+
+test('negative primitive domains throw before capacity or entity ID side effects', () => {
+  const invalidCases = [
+    [ATTACK_PRIMITIVE.AIMED, { speed: -1, lifeMs: 2000, size: 8 }],
+    [ATTACK_PRIMITIVE.AIMED, { speed: 1, lifeMs: 0, size: 8 }],
+    [ATTACK_PRIMITIVE.AIMED, { speed: 1, lifeMs: 2000, size: 0 }],
+    [ATTACK_PRIMITIVE.SPREAD, { count: 5, spread: -0.1, speed: 260, lifeMs: 2200, size: 8 }],
+    [ATTACK_PRIMITIVE.RADIAL, { count: 8, gapRadians: -0.1, speed: 230, lifeMs: 2400, size: 8 }],
+    [ATTACK_PRIMITIVE.RETURN, { speed: 280, returnAfterMs: -1, returnSpeed: 340, lifeMs: 1800, size: 10 }],
+    [ATTACK_PRIMITIVE.RETURN, { speed: 280, returnAfterMs: 500, returnSpeed: -1, lifeMs: 1800, size: 10 }],
+    [ATTACK_PRIMITIVE.SPLIT, { speed: 180, splitAfterMs: -1, childCount: 4, childSpeed: 260, lifeMs: 2200, size: 12 }],
+    [ATTACK_PRIMITIVE.SPLIT, { speed: 180, splitAfterMs: 450, childCount: 4, childSpeed: -1, lifeMs: 2200, size: 12 }],
+    [ATTACK_PRIMITIVE.HOMING, { speed: 170, turnRate: -2, homingMs: 900, lifeMs: 2400, size: 11 }],
+    [ATTACK_PRIMITIVE.HOMING, { speed: 170, turnRate: 2.2, homingMs: -1, lifeMs: 2400, size: 11 }]
+  ];
+  const full = Array.from({ length: MAX_HOSTILE_ATTACK_ENTITIES }, (_, index) => ({
+    attackEntityId: `full-${index}`,
+    hostileAttack: true,
+    removed: false
+  }));
+
+  for (const [primitive, params] of invalidCases) {
+    let allocated = 0;
+    assert.throws(() => spawnFixture(primitive, params, {
+      frame: { projectiles: full },
+      allocateEntityId: () => { allocated += 1; return allocated; }
+    }), TypeError, `${primitive}: ${JSON.stringify(params)}`);
+    assert.equal(allocated, 0, primitive);
+  }
+
+  const allowedCurve = spawnFixture(ATTACK_PRIMITIVE.CURVE, {
+    speed: 240,
+    angularVelocity: -1.4,
+    lifeMs: 2400,
+    size: 9
+  }).entities[0];
+  assert.equal(allowedCurve.angularVelocity, -1.4);
+
+  const action = primitiveAction(ATTACK_PRIMITIVE.HOMING, {
+    speed: 170,
+    turnRate: -2,
+    homingMs: 900,
+    lifeMs: 2400,
+    size: 11
+  });
+  const pattern = definePattern({
+    id: 'negative-domain', telegraphMs: 550, recoverMs: 700, threatCost: 1, actions: [action]
+  });
+  const profile = attackProfile({ id: 'negative-domain-profile', initialCooldownMs: 0, patterns: [pattern] });
+  const source = sourceFor(profile);
+  const frame = frameFor(source, { deltaMs: 0 });
+  const director = new HostileAttackDirector({ profileLookup: () => profile, logger: { warn() {} } });
+  director.update(frame);
+  frame.deltaMs = 550;
+  director.update(frame);
+  assert.equal(source.attackState.disabledReason, 'invalid-profile');
+  assert.equal(director.nextEntityId, 1);
+  assert.deepEqual(frame.projectiles, []);
+});
+
+test('radial gap rejects a single-slot pattern directly and through the director', () => {
+  const params = { count: 1, gapRadians: 0.8, speed: 230, lifeMs: 2400, size: 8 };
+  assert.throws(() => spawnFixture(ATTACK_PRIMITIVE.RADIAL, params), TypeError);
+
+  const action = primitiveAction(ATTACK_PRIMITIVE.RADIAL, params);
+  const pattern = definePattern({
+    id: 'single-gap', telegraphMs: 550, recoverMs: 700, threatCost: 1, actions: [action]
+  });
+  const profile = attackProfile({ id: 'single-gap-profile', initialCooldownMs: 0, patterns: [pattern] });
+  const source = sourceFor(profile);
+  const frame = frameFor(source, { deltaMs: 0 });
+  const director = new HostileAttackDirector({ profileLookup: () => profile, logger: { warn() {} } });
+  director.update(frame);
+  frame.deltaMs = 550;
+  director.update(frame);
+
+  assert.equal(source.attackState.disabledReason, 'invalid-profile');
+  assert.deepEqual(source.attackState.firedActionIndexes, []);
+  assert.equal(director.nextEntityId, 1);
   assert.deepEqual(frame.projectiles, []);
 });

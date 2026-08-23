@@ -293,23 +293,40 @@ function normalizedPrimitiveParams(action) {
     size: params.size ?? 8
   };
   requireFiniteParams(normalized, ['speed', 'lifeMs', 'size'], action.primitive);
+  if (normalized.speed < 0 || normalized.size <= 0 || normalized.lifeMs <= 0) {
+    throw new TypeError(`Invalid ${action.primitive} hostile attack base parameter domain`);
+  }
 
   if (action.primitive === ATTACK_PRIMITIVE.SPREAD) {
     requireBoundedCount(normalized.count, 'spread.count');
     requireFiniteParams(normalized, ['spread'], action.primitive);
+    if (normalized.spread < 0) throw new TypeError('spread.spread must be non-negative');
   } else if (action.primitive === ATTACK_PRIMITIVE.RADIAL) {
     requireBoundedCount(normalized.count, 'radial.count');
     normalized.gapRadians ??= 0;
     requireFiniteParams(normalized, ['gapRadians'], action.primitive);
+    if (normalized.gapRadians < 0) throw new TypeError('radial.gapRadians must be non-negative');
+    if (normalized.count === 1 && normalized.gapRadians > 0) {
+      throw new TypeError('radial gap requires at least two slots');
+    }
   } else if (action.primitive === ATTACK_PRIMITIVE.CURVE) {
     requireFiniteParams(normalized, ['angularVelocity'], action.primitive);
   } else if (action.primitive === ATTACK_PRIMITIVE.RETURN) {
     requireFiniteParams(normalized, ['returnAfterMs', 'returnSpeed'], action.primitive);
+    if (normalized.returnAfterMs < 0 || normalized.returnSpeed < 0) {
+      throw new TypeError('return timing and speed must be non-negative');
+    }
   } else if (action.primitive === ATTACK_PRIMITIVE.SPLIT) {
     requireBoundedCount(normalized.childCount, 'split.childCount', MAX_HOSTILE_ATTACK_ENTITIES - 1);
     requireFiniteParams(normalized, ['splitAfterMs', 'childSpeed'], action.primitive);
+    if (normalized.splitAfterMs < 0 || normalized.childSpeed < 0) {
+      throw new TypeError('split timing and child speed must be non-negative');
+    }
   } else if (action.primitive === ATTACK_PRIMITIVE.HOMING) {
     requireFiniteParams(normalized, ['turnRate', 'homingMs'], action.primitive);
+    if (normalized.turnRate < 0 || normalized.homingMs < 0) {
+      throw new TypeError('homing turn rate and duration must be non-negative');
+    }
   }
   return normalized;
 }
@@ -457,7 +474,8 @@ function spawnSplitEntities(context) {
     splitAfterMs: context.params.splitAfterMs,
     childCount: context.params.childCount,
     childSpeed: context.params.childSpeed,
-    splitDone: false
+    splitDone: false,
+    reservedChildSlots: context.params.childCount
   }));
 }
 
@@ -483,6 +501,18 @@ function allocateActionDamage(entities, damageBudget, maxHits, futureChildCount 
   }
 }
 
+function getHostileCapacityUsage(projectiles) {
+  let usage = 0;
+  for (const entity of projectiles) {
+    if (!entity.hostileAttack || entity.removed) continue;
+    usage += 1;
+    if (entity.primitive === ATTACK_PRIMITIVE.SPLIT && !entity.splitDone && !entity.expired) {
+      usage += Math.max(0, entity.reservedChildSlots ?? 0);
+    }
+  }
+  return usage;
+}
+
 export function spawnHostileActionEntities(input) {
   const { source, profile, pattern, action, actionIndex, state, frame } = input;
   const params = normalizedPrimitiveParams(action);
@@ -490,7 +520,7 @@ export function spawnHostileActionEntities(input) {
   const configuredCap = Number.isFinite(frame.hostileEntityCap)
     ? clamp(frame.hostileEntityCap, 0, MAX_HOSTILE_ATTACK_ENTITIES)
     : MAX_HOSTILE_ATTACK_ENTITIES;
-  const activeCount = frame.projectiles.filter((entity) => entity.hostileAttack && !entity.removed).length;
+  const activeCount = getHostileCapacityUsage(frame.projectiles);
   if (activeCount + plannedCount > configuredCap) return null;
 
   const origin = getCenter(source);
@@ -573,20 +603,122 @@ function createSplitChildren(parent) {
       removed: false
     };
     delete child.expiredReason;
+    delete child.reservedChildSlots;
     return child;
   });
 }
 
 function updateHostileTrail(entity, start, startAgeMs, endAgeMs) {
   const firstSampleAge = Math.floor(startAgeMs / 80) * 80 + 80;
-  for (let sampleAge = firstSampleAge; sampleAge <= endAgeMs; sampleAge += 80) {
+  if (firstSampleAge > endAgeMs) return;
+  const sampleCount = Math.floor((endAgeMs - firstSampleAge) / 80) + 1;
+  const firstKeptIndex = Math.max(0, sampleCount - 12);
+  const samples = [];
+  for (let index = firstKeptIndex; index < sampleCount; index += 1) {
+    const sampleAge = firstSampleAge + index * 80;
     const progress = (sampleAge - startAgeMs) / Math.max(1, endAgeMs - startAgeMs);
-    entity.trail.push({
+    samples.push({
       x: start.x + (entity.x - start.x) * progress,
       y: start.y + (entity.y - start.y) * progress
     });
   }
-  while (entity.trail.length > 12) entity.trail.shift();
+  entity.trail = [...entity.trail, ...samples].slice(-12);
+}
+
+function advanceClock(entity, durationMs) {
+  entity.ageMs += durationMs;
+  entity.lifeMs = Math.max(0, entity.lifeMs - durationMs);
+}
+
+function advanceStraight(entity, durationMs) {
+  const seconds = durationMs / 1000;
+  entity.x += entity.vx * seconds;
+  entity.y += entity.vy * seconds;
+  advanceClock(entity, durationMs);
+}
+
+function advanceCurve(entity, durationMs) {
+  const seconds = durationMs / 1000;
+  const angularVelocity = entity.angularVelocity;
+  if (Math.abs(angularVelocity) < 1e-12) {
+    advanceStraight(entity, durationMs);
+    return;
+  }
+  const angle = angularVelocity * seconds;
+  const sine = Math.sin(angle);
+  const cosine = Math.cos(angle);
+  const { vx, vy } = entity;
+  entity.x += (vx * sine + vy * (cosine - 1)) / angularVelocity;
+  entity.y += (vx * (1 - cosine) + vy * sine) / angularVelocity;
+  rotateVelocity(entity, angle);
+  advanceClock(entity, durationMs);
+}
+
+function redirectReturnEntity(entity) {
+  const direction = normalize({
+    x: entity.sourceSnapshot.x - (entity.x + entity.width / 2),
+    y: entity.sourceSnapshot.y - (entity.y + entity.height / 2)
+  });
+  entity.vx = direction.x * entity.returnSpeed;
+  entity.vy = direction.y * entity.returnSpeed;
+  entity.motionPhase = 'return';
+}
+
+function advanceReturn(entity, durationMs) {
+  let remainingMs = durationMs;
+  if (entity.motionPhase !== 'return') {
+    const untilReturnMs = Math.max(0, entity.returnAfterMs - entity.ageMs);
+    const outboundMs = Math.min(remainingMs, untilReturnMs);
+    advanceStraight(entity, outboundMs);
+    remainingMs -= outboundMs;
+    if (outboundMs === untilReturnMs) redirectReturnEntity(entity);
+  }
+  if (remainingMs > 0) advanceStraight(entity, remainingMs);
+}
+
+function steerHoming(entity, durationMs, player) {
+  const center = getCenter(entity);
+  const playerCenter = getCenter(player ?? { x: center.x, y: center.y });
+  const currentAngle = Math.atan2(entity.vy, entity.vx);
+  const desiredAngle = Math.atan2(playerCenter.y - center.y, playerCenter.x - center.x);
+  const difference = Math.atan2(Math.sin(desiredAngle - currentAngle), Math.cos(desiredAngle - currentAngle));
+  const turn = clamp(difference, -entity.turnRate * durationMs / 1000, entity.turnRate * durationMs / 1000);
+  rotateVelocity(entity, turn);
+  advanceStraight(entity, durationMs);
+  entity.homingMs = Math.max(0, entity.homingMs - durationMs);
+}
+
+function advanceHoming(entity, durationMs, player) {
+  const activeMs = Math.min(durationMs, entity.homingMs);
+  if (activeMs > 0) {
+    const stepCount = Math.min(90, Math.ceil(activeMs / 10));
+    const stepMs = activeMs / stepCount;
+    for (let index = 0; index < stepCount; index += 1) {
+      steerHoming(entity, stepMs, player);
+    }
+  }
+  const remainingMs = durationMs - activeMs;
+  if (remainingMs > 0) advanceStraight(entity, remainingMs);
+}
+
+function advancePrimitive(entity, durationMs, player) {
+  if (durationMs <= 0) return;
+  if (entity.primitive === ATTACK_PRIMITIVE.CURVE) {
+    advanceCurve(entity, durationMs);
+  } else if (entity.primitive === ATTACK_PRIMITIVE.RETURN) {
+    advanceReturn(entity, durationMs);
+  } else if (entity.primitive === ATTACK_PRIMITIVE.HOMING) {
+    advanceHoming(entity, durationMs, player);
+  } else {
+    advanceStraight(entity, durationMs);
+  }
+}
+
+function finishLife(entity) {
+  entity.expired = true;
+  entity.expiredReason = 'life-ended';
+  entity.collides = false;
+  if (entity.primitive === ATTACK_PRIMITIVE.SPLIT) entity.reservedChildSlots = 0;
 }
 
 export function updateHostileAttackEntity(entity, deltaMs, player) {
@@ -612,63 +744,49 @@ export function updateHostileAttackEntity(entity, deltaMs, player) {
 
   const start = { x: entity.x, y: entity.y };
   const startAgeMs = entity.ageMs;
-  entity.ageMs += elapsedMs;
-  entity.lifeMs -= elapsedMs;
-  const seconds = elapsedMs / 1000;
-
-  if (entity.primitive === ATTACK_PRIMITIVE.CURVE) {
-    rotateVelocity(entity, entity.angularVelocity * seconds);
-  } else if (
-    entity.primitive === ATTACK_PRIMITIVE.RETURN
-    && entity.motionPhase !== 'return'
-    && entity.ageMs >= entity.returnAfterMs
-  ) {
-    const direction = normalize({
-      x: entity.sourceSnapshot.x - (entity.x + entity.width / 2),
-      y: entity.sourceSnapshot.y - (entity.y + entity.height / 2)
-    });
-    entity.vx = direction.x * entity.returnSpeed;
-    entity.vy = direction.y * entity.returnSpeed;
-    entity.motionPhase = 'return';
-  } else if (entity.primitive === ATTACK_PRIMITIVE.HOMING && entity.homingMs > 0) {
-    const activeMs = Math.min(elapsedMs, entity.homingMs);
-    const center = getCenter(entity);
-    const playerCenter = getCenter(player ?? { x: center.x, y: center.y });
-    const currentAngle = Math.atan2(entity.vy, entity.vx);
-    const desiredAngle = Math.atan2(playerCenter.y - center.y, playerCenter.x - center.x);
-    const difference = Math.atan2(Math.sin(desiredAngle - currentAngle), Math.cos(desiredAngle - currentAngle));
-    const turn = clamp(difference, -entity.turnRate * activeMs / 1000, entity.turnRate * activeMs / 1000);
-    rotateVelocity(entity, turn);
-    entity.homingMs = Math.max(0, entity.homingMs - elapsedMs);
+  const startingLifeMs = entity.lifeMs;
+  if (startingLifeMs <= 0) {
+    finishLife(entity);
+    return [];
   }
 
-  if (entity.primitive === ATTACK_PRIMITIVE.SPLIT && !entity.splitDone && entity.ageMs >= entity.splitAfterMs) {
+  if (entity.primitive === ATTACK_PRIMITIVE.SPLIT && !entity.splitDone) {
+    const untilSplitMs = Math.max(0, entity.splitAfterMs - entity.ageMs);
+    if (startingLifeMs <= untilSplitMs || elapsedMs < untilSplitMs) {
+      const advanceMs = Math.min(elapsedMs, startingLifeMs);
+      advancePrimitive(entity, advanceMs, player);
+      if (advanceMs === startingLifeMs) finishLife(entity);
+      if (isFiniteHostileEntity(entity)) updateHostileTrail(entity, start, startAgeMs, entity.ageMs);
+      else expireInvalidMotion(entity);
+      return [];
+    }
+
+    advancePrimitive(entity, untilSplitMs, player);
     entity.splitDone = true;
+    entity.reservedChildSlots = 0;
     entity.expired = true;
     entity.expiredReason = 'split';
     entity.collides = false;
-    return createSplitChildren(entity);
-  }
-  if (!isFiniteHostileEntity(entity)) {
-    expireInvalidMotion(entity);
-    return [];
-  }
-  if (entity.lifeMs <= 0) {
-    entity.expired = true;
-    entity.expiredReason ??= 'life-ended';
-    entity.collides = false;
-    return [];
+    const children = createSplitChildren(entity);
+    const remainingMs = elapsedMs - untilSplitMs;
+    if (remainingMs > 0) {
+      for (const child of children) updateHostileAttackEntity(child, remainingMs, player);
+    }
+    if (isFiniteHostileEntity(entity)) updateHostileTrail(entity, start, startAgeMs, entity.ageMs);
+    else expireInvalidMotion(entity);
+    return children;
   }
 
-  const nextX = entity.x + entity.vx * seconds;
-  const nextY = entity.y + entity.vy * seconds;
-  if (!Number.isFinite(nextX) || !Number.isFinite(nextY)) {
+  const advanceMs = Math.min(elapsedMs, startingLifeMs);
+  advancePrimitive(entity, advanceMs, player);
+  if (!isFiniteHostileEntity(entity)) {
+    entity.x = start.x;
+    entity.y = start.y;
     expireInvalidMotion(entity);
     return [];
   }
-  entity.x = nextX;
-  entity.y = nextY;
   updateHostileTrail(entity, start, startAgeMs, entity.ageMs);
+  if (advanceMs === startingLifeMs) finishLife(entity);
   return [];
 }
 

@@ -241,6 +241,30 @@ test('split children append after iteration and do not move in their birth frame
   )));
 });
 
+test('split children that exhaust life in the remaining frame expire once without being appended', () => {
+  const parent = hostileProjectile(ATTACK_PRIMITIVE.SPLIT, {
+    speed: 180,
+    splitAfterMs: 450,
+    childCount: 4,
+    childSpeed: 260,
+    lifeMs: 2200,
+    size: 12
+  });
+  const projectiles = [parent];
+  const expired = [];
+  const onExpire = (entity, reason) => expired.push([entity.attackEntityId, reason]);
+
+  updateProjectiles(projectiles, 3000, { x: 0, y: 0, width: 20, height: 20 }, { onExpire });
+  assert.deepEqual(projectiles, []);
+  assert.equal(expired.length, 5);
+  assert.deepEqual(expired.map((entry) => entry[1]).sort(), [
+    'life-ended', 'life-ended', 'life-ended', 'life-ended', 'split'
+  ]);
+
+  updateProjectiles(projectiles, 0, { x: 0, y: 0, width: 20, height: 20 }, { onExpire });
+  assert.equal(expired.length, 5);
+});
+
 test('boss transition fade neither moves nor collides and expires at zero', () => {
   const entity = hostileProjectile(ATTACK_PRIMITIVE.AIMED, { speed: 100, lifeMs: 1000, size: 8 });
   entity.fadeMs = 100;

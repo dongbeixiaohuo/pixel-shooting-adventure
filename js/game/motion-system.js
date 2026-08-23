@@ -2,6 +2,19 @@ import { clamp, distance, normalize } from '../core/math.js';
 import { isFiniteHostileEntity, updateHostileAttackEntity } from './hostile-attack-system.js';
 import { WORLD } from './world-data.js';
 
+function shouldRemoveHostileProjectile(projectile) {
+  const fading = Number.isFinite(projectile.fadeMs) && projectile.fadeMs > 0;
+  return !fading && (!isFiniteHostileEntity(projectile) || projectile.expired || projectile.lifeMs <= 0);
+}
+
+function notifyHostileExpiration(projectile, options) {
+  if (projectile.expireNotified) return;
+  projectile.expireNotified = true;
+  projectile.removed = true;
+  const reason = projectile.expiredReason ?? (projectile.lifeMs <= 0 ? 'life-ended' : 'expired');
+  options.onExpire?.(projectile, reason);
+}
+
 export function updateProjectiles(projectiles, deltaMs, player, options = {}) {
   const hostileChildren = [];
   for (const projectile of projectiles) {
@@ -39,14 +52,8 @@ export function updateProjectiles(projectiles, deltaMs, player, options = {}) {
   for (let i = projectiles.length - 1; i >= 0; i -= 1) {
     if (projectiles[i].hostileAttack) {
       const projectile = projectiles[i];
-      const fading = Number.isFinite(projectile.fadeMs) && projectile.fadeMs > 0;
-      if (!fading && (!isFiniteHostileEntity(projectile) || projectile.expired || projectile.lifeMs <= 0)) {
-        if (!projectile.expireNotified) {
-          projectile.expireNotified = true;
-          projectile.removed = true;
-          const reason = projectile.expiredReason ?? (projectile.lifeMs <= 0 ? 'life-ended' : 'expired');
-          options.onExpire?.(projectile, reason);
-        }
+      if (shouldRemoveHostileProjectile(projectile)) {
+        notifyHostileExpiration(projectile, options);
         projectiles.splice(i, 1);
       }
       continue;
@@ -64,7 +71,10 @@ export function updateProjectiles(projectiles, deltaMs, player, options = {}) {
       projectiles.splice(i, 1);
     }
   }
-  projectiles.push(...hostileChildren);
+  for (const child of hostileChildren) {
+    if (shouldRemoveHostileProjectile(child)) notifyHostileExpiration(child, options);
+    else projectiles.push(child);
+  }
 }
 
 function updateVisualMotion(projectile, progress) {
