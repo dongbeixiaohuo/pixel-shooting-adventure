@@ -3031,9 +3031,9 @@ test('task 5 complement zones derive their safe geometry from safeGap', () => {
   }).entities[0];
   updateHostileAttackEntity(sector, 250, { x: 0, y: 0, width: 1, height: 1 });
   assert.equal(sector.collisionShapes.length, 1);
-  assert.equal(sector.collisionShapes[0].type, 'sector_complement');
+  assert.equal(sector.collisionShapes[0].type, 'sector-complement');
+  assert.equal(sector.collisionShapes[0].safeAngle, 1);
   assert.equal(sector.collisionShapes[0].safeRadians, 0.5);
-  assert.equal(Object.hasOwn(sector.collisionShapes[0], 'safeAngle'), false);
 });
 
 test('task 5 rejects invalid authored spatial domains before capacity or ID side effects', () => {
@@ -3378,13 +3378,13 @@ test('task 5 shrinking and ordinary rings apply radiusStep once per pulse withou
     updateHostileAttackEntity(zone, 250, { x: 0, y: 0, width: 1, height: 1 });
     assert.equal(zone.pulseCount, 1, shape);
     assert.deepEqual(zone.collisionShapes[0], {
-      type: 'ring', x: 110, y: 210, innerRadius: 95, outerRadius: 105
+      type: 'ring', x: 110, y: 210, radius: 105, innerRadius: 95
     }, shape);
 
     updateHostileAttackEntity(zone, 250, { x: 0, y: 0, width: 1, height: 1 });
     assert.equal(zone.pulseCount, 2, shape);
     assert.deepEqual(zone.collisionShapes[0], {
-      type: 'ring', x: 110, y: 210, innerRadius: 75, outerRadius: 85
+      type: 'ring', x: 110, y: 210, radius: 85, innerRadius: 75
     }, shape);
   }
 });
@@ -3403,10 +3403,383 @@ test('task 5 explicit endRadius keeps age interpolation ahead of radiusStep', ()
 
   updateHostileAttackEntity(zone, 250, { x: 0, y: 0, width: 1, height: 1 });
   assert.deepEqual(zone.collisionShapes[0], {
-    type: 'ring', x: 110, y: 210, innerRadius: 75, outerRadius: 85
+    type: 'ring', x: 110, y: 210, radius: 85, innerRadius: 75
   });
   updateHostileAttackEntity(zone, 250, { x: 0, y: 0, width: 1, height: 1 });
   assert.deepEqual(zone.collisionShapes[0], {
-    type: 'ring', x: 110, y: 210, innerRadius: 55, outerRadius: 65
+    type: 'ring', x: 110, y: 210, radius: 65, innerRadius: 55
   });
+});
+
+test('task 5 capacity reservation blocks reentrant direct spawns and releases on throw', () => {
+  const source = {
+    id: 'capacity-source', x: 700, y: 260, w: 40, h: 40, damage: 100
+  };
+  const profile = { id: 'capacity-profile' };
+  const pattern = { id: 'capacity-pattern', threatCost: 1, fullScreen: false };
+  const state = {
+    castId: 'capacity-cast', targetSnapshot: { x: 110, y: 210 }, history: []
+  };
+  const nestedAction = primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    length: 900, width: 18, activeMs: 420
+  });
+  const spawnOnFrame = (frame, action, allocateEntityId) => spawnHostileActionEntities({
+    source,
+    profile,
+    pattern,
+    action,
+    actionIndex: 0,
+    state,
+    frame,
+    allocateEntityId
+  });
+  const runReentrantScenario = (frame, lineCount) => {
+    const outerAction = primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+      lineCount, safeLane: 0, length: 900, width: 18, activeMs: 420
+    });
+    let outerIds = 0;
+    let nestedIds = 0;
+    const outer = spawnOnFrame(frame, outerAction, () => {
+      outerIds += 1;
+      if (outerIds === 1) {
+        const nested = spawnOnFrame(frame, nestedAction, () => ++nestedIds);
+        if (nested !== null) frame.projectiles.push(...nested);
+      }
+      return `outer-${outerIds}`;
+    });
+    if (outer !== null) frame.projectiles.push(...outer);
+    return { nestedIds, outerIds, outer };
+  };
+
+  const transitionFrame = { projectiles: [] };
+  let heldIds = 0;
+  const held = spawnOnFrame(transitionFrame, primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    lineCount: 160, safeLane: 0, length: 900, width: 18, activeMs: 420
+  }), () => ++heldIds);
+  let gapIds = 0;
+  const blockedBeforePush = spawnOnFrame(transitionFrame, nestedAction, () => ++gapIds);
+  assert.equal(blockedBeforePush, null);
+  assert.equal(gapIds, 0);
+  transitionFrame.projectiles.push(...held);
+  const blockedAfterPush = spawnOnFrame(transitionFrame, nestedAction, () => ++gapIds);
+  assert.equal(blockedAfterPush, null);
+  assert.equal(gapIds, 0);
+  held[0].removed = true;
+  const retryAfterRemoval = spawnOnFrame(transitionFrame, nestedAction, () => ++gapIds);
+  assert.equal(retryAfterRemoval.length, 1);
+  assert.equal(gapIds, 1);
+
+  const emptyFrame = { projectiles: [] };
+  const emptyResult = runReentrantScenario(emptyFrame, 160);
+  assert.equal(emptyResult.outer.length, 160);
+  assert.equal(emptyResult.outerIds, 160);
+  assert.equal(emptyResult.nestedIds, 0);
+  assert.equal(emptyFrame.projectiles.length, MAX_HOSTILE_ATTACK_ENTITIES);
+
+  const splitParent = {
+    hostileAttack: true,
+    removed: false,
+    primitive: ATTACK_PRIMITIVE.SPLIT,
+    splitDone: false,
+    expired: false,
+    reservedChildSlots: 9
+  };
+  const splitFrame = { projectiles: [splitParent] };
+  const splitResult = runReentrantScenario(splitFrame, 150);
+  assert.equal(splitResult.outer.length, 150);
+  assert.equal(splitResult.nestedIds, 0);
+  assert.equal(splitFrame.projectiles.length + splitParent.reservedChildSlots, 160);
+
+  const failureFrame = { projectiles: [] };
+  assert.throws(() => spawnOnFrame(failureFrame, nestedAction, () => {
+    throw new Error('allocate failed');
+  }), /allocate failed/);
+  let retryIds = 0;
+  const retry = spawnOnFrame(failureFrame, primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    lineCount: 160, safeLane: 0, length: 900, width: 18, activeMs: 420
+  }), () => ++retryIds);
+  assert.equal(retry.length, 160);
+  assert.equal(retryIds, 160);
+});
+
+test('task 5 director allocation reentry cannot exceed hostile capacity', () => {
+  const outerAction = primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    lineCount: 160, safeLane: 0, length: 900, width: 18, activeMs: 420
+  });
+  const nestedAction = primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    length: 900, width: 18, activeMs: 420
+  });
+  const pattern = definePattern({
+    id: 'director-capacity', telegraphMs: 550, recoverMs: 700,
+    threatCost: 1, actions: [outerAction]
+  });
+  const profile = attackProfile({
+    id: 'director-capacity-profile', initialCooldownMs: 0, patterns: [pattern]
+  });
+  const source = sourceFor(profile);
+  const frame = frameFor(source, { deltaMs: 0 });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+  let storedNextEntityId = 1;
+  let reentered = false;
+  let nestedIds = 0;
+  Object.defineProperty(director, 'nextEntityId', {
+    configurable: true,
+    enumerable: true,
+    get() {
+      if (!reentered) {
+        reentered = true;
+        const nested = spawnHostileActionEntities({
+          source,
+          profile,
+          pattern,
+          action: nestedAction,
+          actionIndex: 1,
+          state: source.attackState,
+          frame,
+          allocateEntityId: () => `nested-${++nestedIds}`
+        });
+        if (nested !== null) frame.projectiles.push(...nested);
+      }
+      return storedNextEntityId;
+    },
+    set(value) {
+      storedNextEntityId = value;
+    }
+  });
+
+  director.update(frame);
+  frame.deltaMs = 550;
+  director.update(frame);
+
+  assert.equal(frame.projectiles.length, MAX_HOSTILE_ATTACK_ENTITIES);
+  assert.equal(nestedIds, 0);
+  assert.equal(storedNextEntityId, 161);
+});
+
+test('task 5 ring and sector descriptors use the shared collision contract', () => {
+  const ring = spawnFixture(ATTACK_PRIMITIVE.ZONE, {
+    shape: 'ring', radius: 100, width: 10,
+    activeMs: 1000, pulseMs: 250, pulseActiveMs: 250
+  }).entities[0];
+  updateHostileAttackEntity(ring, 250, { x: 0, y: 0, width: 1, height: 1 });
+  assert.deepEqual(ring.collisionShapes, [{
+    type: 'ring', x: 110, y: 210, radius: 105, innerRadius: 95
+  }]);
+
+  const sector = spawnFixture(ATTACK_PRIMITIVE.ZONE, {
+    shape: 'sector_complement', radius: 200, safeGap: 100, angle: 1,
+    activeMs: 1000, pulseMs: 250, pulseActiveMs: 250
+  }).entities[0];
+  updateHostileAttackEntity(sector, 250, { x: 0, y: 0, width: 1, height: 1 });
+  assert.deepEqual(sector.collisionShapes, [{
+    type: 'sector-complement', x: 110, y: 210, radius: 200,
+    safeAngle: 1, safeRadians: 0.5
+  }]);
+  assertFiniteGeometry([...ring.collisionShapes, ...sector.collisionShapes]);
+});
+
+test('task 5 attached wall spawn positions stay stable at delta zero in every direction', () => {
+  const expectedPositions = {
+    left: [{ x: 706, y: 0 }, { x: 762, y: 0 }],
+    right: [{ x: 706, y: 0 }, { x: 650, y: 0 }],
+    up: [{ x: 0, y: 266 }, { x: 0, y: 322 }],
+    down: [{ x: 0, y: 266 }, { x: 0, y: 210 }]
+  };
+  for (const direction of Object.keys(expectedPositions)) {
+    const fixture = spawnFixture(ATTACK_PRIMITIVE.WALL, {
+      count: 2,
+      direction,
+      speed: 95,
+      thickness: 28,
+      gapSize: 72,
+      activeMs: 5200,
+      attachedToSource: true
+    });
+    const spawned = fixture.entities.map(({ x, y }) => ({ x, y }));
+    assert.deepEqual(spawned, expectedPositions[direction], direction);
+    for (const wall of fixture.entities) {
+      updateHostileAttackEntity(
+        wall,
+        0,
+        { x: 0, y: 0, width: 1, height: 1 },
+        [fixture.source]
+      );
+    }
+    assert.deepEqual(
+      fixture.entities.map(({ x, y }) => ({ x, y })),
+      spawned,
+      direction
+    );
+  }
+});
+
+test('task 5 walls expose the planned repeat-hit cadence', () => {
+  const wall = spawnFixture(ATTACK_PRIMITIVE.WALL, {
+    direction: 'left', speed: 95, thickness: 28, gapSize: 72, activeMs: 5200
+  }, { action: { maxHits: 5 } }).entities[0];
+
+  assert.equal(wall.lifeMs, 5200);
+  assert.equal(wall.consumeOnHit, false);
+  assert.equal(wall.remainingHits, 5);
+  assert.equal(wall.hitCooldownMs, 620);
+});
+
+test('task 5 charge rejects non-array trails without throwing', () => {
+  for (const trail of [null, {}]) {
+    const charge = spawnFixture(ATTACK_PRIMITIVE.CHARGE, {
+      speed: 420, durationMs: 520, width: 28, trailEveryMs: 160
+    }).entities[0];
+    charge.trail = trail;
+
+    assert.doesNotThrow(() => updateHostileAttackEntity(
+      charge,
+      160,
+      { x: 0, y: 0, width: 1, height: 1 },
+      [],
+      {}
+    ));
+    assert.equal(charge.expired, true);
+    assert.equal(charge.expiredReason, 'invalid-motion');
+    assert.equal(charge.collides, false);
+    assert.deepEqual(charge.collisionShapes, []);
+  }
+});
+
+test('task 5 charge source sync is transactional for frozen and accessor geometry', () => {
+  const updateCharge = (source) => {
+    const charge = spawnFixture(ATTACK_PRIMITIVE.CHARGE, {
+      speed: 420, durationMs: 520, width: 28
+    }).entities[0];
+    assert.doesNotThrow(() => updateHostileAttackEntity(
+      charge,
+      100,
+      { x: 0, y: 0, width: 1, height: 1 },
+      [source],
+      {}
+    ));
+    return charge;
+  };
+
+  const frozen = Object.freeze({
+    id: 'direct-source', x: 700, y: 260, w: 40, h: 40
+  });
+  const frozenCharge = updateCharge(frozen);
+  assert.equal(frozenCharge.expiredReason, 'invalid-motion');
+  assert.deepEqual({ x: frozen.x, y: frozen.y }, { x: 700, y: 260 });
+
+  const nonWritable = { id: 'direct-source', x: 700, y: 260, w: 40, h: 40 };
+  Object.defineProperty(nonWritable, 'y', { writable: false });
+  const nonWritableCharge = updateCharge(nonWritable);
+  assert.equal(nonWritableCharge.expiredReason, 'invalid-motion');
+  assert.deepEqual({ x: nonWritable.x, y: nonWritable.y }, { x: 700, y: 260 });
+
+  let getterCalls = 0;
+  let setterCalls = 0;
+  const accessor = { id: 'direct-source', x: 700, y: 260, w: 40, h: 40 };
+  Object.defineProperty(accessor, 'y', {
+    configurable: true,
+    enumerable: true,
+    get() {
+      getterCalls += 1;
+      return 260;
+    },
+    set() {
+      setterCalls += 1;
+      throw new Error('accessor write');
+    }
+  });
+  const accessorCharge = updateCharge(accessor);
+  assert.equal(accessorCharge.expiredReason, 'invalid-motion');
+  assert.equal(accessor.x, 700);
+  assert.equal(getterCalls, 0);
+  assert.equal(setterCalls, 0);
+
+  const sealed = Object.seal({ id: 'direct-source', x: 700, y: 260, w: 40, h: 40 });
+  const sealedCharge = updateCharge(sealed);
+  assert.notEqual(sealedCharge.expired, true);
+  assert.equal(sealed.x + sealed.w / 2, sealedCharge.x + sealedCharge.width / 2);
+  assert.equal(sealed.y + sealed.h / 2, sealedCharge.y + sealedCharge.height / 2);
+
+  const normal = { id: 'direct-source', x: 700, y: 260, w: 40, h: 40 };
+  const normalCharge = updateCharge(normal);
+  assert.notEqual(normalCharge.expired, true);
+  assert.equal(normal.x + normal.w / 2, normalCharge.x + normalCharge.width / 2);
+  assert.equal(normal.y + normal.h / 2, normalCharge.y + normalCharge.height / 2);
+});
+
+test('task 5 runtime lookup stops at the first source without copying target arrays', () => {
+  const source = { id: 'direct-source', x: 700, y: 260, w: 40, h: 40 };
+  const targetBacking = [
+    source,
+    ...Array.from({ length: 5000 }, (_, index) => ({
+      id: `irrelevant-${index}`, x: index, y: index, w: 1, h: 1
+    }))
+  ];
+  let yielded = 0;
+  Object.defineProperty(targetBacking, Symbol.iterator, {
+    configurable: true,
+    value: function* iterateTargets() {
+      for (let index = 0; index < this.length; index += 1) {
+        yielded += 1;
+        yield this[index];
+      }
+    }
+  });
+  const charges = Array.from({ length: 160 }, () => spawnFixture(ATTACK_PRIMITIVE.CHARGE, {
+    speed: 0, durationMs: 520, width: 28
+  }).entities[0]);
+  for (const charge of charges) {
+    updateHostileAttackEntity(
+      charge,
+      0,
+      { x: 0, y: 0, width: 1, height: 1 },
+      targetBacking,
+      { sources: [source], source }
+    );
+  }
+  assert.equal(yielded, 160);
+  assert.ok(charges.every((charge) => charge.expired !== true));
+
+  const priorityFixture = spawnFixture(ATTACK_PRIMITIVE.CHARGE, {
+    speed: 420, durationMs: 520, width: 28
+  });
+  const targetSource = { ...priorityFixture.source };
+  const sourcesDuplicate = { ...priorityFixture.source, x: 100 };
+  const singularDuplicate = { ...priorityFixture.source, x: 200 };
+  updateHostileAttackEntity(
+    priorityFixture.entities[0],
+    100,
+    { x: 0, y: 0, width: 1, height: 1 },
+    [targetSource],
+    { sources: [sourcesDuplicate], source: singularDuplicate }
+  );
+  assert.notEqual(targetSource.x, 700);
+  assert.equal(sourcesDuplicate.x, 100);
+  assert.equal(singularDuplicate.x, 200);
+
+  const sourcesFixture = spawnFixture(ATTACK_PRIMITIVE.CHARGE, {
+    speed: 420, durationMs: 520, width: 28
+  });
+  const sourcesOnly = { ...sourcesFixture.source };
+  updateHostileAttackEntity(
+    sourcesFixture.entities[0],
+    100,
+    { x: 0, y: 0, width: 1, height: 1 },
+    [],
+    { sources: [sourcesOnly] }
+  );
+  assert.notEqual(sourcesOnly.x, 700);
+
+  const singularFixture = spawnFixture(ATTACK_PRIMITIVE.CHARGE, {
+    speed: 420, durationMs: 520, width: 28
+  });
+  const singularOnly = { ...singularFixture.source };
+  updateHostileAttackEntity(
+    singularFixture.entities[0],
+    100,
+    { x: 0, y: 0, width: 1, height: 1 },
+    [],
+    { source: singularOnly }
+  );
+  assert.notEqual(singularOnly.x, 700);
 });

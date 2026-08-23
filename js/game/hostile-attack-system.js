@@ -19,6 +19,7 @@ const NEAREST_ALLY_ATTACHMENT_KINDS = new Set(['tether', 'spore', 'broadcast']);
 export const MAX_HOSTILE_ATTACK_ENTITIES = 160;
 
 let nextStandaloneEntityId = 1;
+const pendingCapacityByFrame = new WeakMap();
 
 export class HostileThreatBudget {
   constructor() {
@@ -951,6 +952,18 @@ function wallMotion(direction, speed) {
   return { vx: -speed, vy: 0 };
 }
 
+function positionAttachedWall(entity, sourceCenter) {
+  const travel = entity.speed * entity.ageMs / 1000;
+  const offset = entity.wallIndex * entity.thickness * 2;
+  const sign = entity.direction === 'right' || entity.direction === 'down' ? 1 : -1;
+  const position = sign * (travel - offset);
+  if (entity.direction === 'left' || entity.direction === 'right') {
+    entity.x = sourceCenter.x - entity.thickness / 2 + position;
+  } else {
+    entity.y = sourceCenter.y - entity.thickness / 2 + position;
+  }
+}
+
 function previousWallGap(context) {
   for (let index = (context.frame.projectiles?.length ?? 0) - 1; index >= 0; index -= 1) {
     const candidate = context.frame.projectiles[index];
@@ -994,7 +1007,7 @@ function spawnWallEntities(context) {
     entity.vx = velocity.vx;
     entity.vy = velocity.vy;
     entity.consumeOnHit = false;
-    entity.hitCooldownMs = context.params.activeMs;
+    entity.hitCooldownMs = 620;
     entity.fullScreen = true;
     entity.attachedToSource = context.params.attachedToSource;
     entity.wallIndex = index;
@@ -1014,9 +1027,7 @@ function spawnWallEntities(context) {
         : -context.params.thickness - offset;
     }
     if (entity.attachedToSource) {
-      const sourceCenter = getCenter(context.source);
-      if (horizontalMotion) entity.x = sourceCenter.x - context.params.thickness / 2 + offset;
-      else entity.y = sourceCenter.y - context.params.thickness / 2 + offset;
+      positionAttachedWall(entity, getCenter(context.source));
     }
     refreshSpatialCollisionShapes(entity);
     return entity;
@@ -1050,6 +1061,55 @@ function getHostileCapacityUsage(projectiles) {
   return usage;
 }
 
+function getPendingCapacityUsage(frame) {
+  const reservations = pendingCapacityByFrame.get(frame);
+  if (!reservations) return 0;
+  const activeEntities = new Set(frame.projectiles);
+  let usage = 0;
+  for (const reservation of reservations) {
+    const settled = Array.isArray(reservation.entities)
+      && reservation.entities.every((entity) => (
+        activeEntities.has(entity) || entity.removed || entity.expired
+      ));
+    if (settled) reservations.delete(reservation);
+    else usage += reservation.plannedCount;
+  }
+  if (reservations.size === 0) pendingCapacityByFrame.delete(frame);
+  return usage;
+}
+
+function reserveHostileCapacity(frame, plannedCount, configuredCap) {
+  let reservations = pendingCapacityByFrame.get(frame);
+  if (!reservations) {
+    reservations = new Set();
+    pendingCapacityByFrame.set(frame, reservations);
+  }
+  const reservation = { plannedCount, entities: null };
+  reservations.add(reservation);
+  const activeCount = getHostileCapacityUsage(frame.projectiles);
+  const pendingCount = getPendingCapacityUsage(frame);
+  if (activeCount + pendingCount <= configuredCap) return reservation;
+  reservations.delete(reservation);
+  if (reservations.size === 0) pendingCapacityByFrame.delete(frame);
+  return null;
+}
+
+function releaseHostileCapacity(frame, reservation) {
+  const reservations = pendingCapacityByFrame.get(frame);
+  if (!reservations) return;
+  reservations.delete(reservation);
+  if (reservations.size === 0) pendingCapacityByFrame.delete(frame);
+}
+
+function commitHostileCapacity(frame, entities) {
+  const reservations = pendingCapacityByFrame.get(frame);
+  if (!reservations) return;
+  for (const reservation of reservations) {
+    if (reservation.entities === entities) reservations.delete(reservation);
+  }
+  if (reservations.size === 0) pendingCapacityByFrame.delete(frame);
+}
+
 export function spawnHostileActionEntities(input) {
   const { source, profile, pattern, action, actionIndex, state, frame } = input;
   const params = normalizedPrimitiveParams(action);
@@ -1057,49 +1117,58 @@ export function spawnHostileActionEntities(input) {
   const configuredCap = Number.isFinite(frame.hostileEntityCap)
     ? clamp(frame.hostileEntityCap, 0, MAX_HOSTILE_ATTACK_ENTITIES)
     : MAX_HOSTILE_ATTACK_ENTITIES;
-  const activeCount = getHostileCapacityUsage(frame.projectiles);
-  if (activeCount + plannedCount > configuredCap) return null;
+  const reservation = reserveHostileCapacity(frame, plannedCount, configuredCap);
+  if (!reservation) return null;
 
-  const origin = getCenter(source);
-  const targetSnapshot = { ...state.targetSnapshot };
-  if (![source.damage, origin.x, origin.y, targetSnapshot.x, targetSnapshot.y].every(Number.isFinite)) {
-    throw new TypeError('Non-finite hostile attack entity input');
+  try {
+    const origin = getCenter(source);
+    const targetSnapshot = { ...state.targetSnapshot };
+    if (![source.damage, origin.x, origin.y, targetSnapshot.x, targetSnapshot.y].every(Number.isFinite)) {
+      throw new TypeError('Non-finite hostile attack entity input');
+    }
+    const context = {
+      source,
+      profile,
+      pattern,
+      action,
+      actionIndex,
+      state,
+      frame,
+      params,
+      origin,
+      targetSnapshot,
+      allocateEntityId: input.allocateEntityId ?? (() => nextStandaloneEntityId++)
+    };
+    let entities;
+    if (action.primitive === ATTACK_PRIMITIVE.AIMED) entities = spawnAimedEntities(context);
+    else if (action.primitive === ATTACK_PRIMITIVE.SPREAD) entities = spawnSpreadEntities(context);
+    else if (action.primitive === ATTACK_PRIMITIVE.RADIAL) entities = spawnRadialEntities(context);
+    else if (action.primitive === ATTACK_PRIMITIVE.CURVE) entities = spawnCurveEntities(context);
+    else if (action.primitive === ATTACK_PRIMITIVE.RETURN) entities = spawnReturnEntities(context);
+    else if (action.primitive === ATTACK_PRIMITIVE.SPLIT) entities = spawnSplitEntities(context);
+    else if (action.primitive === ATTACK_PRIMITIVE.HOMING) entities = spawnHomingEntities(context);
+    else if (action.primitive === ATTACK_PRIMITIVE.BEAM) entities = spawnBeamEntities(context);
+    else if (action.primitive === ATTACK_PRIMITIVE.ZONE) entities = spawnZoneEntities(context);
+    else if (action.primitive === ATTACK_PRIMITIVE.CHARGE) entities = spawnChargeEntities(context);
+    else if (action.primitive === ATTACK_PRIMITIVE.ATTACHMENT) entities = spawnAttachmentEntities(context);
+    else if (action.primitive === ATTACK_PRIMITIVE.WALL) entities = spawnWallEntities(context);
+    else {
+      releaseHostileCapacity(frame, reservation);
+      return [];
+    }
+
+    allocateActionDamage(
+      entities,
+      source.damage * action.damageShare,
+      action.maxHits,
+      action.primitive === ATTACK_PRIMITIVE.SPLIT ? params.childCount : 0
+    );
+    reservation.entities = entities;
+    return entities;
+  } catch (error) {
+    releaseHostileCapacity(frame, reservation);
+    throw error;
   }
-  const context = {
-    source,
-    profile,
-    pattern,
-    action,
-    actionIndex,
-    state,
-    frame,
-    params,
-    origin,
-    targetSnapshot,
-    allocateEntityId: input.allocateEntityId ?? (() => nextStandaloneEntityId++)
-  };
-  let entities;
-  if (action.primitive === ATTACK_PRIMITIVE.AIMED) entities = spawnAimedEntities(context);
-  else if (action.primitive === ATTACK_PRIMITIVE.SPREAD) entities = spawnSpreadEntities(context);
-  else if (action.primitive === ATTACK_PRIMITIVE.RADIAL) entities = spawnRadialEntities(context);
-  else if (action.primitive === ATTACK_PRIMITIVE.CURVE) entities = spawnCurveEntities(context);
-  else if (action.primitive === ATTACK_PRIMITIVE.RETURN) entities = spawnReturnEntities(context);
-  else if (action.primitive === ATTACK_PRIMITIVE.SPLIT) entities = spawnSplitEntities(context);
-  else if (action.primitive === ATTACK_PRIMITIVE.HOMING) entities = spawnHomingEntities(context);
-  else if (action.primitive === ATTACK_PRIMITIVE.BEAM) entities = spawnBeamEntities(context);
-  else if (action.primitive === ATTACK_PRIMITIVE.ZONE) entities = spawnZoneEntities(context);
-  else if (action.primitive === ATTACK_PRIMITIVE.CHARGE) entities = spawnChargeEntities(context);
-  else if (action.primitive === ATTACK_PRIMITIVE.ATTACHMENT) entities = spawnAttachmentEntities(context);
-  else if (action.primitive === ATTACK_PRIMITIVE.WALL) entities = spawnWallEntities(context);
-  else return [];
-
-  allocateActionDamage(
-    entities,
-    source.damage * action.damageShare,
-    action.maxHits,
-    action.primitive === ATTACK_PRIMITIVE.SPLIT ? params.childCount : 0
-  );
-  return entities;
 }
 
 export function isFiniteHostileEntity(entity) {
@@ -1229,8 +1298,8 @@ function zoneCollisionShapes(entity) {
       type: 'ring',
       x: entity.centerX,
       y: entity.centerY,
+      radius: radius + width / 2,
       innerRadius: Math.max(0, radius - width / 2),
-      outerRadius: radius + width / 2
     }];
   }
   if (entity.zoneShape === 'line') {
@@ -1306,11 +1375,11 @@ function zoneCollisionShapes(entity) {
       Math.PI * 2
     );
     return [{
-      type: 'sector_complement',
+      type: 'sector-complement',
       x: entity.centerX,
       y: entity.centerY,
       radius,
-      angle,
+      safeAngle: angle,
       safeRadians
     }];
   }
@@ -1407,7 +1476,10 @@ function hasFiniteSpatialState(entity) {
       && entity.pulseCount >= 0;
   }
   if (entity.primitive === ATTACK_PRIMITIVE.CHARGE) {
-    return entity.width > 0 && entity.height > 0 && entity.trailEveryMs > 0;
+    return entity.width > 0
+      && entity.height > 0
+      && entity.trailEveryMs > 0
+      && Array.isArray(entity.trail);
   }
   if (entity.primitive === ATTACK_PRIMITIVE.ATTACHMENT) {
     return entity.radius > 0 && entity.armMs >= 0;
@@ -1429,11 +1501,16 @@ function hasFiniteSpatialState(entity) {
   return true;
 }
 
-function runtimeEntities(targets, runtime) {
-  const entities = [...targets];
-  if (Array.isArray(runtime?.sources)) entities.push(...runtime.sources);
-  if (runtime?.source) entities.push(runtime.source);
-  return entities;
+function findRuntimeSource(sourceId, targets, runtime) {
+  for (const candidate of targets) {
+    if (candidate?.id === sourceId) return candidate;
+  }
+  if (Array.isArray(runtime.sources)) {
+    for (const candidate of runtime.sources) {
+      if (candidate?.id === sourceId) return candidate;
+    }
+  }
+  return runtime.source?.id === sourceId ? runtime.source : null;
 }
 
 function hasValidCollisionShapes(shapes) {
@@ -1446,49 +1523,88 @@ function hasValidCollisionShapes(shapes) {
     if (shape.type === 'line') return shape.width > 0;
     if (shape.type === 'circle') return shape.radius >= 0;
     if (shape.type === 'ring') {
-      return shape.innerRadius >= 0 && shape.outerRadius >= shape.innerRadius;
+      return shape.innerRadius >= 0 && shape.radius >= shape.innerRadius;
     }
-    if (shape.type === 'sector_complement') {
-      return shape.radius >= 0 && shape.safeRadians >= 0;
+    if (shape.type === 'sector-complement') {
+      return shape.radius >= 0 && Number.isFinite(shape.safeAngle) && shape.safeRadians >= 0;
     }
     return false;
   });
 }
 
-function syncChargeSource(entity, targets, runtime) {
-  if (!entity.movesSource) return true;
-  const source = runtimeEntities(targets, runtime).find((candidate) => candidate?.id === entity.sourceId);
-  if (!source) return true;
-  const sourceWidth = source.w ?? source.width;
-  const sourceHeight = source.h ?? source.height;
-  const dimensionValues = [source.w, source.width, source.h, source.height]
-    .filter((value) => value !== undefined);
-  if (!isRecord(source)
-    || ![source.x, source.y, sourceWidth, sourceHeight].every(Number.isFinite)
+function readChargeSourceGeometry(source) {
+  if (!isRecord(source)) return null;
+  let descriptors;
+  try {
+    descriptors = Object.fromEntries(
+      ['x', 'y', 'w', 'width', 'h', 'height'].map((name) => (
+        [name, Object.getOwnPropertyDescriptor(source, name)]
+      ))
+    );
+  } catch {
+    return null;
+  }
+  for (const descriptor of Object.values(descriptors)) {
+    if (descriptor && !Object.hasOwn(descriptor, 'value')) return null;
+  }
+  const sourceWidth = descriptors.w?.value ?? descriptors.width?.value;
+  const sourceHeight = descriptors.h?.value ?? descriptors.height?.value;
+  const dimensionValues = [
+    descriptors.w?.value,
+    descriptors.width?.value,
+    descriptors.h?.value,
+    descriptors.height?.value
+  ].filter((value) => value !== undefined);
+  if (!descriptors.x
+    || !descriptors.y
+    || !descriptors.x.writable
+    || !descriptors.y.writable
+    || ![descriptors.x.value, descriptors.y.value, sourceWidth, sourceHeight].every(Number.isFinite)
     || sourceWidth <= 0
     || sourceHeight <= 0
     || dimensionValues.some((value) => !Number.isFinite(value) || value <= 0)) {
-    return false;
+    return null;
   }
+  return { sourceWidth, sourceHeight, xDescriptor: descriptors.x, yDescriptor: descriptors.y };
+}
+
+function writeChargeSourcePosition(source, geometry, nextX, nextY) {
+  let wroteX = false;
+  try {
+    wroteX = Reflect.defineProperty(source, 'x', { ...geometry.xDescriptor, value: nextX });
+    if (!wroteX) return false;
+    if (Reflect.defineProperty(source, 'y', { ...geometry.yDescriptor, value: nextY })) return true;
+  } catch {
+    // Restore below after either property trap fails.
+  }
+  if (wroteX) {
+    try {
+      Reflect.defineProperty(source, 'x', geometry.xDescriptor);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+function syncChargeSource(entity, targets, runtime) {
+  if (!entity.movesSource) return true;
+  const source = findRuntimeSource(entity.sourceId, targets, runtime);
+  if (!source) return true;
+  const geometry = readChargeSourceGeometry(source);
+  if (!geometry) return false;
+  const { sourceWidth, sourceHeight } = geometry;
   const nextX = entity.x + entity.width / 2 - sourceWidth / 2;
   const nextY = entity.y + entity.height / 2 - sourceHeight / 2;
   if (!Number.isFinite(nextX) || !Number.isFinite(nextY)) return false;
-  source.x = nextX;
-  source.y = nextY;
-  return true;
+  return writeChargeSourcePosition(source, geometry, nextX, nextY);
 }
 
 function advanceAttachedWall(entity, durationMs, targets, runtime) {
   advanceClock(entity, durationMs);
-  const source = runtimeEntities(targets, runtime).find((candidate) => candidate?.id === entity.sourceId);
+  const source = findRuntimeSource(entity.sourceId, targets, runtime);
   if (!source) return;
-  const sourceCenter = getCenter(source);
-  const travel = entity.speed * entity.ageMs / 1000;
-  const offset = entity.wallIndex * entity.thickness * 2;
-  if (entity.direction === 'left') entity.x = sourceCenter.x - entity.thickness / 2 - travel + offset;
-  else if (entity.direction === 'right') entity.x = sourceCenter.x - entity.thickness / 2 + travel - offset;
-  else if (entity.direction === 'up') entity.y = sourceCenter.y - entity.thickness / 2 - travel + offset;
-  else entity.y = sourceCenter.y - entity.thickness / 2 + travel - offset;
+  positionAttachedWall(entity, getCenter(source));
 }
 
 function updateSpatialEntity(entity, durationMs, player, targets = [], runtime = {}) {
@@ -1947,7 +2063,11 @@ export class HostileAttackDirector {
           allocateEntityId: () => this.nextEntityId++
         });
         if (entities === null) break;
-        frame.projectiles.push(...entities);
+        try {
+          frame.projectiles.push(...entities);
+        } finally {
+          commitHostileCapacity(frame, entities);
+        }
         state.firedActionIndexes.push(index);
         if (eventKey) this.tagEvents.delete(eventKey);
       }
