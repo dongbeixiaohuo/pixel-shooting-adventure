@@ -222,6 +222,105 @@ test('chapter 9 teaches entropy dashes/bubble layers/overload links before Vulca
   ]);
 });
 
+test('chapter 10 teaches shield protocols/prediction/broadcasts before the vanguard cycle', () => {
+  assertChapter([
+    ['protocol_warden', '盾序切换', ['guard_mode', 'advance_mode', 'pulse_mode'], ['parry', 'dodge']],
+    ['protocol_seer', '交点预测', ['intersection_scan'], ['dodge', 'reposition']],
+    ['protocol_rewriter', '规则广播', ['cadence_broadcast'], ['parry']],
+    ['null_vanguard', '三协议崩解', ['aim_protocol', 'gate_protocol', 'echo_protocol'], ['parry', 'dodge', 'reposition']]
+  ]);
+});
+
+test('chapter 10 profiles preserve every protocol timing, dependency, cadence, phase, and budget parameter', () => {
+  const contract = (profileId) => {
+    const profile = HOSTILE_ATTACK_PROFILES[profileId];
+    assert.ok(profile, profileId);
+    return {
+      boss: profile.boss,
+      initialCooldownMs: profile.initialCooldownMs,
+      rotation: profile.rotation,
+      phases: profile.phases,
+      patterns: profile.rotation.map((patternId) => profile.patterns[patternId])
+    };
+  };
+  const action = (atMs, primitive, counterKind, visualKind, damageShare, params, maxHits = 1) => ({
+    atMs, primitive, counterKind, visualKind, damageShare, maxHits, params
+  });
+  const pattern = (id, telegraphMs, recoverMs, threatCost, telegraph, actions, options = {}) => ({
+    id, telegraphMs, repeatTelegraphScale: 0.75, recoverMs, threatCost,
+    fullScreen: options.fullScreen ?? false,
+    trigger: { type: 'cooldown' },
+    telegraph,
+    actions
+  });
+
+  assert.deepEqual(contract('protocol_warden'), {
+    boss: false, initialCooldownMs: 600,
+    rotation: ['guard_mode', 'advance_mode', 'pulse_mode'], phases: [],
+    patterns: [
+      pattern('guard_mode', 600, 760, 2, { kind: 'cone', color: '#ff6b45' }, [
+        action(0, 'attachment', 'dodge', 'protocol_front_shield', 0,
+          { attachmentKind: 'shield', health: 22, armMs: 0, activeMs: 1600, radius: 22, targetRule: 'fixed', tag: 'protocol_shield' }),
+        action(260, 'spread', 'dodge', 'guard_recoil', 1,
+          { count: 3, spread: 0.82, speed: 220, lifeMs: 1900, size: 14, targetRule: 'snapshot', requiresAliveTag: 'protocol_shield' })
+      ]),
+      pattern('advance_mode', 620, 820, 2, { kind: 'path', color: '#ff6b45' }, [
+        action(0, 'charge', 'dodge', 'protocol_advance', 1,
+          { speed: 340, durationMs: 520, width: 30, targetRule: 'snapshot' })
+      ]),
+      pattern('pulse_mode', 560, 900, 2, { kind: 'circle', color: '#7ffcff' }, [
+        action(0, 'radial', 'parry', 'hollow_protocol_pulse', 1,
+          { count: 6, gapRadians: 0.82, speed: 280, lifeMs: 2200, size: 9, targetRule: 'snapshot' })
+      ])
+    ]
+  });
+  assert.deepEqual(contract('protocol_seer'), {
+    boss: false, initialCooldownMs: 600,
+    rotation: ['intersection_scan'], phases: [],
+    patterns: [pattern('intersection_scan', 720, 1260, 3, { kind: 'path', color: '#b86cff' }, [
+      action(0, 'zone', 'reposition', 'predicted_intersection', 0.35,
+        { shape: 'circle', radius: 46, activeMs: 820, pulseMs: 410, targetRule: 'predicted', leadMs: 420 }, 2),
+      action(420, 'beam', 'dodge', 'intersection_scanline', 0.65,
+        { length: 980, width: 14, activeMs: 360, targetRule: 'predicted', leadMs: 420 })
+    ])]
+  });
+  assert.deepEqual(contract('protocol_rewriter'), {
+    boss: false, initialCooldownMs: 600,
+    rotation: ['cadence_broadcast'], phases: [],
+    patterns: [pattern('cadence_broadcast', 580, 1400, 2, { kind: 'circle', color: '#7ffcff' }, [
+      action(0, 'attachment', 'parry', 'hollow_protocol_broadcast', 0.2,
+        { attachmentKind: 'broadcast', health: 14, armMs: 0, activeMs: 2200, radius: 16, targetRule: 'current', tag: 'protocol_broadcast', cadenceSequence: [0.72, 1, 0.84] }),
+      action(540, 'radial', 'parry', 'broadcast_sync_pulse', 0.8,
+        { count: 5, gapRadians: 0.9, speed: 230, lifeMs: 2100, size: 8, targetRule: 'snapshot', requiresAliveTag: 'protocol_broadcast' })
+    ])]
+  });
+  assert.deepEqual(contract('null_vanguard'), {
+    boss: true, initialCooldownMs: 600,
+    rotation: ['aim_protocol', 'gate_protocol', 'echo_protocol'],
+    phases: [
+      { minHealthRatio: 0.67, rotation: ['aim_protocol'] },
+      { minHealthRatio: 0.34, rotation: ['aim_protocol', 'gate_protocol'] },
+      { minHealthRatio: 0, rotation: ['aim_protocol', 'gate_protocol', 'echo_protocol'] }
+    ],
+    patterns: [
+      pattern('aim_protocol', 800, 760, 3, { kind: 'line', color: '#7ffcff' }, [
+        action(0, 'spread', 'parry', 'protocol_aim_burst', 1,
+          { count: 3, spread: 0.62, speed: 330, lifeMs: 2300, size: 9, targetRule: 'predicted', leadMs: 220 })
+      ]),
+      pattern('gate_protocol', 900, 1080, 4, { kind: 'wall', color: '#b86cff', safeGap: 88 }, [
+        action(0, 'wall', 'reposition', 'protocol_gate_wall', 1,
+          { direction: 'left', speed: 94, thickness: 32, gapSize: 88, activeMs: 4600, targetRule: 'lane' })
+      ], { fullScreen: true }),
+      pattern('echo_protocol', 880, 1180, 3, { kind: 'path', color: '#ff6b45' }, [
+        action(0, 'aimed', 'parry', 'protocol_first_echo', 0.4,
+          { speed: 340, lifeMs: 2100, size: 9, targetRule: 'snapshot' }),
+        action(420, 'return', 'dodge', 'protocol_slow_echo', 0.6,
+          { speed: 205, returnAfterMs: 560, returnSpeed: 320, lifeMs: 2800, size: 14, targetRule: 'history_recent' })
+      ])
+    ]
+  });
+});
+
 test('chapter 9 profiles preserve every authored trigger, timing, phase, budget, and lifecycle parameter', () => {
   const contract = (profileId) => {
     const profile = HOSTILE_ATTACK_PROFILES[profileId];

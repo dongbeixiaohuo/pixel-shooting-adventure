@@ -762,6 +762,48 @@ PROFILE_DEFINITIONS.push(
     { minHealthRatio: 0, rotation: ['slag_spiral', 'pressure_lane', 'overload_mix'] }
   ])
 );
+PROFILE_DEFINITIONS.push(
+  profile('protocol_warden', '盾序切换', false, ['guard_mode', 'advance_mode', 'pulse_mode'], [
+    pattern('guard_mode', 600, 760, 2, { kind: 'cone', color: '#ff6b45' }, [
+      action('attachment', 'dodge', 'protocol_front_shield', 0, { attachmentKind: 'shield', health: 22, armMs: 0, activeMs: 1600, radius: 22, targetRule: 'fixed', tag: 'protocol_shield' }),
+      action('spread', 'dodge', 'guard_recoil', 1, { count: 3, spread: 0.82, speed: 220, lifeMs: 1900, size: 14, targetRule: 'snapshot', requiresAliveTag: 'protocol_shield' }, 260)
+    ]),
+    pattern('advance_mode', 620, 820, 2, { kind: 'path', color: '#ff6b45' }, [
+      action('charge', 'dodge', 'protocol_advance', 1, { speed: 340, durationMs: 520, width: 30, targetRule: 'snapshot' })
+    ]),
+    pattern('pulse_mode', 560, 900, 2, { kind: 'circle', color: '#7ffcff' }, [
+      action('radial', 'parry', 'hollow_protocol_pulse', 1, { count: 6, gapRadians: 0.82, speed: 280, lifeMs: 2200, size: 9, targetRule: 'snapshot' })
+    ])
+  ]),
+  profile('protocol_seer', '交点预测', false, ['intersection_scan'], [
+    pattern('intersection_scan', 720, 1260, 3, { kind: 'path', color: '#b86cff' }, [
+      action('zone', 'reposition', 'predicted_intersection', 0.35, { shape: 'circle', radius: 46, activeMs: 820, pulseMs: 410, targetRule: 'predicted', leadMs: 420 }, 0, 2),
+      action('beam', 'dodge', 'intersection_scanline', 0.65, { length: 980, width: 14, activeMs: 360, targetRule: 'predicted', leadMs: 420 }, 420)
+    ])
+  ]),
+  profile('protocol_rewriter', '规则广播', false, ['cadence_broadcast'], [
+    pattern('cadence_broadcast', 580, 1400, 2, { kind: 'circle', color: '#7ffcff' }, [
+      action('attachment', 'parry', 'hollow_protocol_broadcast', 0.2, { attachmentKind: 'broadcast', health: 14, armMs: 0, activeMs: 2200, radius: 16, targetRule: 'current', tag: 'protocol_broadcast', cadenceSequence: [0.72, 1, 0.84] }),
+      action('radial', 'parry', 'broadcast_sync_pulse', 0.8, { count: 5, gapRadians: 0.9, speed: 230, lifeMs: 2100, size: 8, targetRule: 'snapshot', requiresAliveTag: 'protocol_broadcast' }, 540)
+    ])
+  ]),
+  profile('null_vanguard', '三协议崩解', true, ['aim_protocol', 'gate_protocol', 'echo_protocol'], [
+    pattern('aim_protocol', 800, 760, 3, { kind: 'line', color: '#7ffcff' }, [
+      action('spread', 'parry', 'protocol_aim_burst', 1, { count: 3, spread: 0.62, speed: 330, lifeMs: 2300, size: 9, targetRule: 'predicted', leadMs: 220 })
+    ]),
+    pattern('gate_protocol', 900, 1080, 4, { kind: 'wall', color: '#b86cff', safeGap: 88 }, [
+      action('wall', 'reposition', 'protocol_gate_wall', 1, { direction: 'left', speed: 94, thickness: 32, gapSize: 88, activeMs: 4600, targetRule: 'lane' })
+    ], { fullScreen: true }),
+    pattern('echo_protocol', 880, 1180, 3, { kind: 'path', color: '#ff6b45' }, [
+      action('aimed', 'parry', 'protocol_first_echo', 0.4, { speed: 340, lifeMs: 2100, size: 9, targetRule: 'snapshot' }),
+      action('return', 'dodge', 'protocol_slow_echo', 0.6, { speed: 205, returnAfterMs: 560, returnSpeed: 320, lifeMs: 2800, size: 14, targetRule: 'history_recent' }, 420)
+    ])
+  ], [
+    { minHealthRatio: 0.67, rotation: ['aim_protocol'] },
+    { minHealthRatio: 0.34, rotation: ['aim_protocol', 'gate_protocol'] },
+    { minHealthRatio: 0, rotation: ['aim_protocol', 'gate_protocol', 'echo_protocol'] }
+  ])
+);
 export const HOSTILE_ATTACK_PROFILES = createHostileAttackRegistry(PROFILE_DEFINITIONS);
 
 export function getHostileAttackProfile(sourceOrId) {

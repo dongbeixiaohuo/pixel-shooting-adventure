@@ -17,6 +17,7 @@ import {
   resolveProjectileParries
 } from '../js/game/combat-system.js';
 import { updateProjectiles } from '../js/game/motion-system.js';
+import { updateEnemies } from '../js/game/enemy-ai-system.js';
 
 const {
   cancelHostileSpawnReservation,
@@ -8483,4 +8484,255 @@ test('destroying the last live broadcast restores cadence in the same frame', ()
 
   assert.equal(source.attackCadenceScale, 1);
   assert.equal(source.attackCadenceMs, 0);
+});
+
+test('chapter 10 warden and low-health vanguard execute two exact deterministic rotations before reset', () => {
+  const runTwoRotations = (profileId, { health = 100, phaseIndex = 0, boss = false } = {}) => {
+    const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES[profileId];
+    const source = sourceFor(profile, {
+      id: `${profileId}-two-rotations`, health,
+      attackState: { ...lockedAttackState(0), phaseIndex }
+    });
+    const frame = frameFor(source);
+    const director = new HostileAttackDirector({
+      profileLookup: () => profile,
+      random: () => { throw new Error('authored rotations must not sample randomness'); }
+    });
+    director.setBossMode(boss);
+    const patternOrder = [];
+
+    for (let index = 0; index < profile.rotation.length * 2; index += 1) {
+      frame.deltaMs = source.attackState.cooldownMs;
+      director.update(frame);
+      assert.equal(source.attackState.phase, 'telegraph');
+      patternOrder.push(source.attackState.patternId);
+      const pattern = profile.patterns[source.attackState.patternId];
+
+      frame.deltaMs = pattern.telegraphMs;
+      director.update(frame);
+      const lastActionMs = Math.max(0, ...pattern.actions.map((action) => action.atMs));
+      if (lastActionMs > 0) {
+        frame.deltaMs = lastActionMs;
+        director.update(frame);
+      }
+      assert.equal(source.attackState.phase, 'recover');
+
+      frame.deltaMs = pattern.recoverMs;
+      director.update(frame);
+      assert.equal(source.attackState.phase, 'cooldown');
+      assert.equal(source.attackState.rotationIndex, index + 1);
+
+      for (const entity of frame.projectiles) director.onEntityRemoved(entity);
+      frame.projectiles.splice(0, frame.projectiles.length);
+      director.reconcile(frame);
+      assert.equal(director.budget.reserved, 0);
+    }
+    return { director, frame, patternOrder, profile, source };
+  };
+
+  const warden = runTwoRotations('protocol_warden');
+  assert.deepEqual(warden.patternOrder, [
+    'guard_mode', 'advance_mode', 'pulse_mode',
+    'guard_mode', 'advance_mode', 'pulse_mode'
+  ]);
+  warden.director.clear(warden.frame);
+  assert.equal(warden.source.attackState.rotationIndex, 0);
+  assert.equal(warden.source.attackState.phaseIndex, 0);
+
+  const vanguard = runTwoRotations('null_vanguard', { health: 30, phaseIndex: 2, boss: true });
+  assert.equal(vanguard.source.health / vanguard.source.maxHealth, 0.3);
+  assert.equal(vanguard.source.attackState.phaseIndex, 2);
+  assert.deepEqual(vanguard.patternOrder, [
+    'aim_protocol', 'gate_protocol', 'echo_protocol',
+    'aim_protocol', 'gate_protocol', 'echo_protocol'
+  ]);
+  vanguard.director.clear(vanguard.frame);
+  assert.equal(vanguard.source.attackState.rotationIndex, 0);
+  vanguard.frame.deltaMs = 0;
+  vanguard.director.update(vanguard.frame);
+  assert.equal(vanguard.source.attackState.phaseIndex, 2);
+  assert.equal(vanguard.source.attackState.rotationIndex, 0);
+  assert.equal(vanguard.source.attackState.phaseTransitionMs, 700);
+});
+
+test('chapter 10 shield dependency, predicted intersection snapshot, and boss gate budget execute as authored', () => {
+  const wardenProfile = hostileAttackData.HOSTILE_ATTACK_PROFILES.protocol_warden;
+  const stageGuard = (id) => {
+    const source = sourceFor(wardenProfile, { id, attackState: lockedAttackState(0) });
+    const frame = frameFor(source);
+    const director = new HostileAttackDirector({ profileLookup: () => wardenProfile });
+    director.update(frame);
+    frame.deltaMs = 600;
+    director.update(frame);
+    return { director, frame, source, shield: frame.projectiles.find((entity) => entity.tag === 'protocol_shield') };
+  };
+  const guarded = stageGuard('protocol-guarded');
+  assert.ok(guarded.shield);
+  assert.equal(guarded.shield.remainingHealth, 22);
+  assert.equal(guarded.shield.damage, 0);
+  guarded.frame.deltaMs = 260;
+  guarded.director.update(guarded.frame);
+  const recoil = guarded.frame.projectiles.filter((entity) => entity.visualKind === 'guard_recoil');
+  assert.equal(recoil.length, 3);
+  assert.ok(recoil.every((entity) => entity.plannedEntityCount === 3));
+  assertClose(recoil.reduce((sum, entity) => sum + entity.damagePerHit * entity.remainingHits, 0), guarded.source.damage);
+
+  const exposed = stageGuard('protocol-exposed');
+  exposed.shield.remainingHealth = 0;
+  updateHostileAttackEntity(exposed.shield, 0, exposed.frame.player, [exposed.source], {
+    sources: [exposed.source], projectiles: exposed.frame.projectiles, timeState: {}
+  });
+  exposed.director.onEntityRemoved(exposed.shield);
+  exposed.frame.deltaMs = 260;
+  exposed.director.update(exposed.frame);
+  assert.equal(exposed.frame.projectiles.some((entity) => entity.visualKind === 'guard_recoil'), false);
+
+  const seerProfile = hostileAttackData.HOSTILE_ATTACK_PROFILES.protocol_seer;
+  const seer = sourceFor(seerProfile, { id: 'protocol-seer-snapshot', attackState: lockedAttackState(0) });
+  const seerFrame = frameFor(seer, {
+    player: { x: 90, y: 90, w: 20, h: 20, vx: 120, vy: -40 }
+  });
+  const seerDirector = new HostileAttackDirector({ profileLookup: () => seerProfile });
+  seerDirector.update(seerFrame);
+  const telegraphTarget = { x: seer.attackTelegraphs[0].x2, y: seer.attackTelegraphs[0].y2 };
+  assert.deepEqual(telegraphTarget, { x: 150.4, y: 83.2 });
+  Object.assign(seerFrame.player, { x: 500, y: 390, vx: -200, vy: 100 });
+  seerFrame.deltaMs = 720;
+  seerDirector.update(seerFrame);
+  seerFrame.deltaMs = 420;
+  seerDirector.update(seerFrame);
+  const zone = seerFrame.projectiles.find((entity) => entity.visualKind === 'predicted_intersection');
+  const beam = seerFrame.projectiles.find((entity) => entity.visualKind === 'intersection_scanline');
+  assert.ok(zone);
+  assert.ok(beam);
+  assert.deepEqual(zone.targetSnapshot, telegraphTarget);
+  assert.deepEqual(beam.targetSnapshot, telegraphTarget);
+  assert.equal(zone.remainingHits, 2);
+  assert.equal(seerFrame.projectiles.length, 2);
+  assertClose(
+    zone.damagePerHit * zone.remainingHits + beam.damagePerHit * beam.remainingHits,
+    seer.damage
+  );
+
+  const vanguardProfile = hostileAttackData.HOSTILE_ATTACK_PROFILES.null_vanguard;
+  const first = sourceFor(vanguardProfile, {
+    id: 'vanguard-gate-first', health: 50,
+    attackState: { ...lockedAttackState(0), phaseIndex: 1, rotationIndex: 1 }
+  });
+  const second = sourceFor(vanguardProfile, {
+    id: 'vanguard-gate-second', health: 50,
+    attackState: { ...lockedAttackState(0), phaseIndex: 1, rotationIndex: 1 }
+  });
+  const gateFrame = frameFor(first, { sources: [first, second] });
+  const gateDirector = new HostileAttackDirector({ profileLookup: () => vanguardProfile });
+  gateDirector.setBossMode(true);
+  gateDirector.update(gateFrame);
+  assert.equal(first.attackState.patternId, 'gate_protocol');
+  assert.equal(first.attackState.phaseIndex, 1);
+  assert.equal(first.attackState.phase, 'telegraph');
+  assert.equal(second.attackState.phase, 'cooldown');
+  assert.equal(gateDirector.budget.reserved, 4);
+  assert.equal(gateDirector.budget.fullScreenCastId, first.attackState.castId);
+  gateFrame.deltaMs = 900;
+  gateDirector.update(gateFrame);
+  const gate = gateFrame.projectiles.find((entity) => entity.visualKind === 'protocol_gate_wall');
+  assert.ok(gate);
+  assert.equal(gate.fullScreen, true);
+  assert.equal(gate.threatCost, 4);
+});
+
+test('chapter 10 broadcasts follow exact cadence without changing telegraphs, projectile speed, or AI movement', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.protocol_rewriter;
+  const source = sourceFor(profile, { id: 'protocol-broadcast-runtime', attackState: lockedAttackState(0) });
+  const frame = frameFor(source);
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+  director.update(frame);
+  frame.deltaMs = 580;
+  director.update(frame);
+  const first = frame.projectiles.find((entity) => entity.attachmentKind === 'broadcast');
+  assert.ok(first);
+  const updateBroadcast = (entity, deltaMs) => updateHostileAttackEntity(
+    entity, deltaMs, frame.player, [source], { sources: [source], projectiles: frame.projectiles, timeState: {} }
+  );
+  const scales = [];
+  updateBroadcast(first, 0);
+  scales.push(source.attackCadenceScale);
+  frame.deltaMs = 150;
+  director.update(frame);
+  updateBroadcast(first, 550);
+  scales.push(source.attackCadenceScale);
+  frame.deltaMs = 150;
+  director.update(frame);
+  updateBroadcast(first, 550);
+  scales.push(source.attackCadenceScale);
+  assert.deepEqual(scales, [0.72, 1, 0.84]);
+
+  const secondState = { castId: 'second-broadcast-cast', targetSnapshot: { x: 110, y: 210 }, history: [], liveTags: [] };
+  const secondEntities = spawnHostileActionEntities({
+    source,
+    profile,
+    pattern: profile.patterns.cadence_broadcast,
+    action: profile.patterns.cadence_broadcast.actions[0],
+    actionIndex: 0,
+    state: secondState,
+    frame,
+    allocateEntityId: () => 'second-broadcast'
+  });
+  frame.projectiles.push(...secondEntities);
+  assert.equal(commitHostileSpawnReservation(secondEntities), true);
+  const [second] = secondEntities;
+  source.attackCadenceScale = 1;
+  source.attackCadenceMs = 0;
+  updateBroadcast(first, 0);
+  updateBroadcast(second, 0);
+  assert.equal(source.attackCadenceScale, 0.72);
+  assert.ok(source.attackCadenceScale >= 0.72);
+  second.remainingHealth = 0;
+  updateBroadcast(second, 0);
+  director.onEntityRemoved(second);
+  assert.equal(source.attackCadenceScale, 0.84);
+
+  director.finishCast(source, source.attackState, profile, profile.patterns.cadence_broadcast);
+  assert.equal(source.attackState.cooldownMs, 504);
+  first.remainingHealth = 0;
+  updateBroadcast(first, 0);
+  director.onEntityRemoved(first);
+  assert.equal(source.attackCadenceScale, 1);
+  assert.equal(source.attackCadenceMs, 0);
+  assert.equal(source.attackState.cooldownMs, 504);
+
+  const wardenProfile = hostileAttackData.HOSTILE_ATTACK_PROFILES.protocol_warden;
+  const pulseSource = sourceFor(wardenProfile, {
+    id: 'cadence-does-not-shorten-telegraph',
+    attackCadenceScale: 0.72,
+    attackCadenceMs: 150,
+    attackState: {
+      ...lockedAttackState(0), rotationIndex: 2, firstUsePatternIds: ['pulse_mode']
+    }
+  });
+  const pulseFrame = frameFor(pulseSource);
+  const pulseDirector = new HostileAttackDirector({ profileLookup: () => wardenProfile });
+  pulseDirector.update(pulseFrame);
+  assert.equal(pulseSource.attackTelegraphs[0].chargeMs, 560);
+  pulseFrame.deltaMs = 549;
+  pulseDirector.update(pulseFrame);
+  assert.equal(pulseFrame.projectiles.length, 0);
+  pulseFrame.deltaMs = 1;
+  pulseDirector.update(pulseFrame);
+  const pulse = pulseFrame.projectiles.filter((entity) => entity.visualKind === 'hollow_protocol_pulse');
+  assert.equal(pulse.length, 6);
+  assert.ok(pulse.every((entity) => Math.round(Math.hypot(entity.vx, entity.vy)) === 280));
+
+  const makeEnemy = (id, cadence = {}) => ({
+    id, type: 'basic', behaviorType: 'basic', x: 400, y: 100,
+    width: 20, height: 20, speed: 100, damage: 10, phase: 0, ...cadence
+  });
+  const normal = makeEnemy('normal-cadence');
+  const cadenceOnly = makeEnemy('broadcast-cadence', { attackCadenceScale: 0.72, attackCadenceMs: 150 });
+  const player = { x: 100, y: 100, width: 20, height: 20 };
+  const threat = { modifiers: { enemyAggression: 1 } };
+  updateEnemies({ enemies: [normal], player, threat, deltaMs: 100, enemyProjectiles: [] });
+  updateEnemies({ enemies: [cadenceOnly], player, threat, deltaMs: 100, enemyProjectiles: [] });
+  assert.equal(cadenceOnly.x, normal.x);
+  assert.equal(cadenceOnly.y, normal.y);
 });
