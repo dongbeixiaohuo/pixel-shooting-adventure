@@ -899,9 +899,6 @@ function normalizedPrimitiveParams(action) {
     normalized.gapRadians ??= 0;
     requireFiniteParams(normalized, ['gapRadians'], action.primitive);
     if (normalized.gapRadians < 0) throw new TypeError('radial.gapRadians must be non-negative');
-    if (normalized.count === 1 && normalized.gapRadians > 0) {
-      throw new TypeError('radial gap requires at least two slots');
-    }
   } else if (action.primitive === ATTACK_PRIMITIVE.CURVE) {
     requireFiniteParams(normalized, ['angularVelocity'], action.primitive);
   } else if (action.primitive === ATTACK_PRIMITIVE.RETURN) {
@@ -984,9 +981,8 @@ function estimateActionEntityCount(action, params, targetCount) {
     return params.count * targetCount * originCount * mirroredCount;
   }
   if (action.primitive === ATTACK_PRIMITIVE.RADIAL) {
-    const slotCount = params.cardinal ? 4 : params.count;
-    return Math.max(0, slotCount - (params.gapRadians > 0 ? 1 : 0))
-      * targetCount * originCount * mirroredCount;
+    const projectileCount = params.cardinal ? 4 : params.count;
+    return projectileCount * targetCount * originCount * mirroredCount;
   }
   if (action.primitive === ATTACK_PRIMITIVE.SPLIT) {
     return (1 + params.childCount) * targetCount * originCount * mirroredCount;
@@ -1076,7 +1072,8 @@ function spawnSpreadEntities(context) {
 
 function spawnRadialEntities(context) {
   const targetAngle = aimedAngle(context);
-  const slotCount = context.params.cardinal ? 4 : context.params.count;
+  const projectileCount = context.params.cardinal ? 4 : context.params.count;
+  const slotCount = projectileCount + (context.params.gapRadians > 0 ? 1 : 0);
   let gapIndex = -1;
   if (context.params.gapRadians > 0) {
     let nearest = Infinity;
@@ -1907,12 +1904,33 @@ function rememberOrderedTagProviders(entities, params, context) {
   providersByTag.set(params.tag, entities.slice());
 }
 
-function expireMissingRequiredTag(entity) {
+function clearExpiredSupportBuff(entity, projectiles) {
+  const binding = boundTargetByHostileEntity.get(entity);
+  const host = binding?.target;
+  if (!host || !Number.isFinite(entity.params?.speedBuff) || entity.params.speedBuff <= 0) return;
+  let remainingBuff = 0;
+  if (Array.isArray(projectiles)) {
+    for (const candidate of projectiles) {
+      if (candidate === entity || candidate?.expired || candidate?.removed) continue;
+      const candidateBinding = boundTargetByHostileEntity.get(candidate);
+      if (candidateBinding?.target !== host) continue;
+      const speedBuff = candidate.params?.speedBuff;
+      if (Number.isFinite(speedBuff) && speedBuff > 0) {
+        remainingBuff = Math.max(remainingBuff, clamp(speedBuff, 0, 0.2));
+      }
+    }
+  }
+  host.hostileSpeedBuff = remainingBuff;
+  host.hostileSpeedBuffMs = remainingBuff > 0 ? 150 : 0;
+}
+
+function expireMissingRequiredTag(entity, projectiles) {
   entity.expired = true;
   entity.expiredReason = 'required-alive-tag-missing';
   entity.collides = false;
   entity.collisionShapes = [];
   releaseUnusedSplitSlots(entity);
+  clearExpiredSupportBuff(entity, projectiles);
 }
 
 function missingRequiredRelatedEntity(params, context) {
@@ -3338,7 +3356,7 @@ export function updateHostileAttackEntity(entity, deltaMs, player, targets = [],
     return [];
   }
   if (!hasLiveRequiredTag(entity, runtime)) {
-    expireMissingRequiredTag(entity);
+    expireMissingRequiredTag(entity, runtime.projectiles);
     return [];
   }
 
@@ -3580,7 +3598,9 @@ export class HostileAttackDirector {
       state.cooldownMs = Math.max(0, state.cooldownMs - deltaMs);
       const ready = pattern.trigger?.type === TRIGGER_TYPE.SOURCE_DEATH && !source.detached
         ? false
-        : triggerReady(pattern.trigger, source, frame.timeState ?? {});
+        : pattern.trigger?.type === TRIGGER_TYPE.LOW_HEALTH && state.firstUsePatternIds.includes(pattern.id)
+          ? false
+          : triggerReady(pattern.trigger, source, frame.timeState ?? {});
       if (state.cooldownMs > 0 || !ready) return;
       if (this.majorAttackPauseMs > 0 && pattern.threatCost > 1) return;
       const castId = `cast-${this.nextCastId++}`;
@@ -3809,7 +3829,7 @@ export class HostileAttackDirector {
               || candidate.expired
               || candidate.params?.requiresAliveTag !== pending.tag) continue;
             if (!hasLiveRequiredTag(candidate, { projectiles: pending.projectiles })) {
-              expireMissingRequiredTag(candidate);
+              expireMissingRequiredTag(candidate, pending.projectiles);
               const candidateProjectiles = relatedProjectilesByHostileEntity.get(candidate);
               if (typeof candidate.tag === 'string' && Array.isArray(candidateProjectiles)) {
                 pendingTags.push({

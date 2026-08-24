@@ -4175,7 +4175,7 @@ test('seven projectile primitives spawn finite entities with the locked base sch
   const cases = [
     [ATTACK_PRIMITIVE.AIMED, { speed: 300, lifeMs: 2000, size: 8 }, 1],
     [ATTACK_PRIMITIVE.SPREAD, { count: 5, spread: Math.PI / 2, speed: 260, lifeMs: 2200, size: 8 }, 5],
-    [ATTACK_PRIMITIVE.RADIAL, { count: 8, gapRadians: 0.8, speed: 230, lifeMs: 2400, size: 8 }, 7],
+    [ATTACK_PRIMITIVE.RADIAL, { count: 8, gapRadians: 0.8, speed: 230, lifeMs: 2400, size: 8 }, 8],
     [ATTACK_PRIMITIVE.CURVE, { speed: 240, angularVelocity: 1.4, lifeMs: 2400, size: 9 }, 1],
     [ATTACK_PRIMITIVE.RETURN, { speed: 280, returnAfterMs: 500, returnSpeed: 340, lifeMs: 1800, size: 10 }, 1],
     [ATTACK_PRIMITIVE.SPLIT, { speed: 180, splitAfterMs: 450, childCount: 4, childSpeed: 260, lifeMs: 2200, size: 12 }, 1],
@@ -4218,7 +4218,7 @@ test('spread angles are symmetric around an exact aimed center line', () => {
   assertClose(angleDelta(angles[1], aimedAngle), -angleDelta(angles[3], aimedAngle));
 });
 
-test('radial gap removes the unique index nearest the target while retaining uniform slots', () => {
+test('radial gap preserves the authored projectile count while removing the unique nearest slot', () => {
   const { entities, source, state } = spawnFixture(ATTACK_PRIMITIVE.RADIAL, {
     count: 8,
     gapRadians: 0.8,
@@ -4228,23 +4228,23 @@ test('radial gap removes the unique index nearest the target while retaining uni
   });
   const origin = { x: source.x + source.w / 2, y: source.y + source.h / 2 };
   const targetAngle = Math.atan2(state.targetSnapshot.y - origin.y, state.targetSnapshot.x - origin.x);
-  const removedIndex = Array.from({ length: 8 }, (_, index) => index).reduce((best, index) => (
-    Math.abs(angleDelta(index * Math.PI / 4, targetAngle))
-      < Math.abs(angleDelta(best * Math.PI / 4, targetAngle)) ? index : best
+  const removedIndex = Array.from({ length: 9 }, (_, index) => index).reduce((best, index) => (
+    Math.abs(angleDelta(index * Math.PI * 2 / 9, targetAngle))
+      < Math.abs(angleDelta(best * Math.PI * 2 / 9, targetAngle)) ? index : best
   ), 0);
-  const expectedIndexes = Array.from({ length: 8 }, (_, index) => index).filter((index) => index !== removedIndex);
+  const expectedIndexes = Array.from({ length: 9 }, (_, index) => index).filter((index) => index !== removedIndex);
   const actualIndexes = entities.map((entity) => {
     const angle = Math.atan2(entity.vy, entity.vx);
-    return Array.from({ length: 8 }, (_, index) => index).reduce((best, index) => (
-      Math.abs(angleDelta(index * Math.PI / 4, angle))
-        < Math.abs(angleDelta(best * Math.PI / 4, angle)) ? index : best
+    return Array.from({ length: 9 }, (_, index) => index).reduce((best, index) => (
+      Math.abs(angleDelta(index * Math.PI * 2 / 9, angle))
+        < Math.abs(angleDelta(best * Math.PI * 2 / 9, angle)) ? index : best
     ), 0);
   });
 
   assert.deepEqual(actualIndexes, expectedIndexes);
-  assert.equal(new Set(actualIndexes).size, 7);
+  assert.equal(new Set(actualIndexes).size, 8);
   for (const [entityIndex, slotIndex] of actualIndexes.entries()) {
-    assertClose(angleDelta(Math.atan2(entities[entityIndex].vy, entities[entityIndex].vx), slotIndex * Math.PI / 4), 0);
+    assertClose(angleDelta(Math.atan2(entities[entityIndex].vy, entities[entityIndex].vx), slotIndex * Math.PI * 2 / 9), 0);
   }
 });
 
@@ -5098,9 +5098,11 @@ test('negative primitive domains throw before capacity or entity ID side effects
   assert.deepEqual(frame.projectiles, []);
 });
 
-test('radial gap rejects a single-slot pattern directly and through the director', () => {
+test('radial gap supports one authored projectile by reserving a separate gap slot', () => {
   const params = { count: 1, gapRadians: 0.8, speed: 230, lifeMs: 2400, size: 8 };
-  assert.throws(() => spawnFixture(ATTACK_PRIMITIVE.RADIAL, params), TypeError);
+  const direct = spawnFixture(ATTACK_PRIMITIVE.RADIAL, params).entities;
+  assert.equal(direct.length, 1);
+  cancelHostileSpawnReservation(direct);
 
   const action = primitiveAction(ATTACK_PRIMITIVE.RADIAL, params);
   const pattern = definePattern({
@@ -5114,10 +5116,10 @@ test('radial gap rejects a single-slot pattern directly and through the director
   frame.deltaMs = 550;
   director.update(frame);
 
-  assert.equal(source.attackState.disabledReason, 'invalid-profile');
-  assert.deepEqual(source.attackState.firedActionIndexes, []);
-  assert.equal(director.nextEntityId, 1);
-  assert.deepEqual(frame.projectiles, []);
+  assert.equal(source.attackState.disabledReason, null);
+  assert.deepEqual(source.attackState.firedActionIndexes, [0]);
+  assert.equal(director.nextEntityId, 2);
+  assert.equal(frame.projectiles.length, 1);
 });
 
 function assertFiniteGeometry(value) {
