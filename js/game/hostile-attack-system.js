@@ -3636,6 +3636,30 @@ export class HostileAttackDirector {
     if (entity?.hostileAttack) {
       entity.removed = true;
       if (entity.expiredReason !== 'split') releaseUnusedSplitSlots(entity);
+      const projectiles = relatedProjectilesByHostileEntity.get(entity);
+      if (!Array.isArray(projectiles)) return;
+      let castId;
+      let tag;
+      try {
+        castId = entity.castId;
+        tag = entity.tag;
+      } catch {
+        return;
+      }
+      if (typeof tag !== 'string') return;
+      try {
+        for (const candidate of projectiles) {
+          if (candidate === entity
+            || !candidate?.hostileAttack
+            || candidate.castId !== castId
+            || candidate.removed
+            || candidate.expired
+            || candidate.params?.requiresAliveTag !== tag) continue;
+          expireMissingRequiredTag(candidate);
+        }
+      } catch {
+        return;
+      }
     }
   }
 

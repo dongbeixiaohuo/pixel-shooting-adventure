@@ -11,6 +11,7 @@ import {
 } from '../js/game/hostile-attack-data.js';
 import * as hostileAttackData from '../js/game/hostile-attack-data.js';
 import * as hostileAttackSystem from '../js/game/hostile-attack-system.js';
+import { resolveIncomingDamage, resolvePlayerProjectileHits } from '../js/game/combat-system.js';
 import { updateProjectiles } from '../js/game/motion-system.js';
 
 const {
@@ -3180,21 +3181,68 @@ test('chapter 2 destroying sap_tether immediately stops its bound healing and be
   assert.ok(beam.lifeMs > 500);
   assert.ok(tether.lifeMs > 0);
 
-  tether.remainingHealth = 0;
-  updateEncounterProjectiles(0);
+  Object.assign(frame.player, {
+    x: ally.x,
+    y: ally.y,
+    width: ally.width,
+    height: ally.height,
+    health: 100,
+    invulnerableMs: 0,
+    shieldCharges: 0
+  });
+  let destroyedCount = 0;
+  resolvePlayerProjectileHits({
+    projectiles: [{
+      x: tether.x,
+      y: tether.y,
+      width: tether.width,
+      height: tether.height,
+      damage: 16,
+      pierceLeft: 1,
+      collides: true
+    }],
+    enemyProjectiles: frame.projectiles,
+    enemies: [],
+    boss: null,
+    onHostileAttachmentDestroyed: (entity) => {
+      destroyedCount += 1;
+      director.onEntityRemoved(entity);
+    }
+  });
   assert.equal(tether.expiredReason, 'attachment-destroyed');
+  const expiredImmediatelyAfterDestroy = beam.expired;
   const collisionImmediatelyAfterDestroy = beam.collides;
   const collisionShapeCountImmediatelyAfterDestroy = beam.collisionShapes.length;
+  const projectileCountImmediatelyAfterDestroy = frame.projectiles.length;
+
+  resolveIncomingDamage({
+    player: frame.player,
+    progression: { shieldCharges: 0 },
+    enemies: [],
+    enemyProjectiles: frame.projectiles,
+    boss: null,
+    nowMs: 500,
+    onHostileRemoved: (entity) => director.onEntityRemoved(entity)
+  });
+  const playerHealthAfterSameFrameDamage = frame.player.health;
 
   updateEncounterProjectiles(500);
   assert.deepEqual({
+    destroyedCount,
+    expiredImmediatelyAfterDestroy,
     collisionImmediatelyAfterDestroy,
     collisionShapeCountImmediatelyAfterDestroy,
+    projectileCountImmediatelyAfterDestroy,
+    playerHealthAfterSameFrameDamage,
     healthAfterNextPulse: ally.health,
     collidesAfterNextPulse: beam.collides
   }, {
+    destroyedCount: 1,
+    expiredImmediatelyAfterDestroy: true,
     collisionImmediatelyAfterDestroy: false,
     collisionShapeCountImmediatelyAfterDestroy: 0,
+    projectileCountImmediatelyAfterDestroy: 2,
+    playerHealthAfterSameFrameDamage: 100,
     healthAfterNextPulse: 23,
     collidesAfterNextPulse: false
   });
@@ -4818,53 +4866,58 @@ test('live attachment tags permit actions, disappear on removal, cap at eight, a
   assert.deepEqual(source.attackState.liveTags, []);
 });
 
-test('a dependent entity cannot satisfy its own alive tag or borrow one from another cast', () => {
-  const liveAnchor = {
-    hostileAttack: true,
-    primitive: ATTACK_PRIMITIVE.ATTACHMENT,
-    castId: 'direct-cast',
-    tag: 'shared-anchor',
-    x: 100,
-    y: 100,
-    width: 10,
-    height: 10,
-    lifeMs: 1000,
-    remainingHealth: 10,
-    removed: false,
-    expired: false
+test('tag removal synchronously fail-closes every same-cast dependent without splicing unrelated entities', () => {
+  const projectiles = [];
+  const spawnIntoEncounter = (primitive, params, state = {}) => {
+    const fixture = spawnFixture(primitive, params, {
+      state,
+      frame: { projectiles, sources: [] }
+    });
+    projectiles.push(...fixture.entities);
+    assert.equal(commitHostileSpawnReservation(fixture.entities), true);
+    return fixture.entities[0];
   };
-  const projectiles = [liveAnchor];
-  const dependent = spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
-    attachmentKind: 'mine',
-    health: 10,
-    armMs: 0,
-    activeMs: 1000,
-    radius: 10,
-    tag: 'shared-anchor',
-    requiresAliveTag: 'shared-anchor'
-  }, {
-    state: { liveTags: ['shared-anchor'] },
-    frame: { projectiles, sources: [] }
-  }).entities[0];
-  projectiles.push(dependent);
-  const updateOnlyDependent = () => updateProjectiles(
-    projectiles,
-    0,
-    { x: 0, y: 0, width: 1, height: 1 },
-    { targets: [], shouldUpdate: (entity) => entity === dependent }
-  );
+  const anchor = spawnIntoEncounter(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'mine', health: 10, armMs: 0, activeMs: 1000, radius: 10,
+    tag: 'shared-anchor'
+  });
+  const dependentBeam = spawnIntoEncounter(ATTACK_PRIMITIVE.BEAM, {
+    width: 12, activeMs: 1000, requiresAliveTag: 'shared-anchor'
+  }, { liveTags: ['shared-anchor'] });
+  const dependentShot = spawnIntoEncounter(ATTACK_PRIMITIVE.AIMED, {
+    speed: 300, lifeMs: 1000, size: 8, requiresAliveTag: 'shared-anchor'
+  }, { liveTags: ['shared-anchor'] });
+  const selfTaggedDependent = spawnIntoEncounter(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'mine', health: 10, armMs: 0, activeMs: 1000, radius: 10,
+    tag: 'shared-anchor', requiresAliveTag: 'shared-anchor'
+  }, { liveTags: ['shared-anchor'] });
+  const foreignDependent = spawnIntoEncounter(ATTACK_PRIMITIVE.BEAM, {
+    width: 12, activeMs: 1000, requiresAliveTag: 'shared-anchor'
+  }, { liveTags: ['shared-anchor'] });
+  foreignDependent.castId = 'foreign-cast';
+  const independent = spawnIntoEncounter(ATTACK_PRIMITIVE.AIMED, {
+    speed: 300, lifeMs: 1000, size: 8
+  });
+  const director = new HostileAttackDirector({ profileLookup: () => null, logger: { warn() {} } });
+  const projectileCount = projectiles.length;
 
-  updateOnlyDependent();
-  assert.notEqual(dependent.expired, true);
-  assert.equal(dependent.collides, true);
+  director.onEntityRemoved(anchor);
 
-  projectiles[0] = { ...liveAnchor, castId: 'foreign-cast' };
-  updateOnlyDependent();
+  assert.equal(projectiles.length, projectileCount);
+  assert.equal(anchor.removed, true);
+  for (const dependent of [dependentBeam, dependentShot, selfTaggedDependent]) {
+    assert.equal(dependent.expired, true);
+    assert.equal(dependent.expiredReason, 'required-alive-tag-missing');
+    assert.equal(dependent.collides, false);
+    assert.deepEqual(dependent.collisionShapes, []);
+  }
+  assert.notEqual(foreignDependent.expired, true);
+  assert.equal(foreignDependent.collides, true);
+  assert.notEqual(independent.expired, true);
+  assert.equal(independent.collides, true);
 
-  assert.equal(dependent.expired, true);
-  assert.equal(dependent.expiredReason, 'required-alive-tag-missing');
-  assert.equal(dependent.collides, false);
-  assert.deepEqual(dependent.collisionShapes, []);
+  director.onEntityRemoved(anchor);
+  assert.equal(projectiles.length, projectileCount);
 });
 
 test('moving walls always expose the exact two rectangles around a safe gap', () => {
