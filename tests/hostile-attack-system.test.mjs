@@ -7079,6 +7079,28 @@ test('chapter 8 up/down wall gaps route gap-required shots on the horizontal axi
   }
 });
 
+test('chapter 8 live wall gap targeting snapshots a changing gap getter exactly once', () => {
+  let gapReads = 0;
+  const wall = {
+    hostileAttack: true,
+    primitive: ATTACK_PRIMITIVE.WALL,
+    direction: 'down',
+    removed: false,
+    expired: false,
+    get gapCenter() {
+      gapReads += 1;
+      return gapReads === 1 ? 214 : 730;
+    }
+  };
+  const context = selectorContext({
+    params: { requireOpenWallGap: true },
+    projectiles: [wall]
+  });
+
+  assert.deepEqual(resolveAuthoredTarget('lane', context), { x: 214, y: 300 });
+  assert.equal(gapReads, 1);
+});
+
 test('chapter 8 return gate telegraph and collision use the same inverted newest live same-source gap', () => {
   const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.atlas_gatekeeper;
   for (const [ecosystemRole, priorGap] of [['assault', 130], ['support', 470]]) {

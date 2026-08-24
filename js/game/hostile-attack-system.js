@@ -280,9 +280,11 @@ function latestLiveWallGap(projectiles, sourceId = null) {
           && candidate.primitive === ATTACK_PRIMITIVE.WALL
           && (sourceId === null || candidate.sourceId === sourceId)
           && !candidate.removed
-          && !candidate.expired
-          && Number.isFinite(candidate.gapCenter)) {
-          return { direction: candidate.direction, gapCenter: candidate.gapCenter };
+          && !candidate.expired) {
+          const gapCenter = candidate.gapCenter;
+          if (Number.isFinite(gapCenter)) {
+            return { direction: candidate.direction, gapCenter };
+          }
         }
       } catch {
         // Ignore one poisoned wall candidate and keep searching older live walls.
