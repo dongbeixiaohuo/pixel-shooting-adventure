@@ -874,6 +874,162 @@ test('attachment binding reads a changing ally id once and follows its captured 
   assert.equal(Object.isFrozen(sources), true);
 });
 
+test('a dead beam host stays detached even if the same entity later regains health', () => {
+  const ally = {
+    id: 'dead-beam-host', x: 110, y: 200, width: 20, height: 20, health: 10, maxHealth: 100
+  };
+  const sources = [ally];
+  const fixture = spawnFixture(ATTACK_PRIMITIVE.BEAM, {
+    length: 900,
+    width: 14,
+    activeMs: 1000,
+    targetRule: 'lowest_health_ally',
+    healPulseMs: 100,
+    speedBuff: 0.12
+  }, { frame: { projectiles: [], sources } });
+  const beam = fixture.entities[0];
+
+  ally.health = 0;
+  updateHostileAttackEntity(
+    beam,
+    100,
+    { x: 0, y: 0, width: 10, height: 10 },
+    sources,
+    { source: fixture.source, sources, projectiles: [beam], timeState: {} }
+  );
+  assert.equal(ally.health, 0);
+
+  ally.health = 20;
+  updateHostileAttackEntity(
+    beam,
+    100,
+    { x: 0, y: 0, width: 10, height: 10 },
+    sources,
+    { source: fixture.source, sources, projectiles: [beam], timeState: {} }
+  );
+  assert.equal(ally.health, 20);
+  assert.equal(ally.hostileSpeedBuff, undefined);
+});
+
+test('a tether expires without following a bound host that was removed', () => {
+  const ally = {
+    id: 'removed-tether-host', x: 110, y: 200, width: 20, height: 20, health: 10, maxHealth: 100
+  };
+  const sources = [ally];
+  const fixture = spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'tether',
+    health: 10,
+    armMs: 0,
+    activeMs: 1000,
+    radius: 12,
+    targetRule: 'lowest_health_ally'
+  }, { frame: { projectiles: [], sources } });
+  const tether = fixture.entities[0];
+  const initialCenter = { x: tether.centerX, y: tether.centerY };
+
+  ally.removed = true;
+  ally.x = 310;
+  ally.y = 300;
+  updateHostileAttackEntity(
+    tether,
+    100,
+    { x: 0, y: 0, width: 10, height: 10 },
+    sources,
+    { source: fixture.source, sources, projectiles: [tether], timeState: {} }
+  );
+
+  assert.equal(tether.expired, true);
+  assert.deepEqual({ x: tether.centerX, y: tether.centerY }, initialCenter);
+});
+
+test('source defeat resolves a bound spore without rereading a changing host id', () => {
+  let idReads = 0;
+  const { ally, backing, sources } = proxiedIdAlly(() => `changing-defeat-${++idReads}`);
+  const fixture = spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'spore',
+    health: 10,
+    armMs: 0,
+    activeMs: 1000,
+    radius: 12,
+    tag: 'bound-spore',
+    targetRule: 'lowest_health_ally'
+  }, { frame: { projectiles: [], sources } });
+  const spore = fixture.entities[0];
+  const nearby = {
+    id: 'nearby-bound-spore', x: 150, y: 200, width: 20, height: 20, health: 50, maxHealth: 100
+  };
+  const director = new HostileAttackDirector({ profileLookup: () => null, logger: { warn() {} } });
+  const unrelated = { hostileAttack: true, sourceId: 'unrelated-source', collides: true };
+
+  backing.health = 0;
+  const handled = director.onSourceDefeated({
+    source: ally,
+    projectiles: [unrelated, spore],
+    sources: [ally, nearby]
+  });
+
+  assert.equal(handled, true);
+  assert.equal(idReads, 1);
+  assert.equal(director.tagEvents.has('direct-cast:bound-spore:host_lost'), true);
+  assert.equal(nearby.health, 65);
+});
+
+test('source defeat does not resolve a bound spore for a same-id replacement', () => {
+  const original = {
+    id: 'same-id-spore-host', x: 110, y: 200, width: 20, height: 20, health: 10, maxHealth: 100
+  };
+  const fixture = spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'spore',
+    health: 10,
+    armMs: 0,
+    activeMs: 1000,
+    radius: 12,
+    tag: 'same-id-spore',
+    targetRule: 'lowest_health_ally'
+  }, { frame: { projectiles: [], sources: [original] } });
+  const replacement = { ...original, health: 0 };
+  const nearby = {
+    id: 'same-id-nearby', x: 150, y: 200, width: 20, height: 20, health: 50, maxHealth: 100
+  };
+  const director = new HostileAttackDirector({ profileLookup: () => null, logger: { warn() {} } });
+
+  const handled = director.onSourceDefeated({
+    source: replacement,
+    projectiles: fixture.entities,
+    sources: [replacement, nearby]
+  });
+
+  assert.equal(handled, false);
+  assert.equal(director.tagEvents.has('direct-cast:same-id-spore:host_lost'), false);
+  assert.equal(nearby.health, 50);
+});
+
+test('an exact attachment selection rejects a changing-id alias of the attack source', () => {
+  let idReads = 0;
+  const { sources } = proxiedIdAlly(() => (++idReads === 1 ? 'direct-source' : `changed-alias-${idReads}`));
+  const fixture = spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'tether',
+    health: 10,
+    armMs: 0,
+    activeMs: 1000,
+    radius: 12,
+    targetRule: 'lowest_health_ally'
+  }, { frame: { projectiles: [], sources } });
+  const tether = fixture.entities[0];
+
+  assert.equal(idReads, 1);
+  assert.equal(tether.hostId, null);
+  updateHostileAttackEntity(
+    tether,
+    100,
+    { x: 0, y: 0, width: 10, height: 10 },
+    sources,
+    { source: fixture.source, sources, projectiles: [tether], timeState: {} }
+  );
+  assert.equal(idReads, 1);
+  assert.equal(tether.expired, true);
+});
+
 test('broadcast cadence scales never stack below 0.72 and reset after 150ms', () => {
   const profile = attackProfile({ id: 'broadcast-host-profile', initialCooldownMs: 5000 });
   const ally = sourceFor(profile, { id: 'broadcast-host' });
@@ -1426,6 +1582,137 @@ test('track-until-release refreshes aim without resetting telegraph age', () => 
   frame.deltaMs = 1;
   director.update(frame);
   assert.deepEqual(frame.projectiles[0].targetSnapshot, { x: 510, y: 210 });
+});
+
+test('tracking on a later action leaves the first action telegraph and release locked', () => {
+  const pattern = definePattern({
+    id: 'later-action-tracking',
+    telegraphMs: 550,
+    recoverMs: 0,
+    threatCost: 1,
+    actions: [
+      primitiveAction(ATTACK_PRIMITIVE.AIMED, {
+        speed: 200, lifeMs: 1000, size: 8, targetRule: 'snapshot'
+      }, { damageShare: 0.5 }),
+      primitiveAction(ATTACK_PRIMITIVE.AIMED, {
+        speed: 200, lifeMs: 1000, size: 8, targetRule: 'snapshot', trackUntilRelease: true
+      }, { damageShare: 0.5 })
+    ]
+  });
+  const profile = attackProfile({
+    id: 'later-action-tracking-profile', initialCooldownMs: 0, rotation: [pattern.id], patterns: [pattern]
+  });
+  const source = sourceFor(profile, { x: 250, y: 250, w: 60, h: 60 });
+  const frame = frameFor(source, {
+    deltaMs: 0,
+    player: { x: 90, y: 90, w: 20, h: 20 }
+  });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  frame.player.x = 500;
+  frame.player.y = 390;
+  frame.deltaMs = 549;
+  director.update(frame);
+
+  assert.deepEqual(source.attackState.targetSnapshot, { x: 100, y: 100 });
+  assert.deepEqual(
+    { x: source.attackTelegraphs[0].x2, y: source.attackTelegraphs[0].y2 },
+    { x: 100, y: 100 }
+  );
+  assert.equal(source.attackTelegraphs[0].ageMs, 549);
+
+  frame.deltaMs = 1;
+  director.update(frame);
+  const first = frame.projectiles.find((entity) => entity.actionIndex === 0);
+  const tracked = frame.projectiles.find((entity) => entity.actionIndex === 1);
+  assert.deepEqual(first.targetSnapshot, { x: 100, y: 100 });
+  assert.deepEqual(tracked.targetSnapshot, { x: 510, y: 400 });
+});
+
+test('axis-locked lowest-health telegraph keeps its selected identity through release', () => {
+  const pattern = definePattern({
+    id: 'axis-lock-health-swap',
+    telegraphMs: 550,
+    recoverMs: 0,
+    threatCost: 1,
+    actions: [primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+      length: 900,
+      width: 14,
+      activeMs: 500,
+      targetRule: 'lowest_health_ally',
+      axisLock: true
+    })]
+  });
+  const profile = attackProfile({
+    id: 'axis-lock-health-swap-profile', initialCooldownMs: 0, rotation: [pattern.id], patterns: [pattern]
+  });
+  const source = sourceFor(profile, { x: 250, y: 250, w: 60, h: 60 });
+  const overlap = { x: 110, y: 200, width: 20, height: 20 };
+  const initiallyHealthy = {
+    id: 'axis-swap-healthy', ...overlap, health: 90, maxHealth: 100
+  };
+  const telegraphed = {
+    id: 'axis-swap-telegraphed', ...overlap, health: 10, maxHealth: 100
+  };
+  const frame = frameFor(source, {
+    deltaMs: 0,
+    player: { x: 90, y: 90, w: 20, h: 20 },
+    sources: [source, initiallyHealthy, telegraphed]
+  });
+  const director = new HostileAttackDirector({
+    profileLookup: (candidate) => candidate === source ? profile : null,
+    logger: { warn() {} }
+  });
+
+  director.update(frame);
+  assert.deepEqual(
+    { x: source.attackTelegraphs[0].x2, y: source.attackTelegraphs[0].y2 },
+    { x: 120, y: 210 }
+  );
+  initiallyHealthy.health = 5;
+  telegraphed.health = 95;
+  frame.deltaMs = 550;
+  director.update(frame);
+
+  assert.equal(frame.projectiles[0].targetEntityId, telegraphed.id);
+  assert.deepEqual(frame.projectiles[0].targetSnapshot, { x: 120, y: 210 });
+});
+
+test('predicted telegraph and release share the frozen velocity-aware target', () => {
+  const pattern = definePattern({
+    id: 'predicted-velocity-lock',
+    telegraphMs: 550,
+    recoverMs: 0,
+    threatCost: 1,
+    actions: [primitiveAction(ATTACK_PRIMITIVE.AIMED, {
+      speed: 200,
+      lifeMs: 1000,
+      size: 8,
+      targetRule: 'predicted',
+      leadMs: 1000
+    })]
+  });
+  const profile = attackProfile({
+    id: 'predicted-velocity-profile', initialCooldownMs: 0, rotation: [pattern.id], patterns: [pattern]
+  });
+  const source = sourceFor(profile, { x: 250, y: 250, w: 60, h: 60 });
+  const frame = frameFor(source, {
+    deltaMs: 0,
+    player: { x: 90, y: 90, w: 20, h: 20, vx: 80, vy: -50 }
+  });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  const telegraphTarget = {
+    x: source.attackTelegraphs[0].x2,
+    y: source.attackTelegraphs[0].y2
+  };
+  frame.deltaMs = 550;
+  director.update(frame);
+
+  assert.deepEqual(telegraphTarget, { x: 180, y: 50 });
+  assert.deepEqual(frame.projectiles[0].targetSnapshot, telegraphTarget);
 });
 
 test('axisLock resolves release geometry from the frozen telegraph target', () => {
