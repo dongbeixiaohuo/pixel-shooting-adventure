@@ -213,6 +213,95 @@ test('chapter 8 teaches push walls/gates/gap shots before Atlas moves the whole 
   ]);
 });
 
+test('chapter 9 teaches entropy dashes/bubble layers/overload links before Vulcan vents', () => {
+  assertChapter([
+    ['slag_runner', '熵化折冲', ['entropy_zigzag'], ['dodge', 'reposition']],
+    ['entropy_bladder', '炉渣破环', ['slag_bubble'], ['parry', 'dodge']],
+    ['furnace_mender', '过载转移', ['overload_transfer'], ['parry', 'dodge']],
+    ['vulcan_executor', '熵炉泄压', ['slag_spiral', 'pressure_lane', 'overload_mix'], ['parry', 'dodge', 'reposition']]
+  ]);
+});
+
+test('chapter 9 profiles preserve every authored trigger, timing, phase, budget, and lifecycle parameter', () => {
+  const contract = (profileId) => {
+    const profile = HOSTILE_ATTACK_PROFILES[profileId];
+    assert.ok(profile, profileId);
+    return {
+      boss: profile.boss,
+      initialCooldownMs: profile.initialCooldownMs,
+      rotation: profile.rotation,
+      phases: profile.phases,
+      patterns: profile.rotation.map((patternId) => profile.patterns[patternId])
+    };
+  };
+  const action = (atMs, primitive, counterKind, visualKind, damageShare, params, maxHits = 1) => ({
+    atMs, primitive, counterKind, visualKind, damageShare, maxHits, params
+  });
+  const pattern = (id, telegraphMs, recoverMs, threatCost, telegraph, actions, options = {}) => ({
+    id,
+    telegraphMs,
+    repeatTelegraphScale: 0.75,
+    recoverMs,
+    threatCost,
+    fullScreen: options.fullScreen ?? false,
+    trigger: options.trigger ?? { type: 'cooldown' },
+    telegraph,
+    actions
+  });
+
+  assert.deepEqual(contract('slag_runner'), {
+    boss: false, initialCooldownMs: 600, rotation: ['entropy_zigzag'], phases: [],
+    patterns: [pattern('entropy_zigzag', 700, 1120, 3, { kind: 'path', color: '#ff6b45' }, [
+      action(0, 'charge', 'dodge', 'slag_zigzag', 0.7,
+        { speed: 380, durationMs: 840, width: 25, targetRule: 'snapshot', segments: 3, zigzagOffset: 82, trailEveryMs: 210 }),
+      action(210, 'zone', 'reposition', 'slag_turn_ember', 0.3,
+        { shape: 'circle', radius: 24, activeMs: 720, pulseMs: 360, targetRule: 'fixed', originRule: 'charge_turns' }, 2)
+    ], { trigger: { type: 'low_health', maxHealthRatio: 0.5 } })]
+  });
+  assert.deepEqual(contract('entropy_bladder'), {
+    boss: false, initialCooldownMs: 600, rotation: ['slag_bubble'], phases: [],
+    patterns: [pattern('slag_bubble', 760, 1500, 3, { kind: 'circle', color: '#ff6b45' }, [
+      action(0, 'attachment', 'parry', 'hollow_entropy_bubble', 0.15,
+        { attachmentKind: 'mine', health: 18, armMs: 650, activeMs: 2600, radius: 24, targetRule: 'current', tag: 'entropy_bubble' }),
+      action(650, 'radial', 'parry', 'hollow_slag_ring', 0.45,
+        { count: 10, gapRadians: 0.72, speed: 235, lifeMs: 2300, size: 8, targetRule: 'snapshot', requiresAliveTag: 'entropy_bubble' }),
+      action(650, 'aimed', 'dodge', 'solid_slag_core', 0.4,
+        { speed: 190, lifeMs: 2800, size: 18, targetRule: 'snapshot', requiresAliveTag: 'entropy_bubble' })
+    ])]
+  });
+  assert.deepEqual(contract('furnace_mender'), {
+    boss: false, initialCooldownMs: 600, rotation: ['overload_transfer'], phases: [],
+    patterns: [pattern('overload_transfer', 720, 1450, 3, { kind: 'line', color: '#ff6b45' }, [
+      action(0, 'attachment', 'parry', 'overload_node', 0.2,
+        { attachmentKind: 'tether', health: 18, armMs: 0, activeMs: 2700, radius: 14, targetRule: 'lowest_health_ally', tag: 'overload_link' }),
+      action(0, 'beam', 'dodge', 'overload_heat_link', 0.8,
+        { width: 15, activeMs: 2400, targetRule: 'lowest_health_ally', healPulseMs: 450, speedBuff: 0.12, requiresAliveTag: 'overload_link' })
+    ])]
+  });
+  assert.deepEqual(contract('vulcan_executor'), {
+    boss: true, initialCooldownMs: 600,
+    rotation: ['slag_spiral', 'pressure_lane', 'overload_mix'], phases: [],
+    patterns: [
+      pattern('slag_spiral', 800, 840, 3, { kind: 'cone', color: '#7ffcff' }, [
+        action(0, 'radial', 'parry', 'spiral_slag_shards', 1,
+          { count: 12, gapRadians: 0.78, speed: 230, lifeMs: 2800, size: 9, targetRule: 'snapshot', angularVelocity: 0.58 })
+      ]),
+      pattern('pressure_lane', 880, 1000, 4, { kind: 'wall', color: '#b86cff', safeGap: 96 }, [
+        action(0, 'beam', 'dodge', 'directed_pressure_vent', 0.65,
+          { length: 980, width: 34, activeMs: 620, targetRule: 'lane', lineCount: 2, safeLane: 1 }),
+        action(180, 'zone', 'reposition', 'vent_heat_floor', 0.35,
+          { shape: 'lane_complement', radius: 220, activeMs: 900, pulseMs: 450, targetRule: 'lane', safeGap: 96 }, 2)
+      ], { fullScreen: true }),
+      pattern('overload_mix', 940, 1320, 4, { kind: 'wall', color: '#ff6b45', safeGap: 92 }, [
+        action(0, 'curve', 'parry', 'overload_spiral_echo', 0.45,
+          { speed: 265, angularVelocity: 0.92, lifeMs: 2700, size: 9, targetRule: 'snapshot', mirroredPair: true }),
+        action(320, 'beam', 'dodge', 'overload_vent_core', 0.55,
+          { length: 980, width: 24, activeMs: 520, targetRule: 'lane', trackUntilRelease: true })
+      ], { fullScreen: true })
+    ]
+  });
+});
+
 test('chapter 8 profiles preserve every authored timing, phase, gap, follow, and inversion parameter', () => {
   const profileContract = (profileId) => {
     const profile = HOSTILE_ATTACK_PROFILES[profileId];

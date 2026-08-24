@@ -8300,3 +8300,146 @@ test('task 5 first-use explicit domains share capacity across opaque views', () 
     retryCancelled: true
   });
 });
+
+test('chapter 9 low-health dash triggers at the exact half-health boundary only once', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.slag_runner;
+  const above = sourceFor(profile, { id: 'slag-above', health: 50.000001, maxHealth: 100 });
+  const exact = sourceFor(profile, { id: 'slag-exact', health: 50, maxHealth: 100 });
+  const invalid = sourceFor(profile, { id: 'slag-invalid', health: Number.NaN, maxHealth: 100 });
+  const frame = frameFor(exact, { sources: [above, exact, invalid], deltaMs: 600 });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  assert.equal(above.attackState.phase, 'cooldown');
+  assert.equal(above.attackState.castId, null);
+  assert.equal(invalid.attackState.phase, 'cooldown');
+  assert.equal(invalid.attackState.castId, null);
+  assert.equal(exact.attackState.phase, 'telegraph');
+
+  frame.deltaMs = 700;
+  director.update(frame);
+  frame.deltaMs = 210;
+  director.update(frame);
+  frame.deltaMs = 1120;
+  director.update(frame);
+  assert.equal(exact.attackState.phase, 'cooldown');
+  assert.deepEqual(exact.attackState.firstUsePatternIds, ['entropy_zigzag']);
+
+  const previousCastOrdinal = director.nextCastId;
+  frame.deltaMs = 600;
+  director.update(frame);
+  assert.equal(exact.attackState.phase, 'cooldown');
+  assert.equal(exact.attackState.castId, null);
+  assert.equal(director.nextCastId, previousCastOrdinal);
+});
+
+test('chapter 9 bubble reserves ten gapped shards plus a heavy core and keeps their total budget at 0.85', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.entropy_bladder;
+  const pattern = profile.patterns.slag_bubble;
+  const source = sourceFor(profile, { id: 'entropy-bubble-source', damage: 100 });
+  const state = { castId: 'entropy-bubble-cast', targetSnapshot: { x: 110, y: 210 }, history: [], liveTags: [] };
+  const projectiles = Array.from({ length: 148 }, (_, index) => ({
+    hostileAttack: true, attackEntityId: `entropy-fill-${index}`, removed: false
+  }));
+  const frame = { player: { x: 100, y: 200, width: 20, height: 20 }, sources: [source], projectiles };
+  let nextId = 0;
+  const spawn = (actionIndex) => spawnHostileActionEntities({
+    source, profile, pattern, action: pattern.actions[actionIndex], actionIndex, state, frame,
+    allocateEntityId: () => `entropy-${++nextId}`
+  });
+
+  const bubble = spawn(0);
+  assert.equal(bubble.length, 1);
+  projectiles.push(...bubble);
+  assert.equal(commitHostileSpawnReservation(bubble), true);
+  const ring = spawn(1);
+  assert.equal(ring.length, 10);
+  projectiles.push(...ring);
+  assert.equal(commitHostileSpawnReservation(ring), true);
+  const core = spawn(2);
+  assert.equal(core.length, 1);
+  projectiles.push(...core);
+  assert.equal(commitHostileSpawnReservation(core), true);
+  assert.equal(projectiles.length, MAX_HOSTILE_ATTACK_ENTITIES);
+  assert.ok(ring.every((entity) => entity.remainingHits === 1 && entity.plannedEntityCount === 10));
+  assert.equal(core[0].remainingHits, 1);
+  assert.equal(core[0].plannedEntityCount, 1);
+  const mixedDamage = [...ring, ...core].reduce(
+    (sum, entity) => sum + entity.damagePerHit * entity.remainingHits,
+    0
+  );
+  assertClose(mixedDamage, source.damage * 0.85);
+});
+
+test('chapter 9 zigzag emits three turn-origin ember zones with bounded repeat-hit allocation', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.slag_runner;
+  const pattern = profile.patterns.entropy_zigzag;
+  const source = sourceFor(profile, { id: 'slag-turn-source', damage: 100 });
+  const state = { castId: 'slag-turn-cast', targetSnapshot: { x: 110, y: 210 }, history: [], liveTags: [] };
+  const projectiles = [];
+  const frame = { player: { x: 100, y: 200, width: 20, height: 20 }, sources: [source], projectiles };
+  let nextId = 0;
+  const charge = spawnHostileActionEntities({
+    source, profile, pattern, action: pattern.actions[0], actionIndex: 0, state, frame,
+    allocateEntityId: () => `slag-turn-${++nextId}`
+  });
+  projectiles.push(...charge);
+  assert.equal(commitHostileSpawnReservation(charge), true);
+  updateHostileAttackEntity(charge[0], 700, frame.player, [source], { sources: [source], projectiles });
+  assert.equal(charge[0].trail.length, 3);
+  assert.equal(new Set(charge[0].trail.map((point) => `${point.x}:${point.y}`)).size, 3);
+
+  const embers = spawnHostileActionEntities({
+    source, profile, pattern, action: pattern.actions[1], actionIndex: 1, state, frame,
+    allocateEntityId: () => `slag-turn-${++nextId}`
+  });
+  assert.equal(embers.length, 3);
+  assert.deepEqual(
+    embers.map((entity) => ({ x: entity.centerX, y: entity.centerY })),
+    charge[0].trail.map(({ x, y }) => ({ x, y }))
+  );
+  assert.ok(embers.every((entity) => entity.remainingHits === 2 && entity.plannedEntityCount === 3));
+  assertClose(embers.reduce((sum, entity) => sum + entity.damagePerHit * entity.remainingHits, 0), 30);
+  cancelHostileSpawnReservation(embers);
+});
+
+test('chapter 9 tracked overload vent locks the final telegraph target and both boss exams reserve full screen', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.vulcan_executor;
+  const tracked = sourceFor(profile, {
+    id: 'vulcan-tracked',
+    attackState: { ...lockedAttackState(0), rotationIndex: 2 }
+  });
+  const frame = frameFor(tracked, {
+    player: { x: 100, y: 200, width: 20, height: 20 },
+    deltaMs: 0
+  });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+  director.setBossMode(true);
+  director.update(frame);
+  frame.player.x = 300;
+  frame.player.y = 260;
+  frame.deltaMs = 940;
+  director.update(frame);
+  const releaseTarget = { x: 400, y: 300 };
+  frame.player.x = 500;
+  frame.player.y = 400;
+  frame.deltaMs = 320;
+  director.update(frame);
+  const trackedBeam = frame.projectiles.find((entity) => entity.visualKind === 'overload_vent_core');
+  assert.ok(trackedBeam);
+  assert.deepEqual(trackedBeam.targetSnapshot, releaseTarget);
+  assert.equal(trackedBeam.fullScreen, true);
+
+  for (const rotationIndex of [1, 2]) {
+    const first = sourceFor(profile, { id: `vulcan-first-${rotationIndex}`, attackState: { ...lockedAttackState(0), rotationIndex } });
+    const second = sourceFor(profile, { id: `vulcan-second-${rotationIndex}`, attackState: { ...lockedAttackState(0), rotationIndex } });
+    const budgetFrame = frameFor(first, { sources: [first, second], deltaMs: 0 });
+    const budgetDirector = new HostileAttackDirector({ profileLookup: () => profile });
+    budgetDirector.setBossMode(true);
+    budgetDirector.update(budgetFrame);
+    assert.equal(first.attackState.phase, 'telegraph');
+    assert.equal(second.attackState.phase, 'cooldown');
+    assert.equal(budgetDirector.budget.reserved, 4);
+    assert.equal(budgetDirector.budget.fullScreenCastId, first.attackState.castId);
+  }
+});

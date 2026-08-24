@@ -724,6 +724,40 @@ PROFILE_DEFINITIONS.push(
     { minHealthRatio: 0, rotation: ['advancing_gate', 'gap_laser', 'return_gate'] }
   ])
 );
+PROFILE_DEFINITIONS.push(
+  profile('slag_runner', '熵化折冲', false, ['entropy_zigzag'], [
+    pattern('entropy_zigzag', 700, 1120, 3, { kind: 'path', color: '#ff6b45' }, [
+      action('charge', 'dodge', 'slag_zigzag', 0.7, { speed: 380, durationMs: 840, width: 25, targetRule: 'snapshot', segments: 3, zigzagOffset: 82, trailEveryMs: 210 }),
+      action('zone', 'reposition', 'slag_turn_ember', 0.3, { shape: 'circle', radius: 24, activeMs: 720, pulseMs: 360, targetRule: 'fixed', originRule: 'charge_turns' }, 210, 2)
+    ], { trigger: { type: 'low_health', maxHealthRatio: 0.5 } })
+  ]),
+  profile('entropy_bladder', '炉渣破环', false, ['slag_bubble'], [
+    pattern('slag_bubble', 760, 1500, 3, { kind: 'circle', color: '#ff6b45' }, [
+      action('attachment', 'parry', 'hollow_entropy_bubble', 0.15, { attachmentKind: 'mine', health: 18, armMs: 650, activeMs: 2600, radius: 24, targetRule: 'current', tag: 'entropy_bubble' }),
+      action('radial', 'parry', 'hollow_slag_ring', 0.45, { count: 10, gapRadians: 0.72, speed: 235, lifeMs: 2300, size: 8, targetRule: 'snapshot', requiresAliveTag: 'entropy_bubble' }, 650),
+      action('aimed', 'dodge', 'solid_slag_core', 0.4, { speed: 190, lifeMs: 2800, size: 18, targetRule: 'snapshot', requiresAliveTag: 'entropy_bubble' }, 650)
+    ])
+  ]),
+  profile('furnace_mender', '过载转移', false, ['overload_transfer'], [
+    pattern('overload_transfer', 720, 1450, 3, { kind: 'line', color: '#ff6b45' }, [
+      action('attachment', 'parry', 'overload_node', 0.2, { attachmentKind: 'tether', health: 18, armMs: 0, activeMs: 2700, radius: 14, targetRule: 'lowest_health_ally', tag: 'overload_link' }),
+      action('beam', 'dodge', 'overload_heat_link', 0.8, { width: 15, activeMs: 2400, targetRule: 'lowest_health_ally', healPulseMs: 450, speedBuff: 0.12, requiresAliveTag: 'overload_link' })
+    ])
+  ]),
+  profile('vulcan_executor', '熵炉泄压', true, ['slag_spiral', 'pressure_lane', 'overload_mix'], [
+    pattern('slag_spiral', 800, 840, 3, { kind: 'cone', color: '#7ffcff' }, [
+      action('radial', 'parry', 'spiral_slag_shards', 1, { count: 12, gapRadians: 0.78, speed: 230, lifeMs: 2800, size: 9, targetRule: 'snapshot', angularVelocity: 0.58 })
+    ]),
+    pattern('pressure_lane', 880, 1000, 4, { kind: 'wall', color: '#b86cff', safeGap: 96 }, [
+      action('beam', 'dodge', 'directed_pressure_vent', 0.65, { length: 980, width: 34, activeMs: 620, targetRule: 'lane', lineCount: 2, safeLane: 1 }),
+      action('zone', 'reposition', 'vent_heat_floor', 0.35, { shape: 'lane_complement', radius: 220, activeMs: 900, pulseMs: 450, targetRule: 'lane', safeGap: 96 }, 180, 2)
+    ], { fullScreen: true }),
+    pattern('overload_mix', 940, 1320, 4, { kind: 'wall', color: '#ff6b45', safeGap: 92 }, [
+      action('curve', 'parry', 'overload_spiral_echo', 0.45, { speed: 265, angularVelocity: 0.92, lifeMs: 2700, size: 9, targetRule: 'snapshot', mirroredPair: true }),
+      action('beam', 'dodge', 'overload_vent_core', 0.55, { length: 980, width: 24, activeMs: 520, targetRule: 'lane', trackUntilRelease: true }, 320)
+    ], { fullScreen: true })
+  ])
+);
 export const HOSTILE_ATTACK_PROFILES = createHostileAttackRegistry(PROFILE_DEFINITIONS);
 
 export function getHostileAttackProfile(sourceOrId) {

@@ -10,9 +10,12 @@ import {
 } from '../js/game/combat-system.js';
 import {
   commitHostileSpawnReservation,
+  HostileAttackDirector,
   hostileAttackIntersectsRect,
   spawnHostileActionEntities
 } from '../js/game/hostile-attack-system.js';
+import { HOSTILE_ATTACK_PROFILES } from '../js/game/hostile-attack-data.js';
+import { updateProjectiles } from '../js/game/motion-system.js';
 import {
   addGems,
   collectGems,
@@ -1713,6 +1716,71 @@ test('splitter enemy creates small children when defeated', () => {
   assert.ok(enemies.every((enemy) => enemy.visual.state === 'idle'));
   assert.notStrictEqual(enemies[0].visual, enemies[1].visual);
   assert.ok(enemies.every((enemy) => enemy.visual.lastX === enemy.x && enemy.visual.lastY === enemy.y));
+});
+
+test('chapter 9 destroying the overload node cuts healing and its speed buff in the same combat frame', () => {
+  const profile = HOSTILE_ATTACK_PROFILES.furnace_mender;
+  const source = {
+    id: 'mender-source', attackProfileId: profile.id,
+    x: 700, y: 260, width: 40, height: 40,
+    health: 100, maxHealth: 100, damage: 100,
+    attackTelegraphs: []
+  };
+  const ally = {
+    id: 'mender-ally', x: 100, y: 200, width: 20, height: 20,
+    health: 50, maxHealth: 100, damage: 10
+  };
+  const enemyProjectiles = [];
+  const frame = {
+    sources: [source, ally], enemyProjectiles,
+    projectiles: enemyProjectiles,
+    player: { x: 400, y: 300, width: 20, height: 20 },
+    deltaMs: 600,
+    timeState: {}
+  };
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+  director.update(frame);
+  frame.deltaMs = 720;
+  director.update(frame);
+  const node = enemyProjectiles.find((entity) => entity.visualKind === 'overload_node');
+  const beam = enemyProjectiles.find((entity) => entity.visualKind === 'overload_heat_link');
+  assert.ok(node);
+  assert.ok(beam);
+
+  updateProjectiles(enemyProjectiles, 450, frame.player, {
+    sources: [source, ally], projectiles: enemyProjectiles,
+    onExpire: (entity) => director.onEntityRemoved(entity)
+  });
+  assert.equal(ally.health, 65);
+  assert.equal(ally.hostileSpeedBuff, 0.12);
+  assert.equal(ally.hostileSpeedBuffMs, 150);
+
+  const playerProjectiles = [{
+    x: node.x, y: node.y, width: node.width, height: node.height,
+    damage: 18, pierceLeft: 1, collides: true
+  }];
+  resolvePlayerProjectileHits({
+    projectiles: playerProjectiles,
+    enemyProjectiles,
+    enemies: [source, ally],
+    boss: null,
+    onHostileAttachmentDestroyed: (entity) => director.onEntityRemoved(entity)
+  });
+
+  assert.equal(node.remainingHealth, 0);
+  assert.equal(beam.expired, true);
+  assert.equal(beam.expiredReason, 'required-alive-tag-missing');
+  assert.equal(beam.collides, false);
+  assert.deepEqual(beam.collisionShapes, []);
+  assert.equal(ally.hostileSpeedBuff, 0);
+  assert.equal(ally.hostileSpeedBuffMs, 0);
+
+  updateProjectiles(enemyProjectiles, 450, frame.player, {
+    sources: [source, ally], projectiles: enemyProjectiles,
+    onExpire: (entity) => director.onEntityRemoved(entity)
+  });
+  assert.equal(ally.health, 65);
+  assert.equal(ally.hostileSpeedBuff, 0);
 });
 
 function makeHostileAttack(overrides = {}) {
