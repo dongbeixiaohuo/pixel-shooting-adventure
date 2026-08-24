@@ -721,6 +721,7 @@ function triggerReady(trigger, source, timeState) {
     return (source.attackSignals?.lastDamage ?? 0) >= trigger.threshold;
   }
   if (trigger.type === TRIGGER_TYPE.LOW_HEALTH) {
+    if (!Number.isFinite(source.health) || !Number.isFinite(source.maxHealth)) return false;
     return source.health / Math.max(1, source.maxHealth) <= trigger.maxHealthRatio;
   }
   if (trigger.type === TRIGGER_TYPE.ACTION_PULSE) {

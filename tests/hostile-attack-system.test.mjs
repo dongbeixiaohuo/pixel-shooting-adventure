@@ -8306,7 +8306,8 @@ test('chapter 9 low-health dash triggers at the exact half-health boundary only 
   const above = sourceFor(profile, { id: 'slag-above', health: 50.000001, maxHealth: 100 });
   const exact = sourceFor(profile, { id: 'slag-exact', health: 50, maxHealth: 100 });
   const invalid = sourceFor(profile, { id: 'slag-invalid', health: Number.NaN, maxHealth: 100 });
-  const frame = frameFor(exact, { sources: [above, exact, invalid], deltaMs: 600 });
+  const infinite = sourceFor(profile, { id: 'slag-infinite', health: 50, maxHealth: Number.POSITIVE_INFINITY });
+  const frame = frameFor(exact, { sources: [above, exact, invalid, infinite], deltaMs: 600 });
   const director = new HostileAttackDirector({ profileLookup: () => profile });
 
   director.update(frame);
@@ -8314,6 +8315,8 @@ test('chapter 9 low-health dash triggers at the exact half-health boundary only 
   assert.equal(above.attackState.castId, null);
   assert.equal(invalid.attackState.phase, 'cooldown');
   assert.equal(invalid.attackState.castId, null);
+  assert.equal(infinite.attackState.phase, 'cooldown');
+  assert.equal(infinite.attackState.castId, null);
   assert.equal(exact.attackState.phase, 'telegraph');
 
   frame.deltaMs = 700;
