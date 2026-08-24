@@ -8486,6 +8486,165 @@ test('destroying the last live broadcast restores cadence in the same frame', ()
   assert.equal(source.attackCadenceMs, 0);
 });
 
+test('broadcast cleanup restores every source view the attachment affected', () => {
+  const projectiles = [];
+  const fixture = spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'broadcast', health: 14, armMs: 0, activeMs: 2200, radius: 16,
+    targetRule: 'current', tag: 'changing-view-broadcast', cadenceSequence: [0.72]
+  }, { frame: { projectiles, sources: [] } });
+  const [broadcast] = fixture.entities;
+  const firstSource = { id: 'first-view', health: 100, maxHealth: 100 };
+  const secondSource = { id: 'second-view', health: 100, maxHealth: 100 };
+  projectiles.push(broadcast);
+  assert.equal(commitHostileSpawnReservation(fixture.entities), true);
+
+  updateHostileAttackEntity(broadcast, 0, { x: 0, y: 0, width: 1, height: 1 }, [firstSource], {
+    sources: [firstSource], projectiles
+  });
+  updateHostileAttackEntity(broadcast, 0, { x: 0, y: 0, width: 1, height: 1 }, [secondSource], {
+    sources: [secondSource], projectiles
+  });
+  assert.equal(firstSource.attackCadenceScale, 0.72);
+  assert.equal(secondSource.attackCadenceScale, 0.72);
+
+  broadcast.remainingHealth = 0;
+  updateHostileAttackEntity(broadcast, 0, { x: 0, y: 0, width: 1, height: 1 }, [secondSource], {
+    sources: [secondSource], projectiles
+  });
+  new HostileAttackDirector().onEntityRemoved(broadcast);
+
+  assert.equal(firstSource.attackCadenceScale, 1);
+  assert.equal(firstSource.attackCadenceMs, 0);
+  assert.equal(secondSource.attackCadenceScale, 1);
+  assert.equal(secondSource.attackCadenceMs, 0);
+});
+
+test('broadcast cleanup never throws for frozen sources, hostile source views, or repeated removal', () => {
+  const stageBroadcast = () => {
+    const projectiles = [];
+    const fixture = spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+      attachmentKind: 'broadcast', health: 14, armMs: 0, activeMs: 2200, radius: 16,
+      targetRule: 'current', tag: 'defensive-broadcast', cadenceSequence: [0.72]
+    }, { frame: { projectiles, sources: [] } });
+    const [broadcast] = fixture.entities;
+    projectiles.push(broadcast);
+    assert.equal(commitHostileSpawnReservation(fixture.entities), true);
+    return { broadcast, projectiles };
+  };
+
+  const frozen = Object.freeze({ id: 'frozen-source', health: 100, maxHealth: 100 });
+  const frozenCase = stageBroadcast();
+  updateHostileAttackEntity(frozenCase.broadcast, 0, { x: 0, y: 0, width: 1, height: 1 }, [frozen], {
+    sources: [frozen], projectiles: frozenCase.projectiles
+  });
+  frozenCase.broadcast.remainingHealth = 0;
+  assert.doesNotThrow(() => updateHostileAttackEntity(
+    frozenCase.broadcast, 0, { x: 0, y: 0, width: 1, height: 1 }, [frozen],
+    { sources: [frozen], projectiles: frozenCase.projectiles }
+  ));
+
+  const throwingSources = new Proxy([], {
+    get(target, key, receiver) {
+      if (key === Symbol.iterator) throw new Error('hostile source iterator');
+      return Reflect.get(target, key, receiver);
+    }
+  });
+  const proxyCase = stageBroadcast();
+  updateHostileAttackEntity(proxyCase.broadcast, 0, { x: 0, y: 0, width: 1, height: 1 }, [], {
+    sources: throwingSources, projectiles: proxyCase.projectiles
+  });
+  proxyCase.broadcast.remainingHealth = 0;
+  assert.doesNotThrow(() => updateHostileAttackEntity(
+    proxyCase.broadcast, 0, { x: 0, y: 0, width: 1, height: 1 }, [],
+    { sources: throwingSources, projectiles: proxyCase.projectiles }
+  ));
+  const director = new HostileAttackDirector();
+  assert.doesNotThrow(() => director.onEntityRemoved(proxyCase.broadcast));
+  assert.doesNotThrow(() => director.onEntityRemoved(proxyCase.broadcast));
+
+  const projectileViewCase = stageBroadcast();
+  const mutableSource = { id: 'projectile-view-source', health: 100, maxHealth: 100 };
+  updateHostileAttackEntity(
+    projectileViewCase.broadcast, 0, { x: 0, y: 0, width: 1, height: 1 }, [mutableSource],
+    { sources: [mutableSource], projectiles: projectileViewCase.projectiles }
+  );
+  const throwingProjectiles = new Proxy(projectileViewCase.projectiles, {
+    get(target, key, receiver) {
+      if (key === Symbol.iterator) throw new Error('hostile projectile iterator');
+      return Reflect.get(target, key, receiver);
+    }
+  });
+  projectileViewCase.broadcast.remainingHealth = 0;
+  assert.doesNotThrow(() => updateHostileAttackEntity(
+    projectileViewCase.broadcast, 0, { x: 0, y: 0, width: 1, height: 1 }, [mutableSource],
+    { sources: [mutableSource], projectiles: throwingProjectiles }
+  ));
+  assert.equal(mutableSource.attackCadenceScale, 1);
+  assert.equal(mutableSource.attackCadenceMs, 0);
+});
+
+test('broadcast cadence clears through real motion expiry and combat destruction callbacks', () => {
+  const spawnBroadcast = (id, activeMs = 2200) => {
+    const projectiles = [];
+    const source = { id: `${id}-source`, health: 100, maxHealth: 100 };
+    const fixture = spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+      attachmentKind: 'broadcast', health: 14, armMs: 0, activeMs, radius: 16,
+      targetRule: 'current', tag: id, cadenceSequence: [0.72]
+    }, { source, frame: { projectiles, sources: [source] } });
+    projectiles.push(...fixture.entities);
+    assert.equal(commitHostileSpawnReservation(fixture.entities), true);
+    return { broadcast: fixture.entities[0], projectiles, source };
+  };
+
+  const expired = spawnBroadcast('motion-expiry', 100);
+  const expiryDirector = new HostileAttackDirector();
+  let expiryCount = 0;
+  updateProjectiles(expired.projectiles, 0, { x: 0, y: 0, width: 1, height: 1 }, {
+    targets: [expired.source],
+    onExpire: (entity) => {
+      expiryCount += 1;
+      expiryDirector.onEntityRemoved(entity);
+    }
+  });
+  assert.equal(expired.source.attackCadenceScale, 0.72);
+  updateProjectiles(expired.projectiles, 100, { x: 0, y: 0, width: 1, height: 1 }, {
+    targets: [expired.source],
+    onExpire: (entity) => {
+      expiryCount += 1;
+      expiryDirector.onEntityRemoved(entity);
+    }
+  });
+  assert.equal(expiryCount, 1);
+  assert.deepEqual(expired.projectiles, []);
+  assert.equal(expired.source.attackCadenceScale, 1);
+  assert.equal(expired.source.attackCadenceMs, 0);
+
+  const destroyed = spawnBroadcast('combat-destroyed');
+  const combatDirector = new HostileAttackDirector();
+  updateHostileAttackEntity(
+    destroyed.broadcast, 0, { x: 0, y: 0, width: 1, height: 1 }, [destroyed.source],
+    { sources: [destroyed.source], projectiles: destroyed.projectiles }
+  );
+  let destroyedCount = 0;
+  resolvePlayerProjectileHits({
+    projectiles: [{
+      x: destroyed.broadcast.x, y: destroyed.broadcast.y,
+      width: destroyed.broadcast.width, height: destroyed.broadcast.height,
+      damage: 14, pierceLeft: 1, collides: true
+    }],
+    enemyProjectiles: destroyed.projectiles,
+    enemies: [],
+    boss: null,
+    onHostileAttachmentDestroyed: (entity) => {
+      destroyedCount += 1;
+      combatDirector.onEntityRemoved(entity);
+    }
+  });
+  assert.equal(destroyedCount, 1);
+  assert.equal(destroyed.source.attackCadenceScale, 1);
+  assert.equal(destroyed.source.attackCadenceMs, 0);
+});
+
 test('chapter 10 warden and low-health vanguard execute two exact deterministic rotations before reset', () => {
   const runTwoRotations = (profileId, { health = 100, phaseIndex = 0, boss = false } = {}) => {
     const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES[profileId];

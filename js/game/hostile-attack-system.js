@@ -2914,27 +2914,59 @@ function applyBoundedCadence(sources, sequence, ageMs) {
   }
 }
 
+function rememberBroadcastCadenceSources(entity, sources) {
+  let affectedSources = cadenceSourcesByBroadcast.get(entity);
+  if (!(affectedSources instanceof Set)) {
+    affectedSources = new Set();
+    cadenceSourcesByBroadcast.set(entity, affectedSources);
+  }
+  if (!Array.isArray(sources)) return;
+  try {
+    for (const source of sources) {
+      if (source !== null && (typeof source === 'object' || typeof source === 'function')) {
+        affectedSources.add(source);
+      }
+    }
+  } catch {
+    // A hostile source view cannot make broadcast cleanup unsafe.
+  }
+}
+
 function clearBroadcastCadence(entity, projectiles) {
   const affectedSources = cadenceSourcesByBroadcast.get(entity);
-  if (!Array.isArray(affectedSources)) return;
+  if (!(affectedSources instanceof Set)) return;
   cadenceSourcesByBroadcast.delete(entity);
   for (const source of affectedSources) {
-    if (!source) continue;
-    source.attackCadenceScale = 1;
-    source.attackCadenceMs = 0;
+    try {
+      source.attackCadenceScale = 1;
+      source.attackCadenceMs = 0;
+    } catch {
+      // Frozen or hostile sources fail closed without escaping the removal hook.
+    }
   }
   if (!Array.isArray(projectiles)) return;
-  for (const candidate of projectiles) {
-    if (candidate === entity
-      || candidate?.attachmentKind !== 'broadcast'
-      || candidate.removed
-      || candidate.expired
-      || candidate.lifeMs <= 0
-      || candidate.remainingHealth <= 0) continue;
-    const candidateSources = cadenceSourcesByBroadcast.get(candidate);
-    if (!Array.isArray(candidateSources)) continue;
-    const sharedSources = affectedSources.filter((source) => candidateSources.includes(source));
-    applyBoundedCadence(sharedSources, candidate.params?.cadenceSequence, candidate.ageMs);
+  try {
+    for (const candidate of projectiles) {
+      try {
+        if (candidate === entity
+          || candidate?.attachmentKind !== 'broadcast'
+          || candidate.removed
+          || candidate.expired
+          || candidate.lifeMs <= 0
+          || candidate.remainingHealth <= 0) continue;
+        const candidateSources = cadenceSourcesByBroadcast.get(candidate);
+        if (!(candidateSources instanceof Set)) continue;
+        for (const source of affectedSources) {
+          if (candidateSources.has(source)) {
+            applyBoundedCadence([source], candidate.params?.cadenceSequence, candidate.ageMs);
+          }
+        }
+      } catch {
+        // One hostile candidate cannot prevent the remaining cadence cleanup.
+      }
+    }
+  } catch {
+    // A hostile projectile view leaves affected sources at the safe baseline.
   }
 }
 
@@ -2986,7 +3018,7 @@ function updateAttachmentEffect(entity, frame) {
     entity.collides = false;
   } else if (entity.attachmentKind === 'broadcast') {
     entity.collides = false;
-    cadenceSourcesByBroadcast.set(entity, frame.sources);
+    rememberBroadcastCadenceSources(entity, frame.sources);
     applyBoundedCadence(frame.sources, entity.params.cadenceSequence, entity.ageMs);
   } else if (entity.attachmentKind === 'anchor') {
     entity.anchored = true;
