@@ -28,6 +28,7 @@ const AUTHORED_TARGET_ENTITY_ID = Symbol('authoredTargetEntityId');
 const authoredTargetSelectionByPoint = new WeakMap();
 const boundTargetByHostileEntity = new WeakMap();
 const castActionTargetsByState = new WeakMap();
+const relatedProjectilesByHostileEntity = new WeakMap();
 const NEAREST_ALLY_ATTACHMENT_KINDS = new Set(['tether', 'spore', 'broadcast']);
 
 export const MAX_HOSTILE_ATTACK_ENTITIES = 160;
@@ -1767,6 +1768,54 @@ function hasLiveTag(state, tag, projectiles) {
   ));
 }
 
+function hasLiveRequiredTag(entity, runtime) {
+  let tag;
+  try {
+    tag = entity.params?.requiresAliveTag;
+  } catch {
+    return false;
+  }
+  if (typeof tag !== 'string') return true;
+  let projectiles;
+  try {
+    const explicitProjectiles = runtime.projectiles;
+    projectiles = explicitProjectiles === undefined
+      ? relatedProjectilesByHostileEntity.get(entity)
+      : explicitProjectiles;
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(projectiles)) return false;
+  try {
+    return projectiles.some((candidate) => {
+      if (candidate === entity) return false;
+      const center = getCenter(candidate);
+      return candidate?.hostileAttack
+        && candidate.primitive === ATTACK_PRIMITIVE.ATTACHMENT
+        && candidate.castId === entity.castId
+        && candidate.tag === tag
+        && !candidate.removed
+        && !candidate.expired
+        && Number.isFinite(candidate.lifeMs)
+        && candidate.lifeMs > 0
+        && Number.isFinite(candidate.remainingHealth)
+        && candidate.remainingHealth > 0
+        && Number.isFinite(center.x)
+        && Number.isFinite(center.y);
+    });
+  } catch {
+    return false;
+  }
+}
+
+function expireMissingRequiredTag(entity) {
+  entity.expired = true;
+  entity.expiredReason = 'required-alive-tag-missing';
+  entity.collides = false;
+  entity.collisionShapes = [];
+  releaseUnusedSplitSlots(entity);
+}
+
 function missingRequiredRelatedEntity(params, context) {
   const needsRelated = Number.isInteger(params.spawnFromSplitChild)
     || params.followWall
@@ -1880,6 +1929,7 @@ function expandMirroredPair(entities, params, allocateEntityId) {
 function applySharedModifiers(entities, params, context) {
   const path = buildBoundedPath(params, context);
   for (const entity of entities) {
+    relatedProjectilesByHostileEntity.set(entity, context.projectiles);
     entity.params = { ...entity.params, ...params };
     if (entity.primitive === ATTACK_PRIMITIVE.ATTACHMENT || params.healPulseMs !== undefined) {
       entity.sourceDamage = context.source.damage;
@@ -2253,6 +2303,8 @@ function createSplitChildren(parent) {
       collides: true,
       removed: false
     };
+    const relatedProjectiles = relatedProjectilesByHostileEntity.get(parent);
+    if (relatedProjectiles) relatedProjectilesByHostileEntity.set(child, relatedProjectiles);
     delete child.expiredReason;
     delete child.reservedChildSlots;
     delete child.splitChildrenPending;
@@ -3157,6 +3209,10 @@ export function updateHostileAttackEntity(entity, deltaMs, player, targets = [],
   }
   if (!isFiniteHostileEntity(entity)) {
     expireInvalidMotion(entity);
+    return [];
+  }
+  if (!hasLiveRequiredTag(entity, runtime)) {
+    expireMissingRequiredTag(entity);
     return [];
   }
 

@@ -4692,6 +4692,55 @@ test('live attachment tags permit actions, disappear on removal, cap at eight, a
   assert.deepEqual(source.attackState.liveTags, []);
 });
 
+test('a dependent entity cannot satisfy its own alive tag or borrow one from another cast', () => {
+  const liveAnchor = {
+    hostileAttack: true,
+    primitive: ATTACK_PRIMITIVE.ATTACHMENT,
+    castId: 'direct-cast',
+    tag: 'shared-anchor',
+    x: 100,
+    y: 100,
+    width: 10,
+    height: 10,
+    lifeMs: 1000,
+    remainingHealth: 10,
+    removed: false,
+    expired: false
+  };
+  const projectiles = [liveAnchor];
+  const dependent = spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'mine',
+    health: 10,
+    armMs: 0,
+    activeMs: 1000,
+    radius: 10,
+    tag: 'shared-anchor',
+    requiresAliveTag: 'shared-anchor'
+  }, {
+    state: { liveTags: ['shared-anchor'] },
+    frame: { projectiles, sources: [] }
+  }).entities[0];
+  projectiles.push(dependent);
+  const updateOnlyDependent = () => updateProjectiles(
+    projectiles,
+    0,
+    { x: 0, y: 0, width: 1, height: 1 },
+    { targets: [], shouldUpdate: (entity) => entity === dependent }
+  );
+
+  updateOnlyDependent();
+  assert.notEqual(dependent.expired, true);
+  assert.equal(dependent.collides, true);
+
+  projectiles[0] = { ...liveAnchor, castId: 'foreign-cast' };
+  updateOnlyDependent();
+
+  assert.equal(dependent.expired, true);
+  assert.equal(dependent.expiredReason, 'required-alive-tag-missing');
+  assert.equal(dependent.collides, false);
+  assert.deepEqual(dependent.collisionShapes, []);
+});
+
 test('moving walls always expose the exact two rectangles around a safe gap', () => {
   const fixture = spawnFixture(ATTACK_PRIMITIVE.WALL, {
     direction: 'left',
