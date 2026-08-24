@@ -3275,8 +3275,11 @@ test('chapter 3 sunline locks its beam when the telegraph starts', () => {
 
 test('chapter 3 prism keeps its outbound shot parryable and its delayed return un-parryable', () => {
   const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.heliostat_wisp;
-  const source = sourceFor(profile, { id: 'chapter-three-prism-source' });
-  const frame = frameFor(source, { deltaMs: 600 });
+  const source = sourceFor(profile, { id: 'chapter-three-prism-source', x: 100 });
+  const frame = frameFor(source, {
+    deltaMs: 600,
+    player: { x: -100, y: 200, w: 20, h: 20 }
+  });
   const director = new HostileAttackDirector({ profileLookup: () => profile });
 
   director.update(frame);
@@ -3288,10 +3291,19 @@ test('chapter 3 prism keeps its outbound shot parryable and its delayed return u
   assert.equal(outbound.counterKind, COUNTER_KIND.PARRY);
   assert.equal(frame.projectiles.some((entity) => entity.visualKind === 'solid_prism_return'), false);
 
-  updateHostileAttackEntity(outbound, 620, frame.player, frame.sources, {
+  updateHostileAttackEntity(outbound, 619, frame.player, frame.sources, {
     sources: frame.sources,
     projectiles: frame.projectiles
   });
+  assert.equal(outbound.bounced, true);
+  assert.equal(outbound.motionPhase, 'outbound');
+  frame.player.x = 500;
+  frame.player.y = 390;
+  updateHostileAttackEntity(outbound, 1, frame.player, frame.sources, {
+    sources: frame.sources,
+    projectiles: frame.projectiles
+  });
+  const bounceOrigin = { x: outbound.x + outbound.width / 2, y: outbound.y + outbound.height / 2 };
   frame.deltaMs = 620;
   director.update(frame);
 
@@ -3300,10 +3312,31 @@ test('chapter 3 prism keeps its outbound shot parryable and its delayed return u
   assert.equal(outbound.motionPhase, 'return');
   assert.equal(returning.parryable, false);
   assert.equal(returning.counterKind, COUNTER_KIND.DODGE);
-  assert.deepEqual(
-    { x: returning.sourceSnapshot.x, y: returning.sourceSnapshot.y },
-    { x: outbound.x + outbound.width / 2, y: outbound.y + outbound.height / 2 }
-  );
+  assert.deepEqual(returning.sourceSnapshot, bounceOrigin);
+  assert.deepEqual(returning.targetSnapshot, { x: 510, y: 400 });
+  assert.equal(returning.motionPhase, 'outbound');
+  assertClose(angleDelta(
+    Math.atan2(returning.vy, returning.vx),
+    Math.atan2(returning.targetSnapshot.y - bounceOrigin.y, returning.targetSnapshot.x - bounceOrigin.x)
+  ), 0);
+
+  updateHostileAttackEntity(returning, 619, frame.player, frame.sources, {
+    sources: frame.sources,
+    projectiles: frame.projectiles
+  });
+  assert.equal(returning.motionPhase, 'outbound');
+  updateHostileAttackEntity(returning, 1, frame.player, frame.sources, {
+    sources: frame.sources,
+    projectiles: frame.projectiles
+  });
+  assert.equal(returning.motionPhase, 'return');
+  const returnAngle = Math.atan2(returning.vy, returning.vx);
+  updateHostileAttackEntity(returning, 1, frame.player, frame.sources, {
+    sources: frame.sources,
+    projectiles: frame.projectiles
+  });
+  assert.equal(returning.motionPhase, 'return');
+  assertClose(angleDelta(Math.atan2(returning.vy, returning.vx), returnAngle), 0);
 });
 
 test('chapter 3 destroying the flare core before 700ms suppresses all six petal zones', () => {
@@ -3315,16 +3348,31 @@ test('chapter 3 destroying the flare core before 700ms suppresses all six petal 
     director.update(frame);
     frame.deltaMs = 720;
     director.update(frame);
-    return { director, frame, core: frame.projectiles.find((entity) => entity.tag === 'flare_core') };
+    return { source, director, frame, core: frame.projectiles.find((entity) => entity.tag === 'flare_core') };
   };
 
   const intact = createEncounter('chapter-three-intact-flare-source');
   assert.ok(intact.core);
-  intact.frame.deltaMs = 700;
+  assert.equal(intact.core.armMs, 700);
+  intact.frame.deltaMs = 699;
   intact.director.update(intact.frame);
-  const intactPetals = intact.frame.projectiles.find((entity) => entity.visualKind === 'flare_petal_zone');
+  assert.equal(intact.frame.projectiles.some((entity) => entity.visualKind === 'flare_petal_zone'), false);
+  intact.frame.deltaMs = 1;
+  intact.director.update(intact.frame);
+  const petalEntities = intact.frame.projectiles.filter((entity) => entity.visualKind === 'flare_petal_zone');
+  assert.equal(petalEntities.length, 1);
+  const [intactPetals] = petalEntities;
   assert.ok(intactPetals);
-  updateHostileAttackEntity(intactPetals, 500, intact.frame.player, intact.frame.sources, {
+  assert.equal(intactPetals.plannedEntityCount, 1);
+  assert.equal(intactPetals.remainingHits, 3);
+  assertClose(intactPetals.damagePerHit * intactPetals.remainingHits, intact.source.damage * 0.8);
+  assert.equal(intactPetals.collisionShapes.length, 0);
+  updateHostileAttackEntity(intactPetals, 499, intact.frame.player, intact.frame.sources, {
+    sources: intact.frame.sources,
+    projectiles: intact.frame.projectiles
+  });
+  assert.equal(intactPetals.collisionShapes.length, 0);
+  updateHostileAttackEntity(intactPetals, 1, intact.frame.player, intact.frame.sources, {
     sources: intact.frame.sources,
     projectiles: intact.frame.projectiles
   });
