@@ -4,10 +4,12 @@ import assert from 'node:assert/strict';
 import {
   ATTACK_PRIMITIVE,
   COUNTER_KIND,
+  HostileAttackProfileError,
   defineAction,
   defineAttackProfile,
   definePattern
 } from '../js/game/hostile-attack-data.js';
+import * as hostileAttackData from '../js/game/hostile-attack-data.js';
 import * as hostileAttackSystem from '../js/game/hostile-attack-system.js';
 import { updateProjectiles } from '../js/game/motion-system.js';
 
@@ -18,9 +20,17 @@ const {
   HostileThreatBudget,
   MAX_HOSTILE_ATTACK_ENTITIES,
   isFiniteHostileEntity,
+  resolveAuthoredTarget,
   spawnHostileActionEntities,
   updateHostileAttackEntity
 } = hostileAttackSystem;
+
+const {
+  ATTACHMENT_KIND,
+  ORIGIN_RULE,
+  TARGET_RULE,
+  TRIGGER_TYPE
+} = hostileAttackData;
 
 const LOCKED_ATTACK_STATE_KEYS = [
   'castId', 'cooldownMs', 'disabledReason', 'elapsedMs', 'firedActionIndexes',
@@ -115,13 +125,17 @@ function lockedAttackState(cooldownMs = 0) {
 }
 
 function primitiveAction(primitive, params, overrides = {}) {
+  const authoredParams = primitive === ATTACK_PRIMITIVE.ATTACHMENT
+    && !Object.hasOwn(params, 'attachmentKind')
+    ? { ...params, attachmentKind: 'mine' }
+    : params;
   return defineAction({
     primitive,
     counterKind: COUNTER_KIND.PARRY,
     visualKind: `${primitive}-test`,
     damageShare: 1,
     maxHits: 1,
-    params,
+    params: authoredParams,
     ...overrides
   });
 }
@@ -219,6 +233,644 @@ function perpendicularHomingCase() {
   };
 }
 
+function selectorContext(overrides = {}) {
+  const source = {
+    id: 'source',
+    x: 700,
+    y: 260,
+    width: 40,
+    height: 40,
+    health: 100,
+    maxHealth: 100
+  };
+  return {
+    source,
+    player: { x: 500, y: 300, width: 20, height: 20, vx: 120, vy: -40 },
+    state: {
+      targetSnapshot: { x: 110, y: 210 },
+      history: [{ x: 20, y: 30 }, { x: 50, y: 60 }, { x: 80, y: 90 }]
+    },
+    sources: [
+      source,
+      { id: 'near', x: 640, y: 270, width: 20, height: 20, health: 90, maxHealth: 100 },
+      { id: 'hurt', x: 610, y: 410, width: 20, height: 20, health: 20, maxHealth: 100 }
+    ],
+    projectiles: [],
+    params: { leadMs: 500, laneY: 130, fixedX: 400, fixedY: 300 },
+    world: { width: 800, height: 600 },
+    ...overrides
+  };
+}
+
+test('authored hostile vocabulary exposes the exact frozen finite enums', () => {
+  assert.deepEqual(TARGET_RULE, {
+    SNAPSHOT: 'snapshot',
+    CURRENT: 'current',
+    HISTORY_OLDEST: 'history_oldest',
+    HISTORY_RECENT: 'history_recent',
+    HISTORY_THREE_STOPS: 'history_three_stops',
+    PREDICTED: 'predicted',
+    LANE: 'lane',
+    AXIS: 'axis',
+    NEAREST_ALLY: 'nearest_ally',
+    LOWEST_HEALTH_ALLY: 'lowest_health_ally',
+    EDGE_TOP: 'edge_top',
+    EDGE_BOTTOM: 'edge_bottom',
+    FIXED: 'fixed'
+  });
+  assert.deepEqual(ORIGIN_RULE, {
+    SOURCE: 'source',
+    FIXED: 'fixed',
+    CHARGE_END: 'charge_end',
+    CHARGE_TRAIL: 'charge_trail',
+    CHARGE_TURNS: 'charge_turns',
+    HISTORY_RECENT: 'history_recent',
+    WORLD_BOUNCE: 'world_bounce',
+    EDGE_TOP: 'edge_top',
+    EDGE_BOTTOM: 'edge_bottom'
+  });
+  assert.deepEqual(TRIGGER_TYPE, {
+    COOLDOWN: 'cooldown',
+    SOURCE_DEATH: 'source_death',
+    HURT: 'hurt',
+    LOW_HEALTH: 'low_health',
+    ACTION_PULSE: 'action_pulse',
+    SHIELD_ABSORB: 'shield_absorb',
+    PLAYER_ATTACK: 'player_attack'
+  });
+  assert.deepEqual(ATTACHMENT_KIND, {
+    SPORE: 'spore',
+    POD: 'pod',
+    TETHER: 'tether',
+    MINE: 'mine',
+    ANCHOR: 'anchor',
+    SHIELD: 'shield',
+    BROADCAST: 'broadcast'
+  });
+  for (const value of [TARGET_RULE, ORIGIN_RULE, TRIGGER_TYPE, ATTACHMENT_KIND]) {
+    assert.equal(Object.isFrozen(value), true);
+  }
+});
+
+test('profile construction rejects unknown authored rules, attachments, parameters, and triggers', () => {
+  const base = {
+    primitive: ATTACK_PRIMITIVE.AIMED,
+    counterKind: COUNTER_KIND.PARRY,
+    visualKind: 'authored-validation',
+    damageShare: 1
+  };
+  assert.throws(
+    () => defineAction({ ...base, params: { speed: 200, targetRule: 'teleport_to_player' } }),
+    HostileAttackProfileError
+  );
+  assert.throws(
+    () => defineAction({ ...base, params: { speed: 200, originRule: 'enemy_id_branch' } }),
+    HostileAttackProfileError
+  );
+  assert.throws(
+    () => defineAction({ ...base, params: { speed: 200, enemySpecificMode: true } }),
+    HostileAttackProfileError
+  );
+  assert.throws(
+    () => defineAction({
+      ...base,
+      primitive: ATTACK_PRIMITIVE.ATTACHMENT,
+      params: { attachmentKind: 'unknown_attachment' }
+    }),
+    HostileAttackProfileError
+  );
+  assert.throws(
+    () => definePattern({
+      id: 'unknown-trigger', telegraphMs: 550, recoverMs: 0, threatCost: 1,
+      trigger: { type: 'enemy_id_trigger' }, actions: [{ ...base, params: { speed: 200 } }]
+    }),
+    HostileAttackProfileError
+  );
+});
+
+test('authored trigger thresholds and health ratios fail fast outside finite domains', () => {
+  const action = aimedAction({ targetRule: 'snapshot' });
+  for (const trigger of [
+    { type: 'hurt', threshold: -1 },
+    { type: 'hurt', threshold: Number.NaN },
+    { type: 'action_pulse', threshold: Number.POSITIVE_INFINITY },
+    { type: 'shield_absorb' },
+    { type: 'player_attack', threshold: -0.01 },
+    { type: 'low_health', maxHealthRatio: -0.01 },
+    { type: 'low_health', maxHealthRatio: 1.01 },
+    { type: 'low_health', maxHealthRatio: Number.NaN }
+  ]) {
+    assert.throws(
+      () => definePattern({
+        id: `invalid-${trigger.type}`, telegraphMs: 550, recoverMs: 0, threatCost: 1,
+        trigger, actions: [action]
+      }),
+      HostileAttackProfileError,
+      JSON.stringify(trigger)
+    );
+  }
+});
+
+test('authored target rules resolve exact deterministic centers without mutating inputs', () => {
+  const context = selectorContext();
+  const before = structuredClone({
+    player: context.player,
+    state: context.state,
+    sources: context.sources,
+    params: context.params,
+    world: context.world
+  });
+  const targetCases = [
+    ['snapshot', { x: 110, y: 210 }],
+    ['current', { x: 510, y: 310 }],
+    ['history_oldest', { x: 20, y: 30 }],
+    ['history_recent', { x: 80, y: 90 }],
+    ['predicted', { x: 570, y: 290 }],
+    ['lane', { x: 400, y: 130 }],
+    ['axis', { x: 510, y: 280 }],
+    ['nearest_ally', { x: 650, y: 280 }],
+    ['lowest_health_ally', { x: 620, y: 420 }],
+    ['edge_top', { x: 510, y: -20 }],
+    ['edge_bottom', { x: 510, y: 620 }],
+    ['fixed', { x: 400, y: 300 }]
+  ];
+
+  for (const [rule, expected] of targetCases) {
+    assert.deepEqual(resolveAuthoredTarget(rule, context), expected, rule);
+  }
+  assert.deepEqual({
+    player: context.player,
+    state: context.state,
+    sources: context.sources,
+    params: context.params,
+    world: context.world
+  }, before);
+});
+
+test('predicted and lane targets stay bounded and honor one live open wall gap', () => {
+  const prediction = selectorContext({
+    player: { x: 500, y: 300, width: 20, height: 20, vx: 99999, vy: -99999 },
+    params: { leadMs: 5000 }
+  });
+  assert.deepEqual(resolveAuthoredTarget('predicted', prediction), { x: 630, y: 190 });
+
+  const laneContext = selectorContext();
+  laneContext.params = { requireOpenWallGap: true };
+  laneContext.source.ecosystemRole = 'support';
+  laneContext.projectiles = [
+    { hostileAttack: true, primitive: 'wall', removed: true, gapCenter: 120 },
+    { hostileAttack: true, primitive: 'wall', removed: false, gapCenter: 222 }
+  ];
+  assert.deepEqual(resolveAuthoredTarget('lane', laneContext), { x: 400, y: 222 });
+  laneContext.projectiles[1].removed = true;
+  assert.deepEqual(resolveAuthoredTarget('lane', laneContext), { x: 400, y: 470 });
+});
+
+test('history_three_stops routes bounded copied targets and supports a fixed history index', () => {
+  const history = [
+    { x: 1, y: 2 },
+    { x: 20, y: 30 },
+    { x: 50, y: 60 },
+    { x: 80, y: 90 }
+  ];
+  const multi = spawnFixture(ATTACK_PRIMITIVE.AIMED, {
+    speed: 200, lifeMs: 1000, size: 8, targetRule: 'history_three_stops'
+  }, { state: { history } }).entities;
+  assert.deepEqual(multi.map((entity) => entity.targetSnapshot), history.slice(-3));
+
+  const indexed = spawnFixture(ATTACK_PRIMITIVE.AIMED, {
+    speed: 200, lifeMs: 1000, size: 8, targetRule: 'history_three_stops', historyIndex: 1
+  }, { state: { history } }).entities;
+  assert.deepEqual(indexed.map((entity) => entity.targetSnapshot), [{ x: 50, y: 60 }]);
+  assert.deepEqual(history, [
+    { x: 1, y: 2 },
+    { x: 20, y: 30 },
+    { x: 50, y: 60 },
+    { x: 80, y: 90 }
+  ]);
+});
+
+const authoredTriggerCases = [
+  { type: 'source_death', trigger: { type: 'source_death' }, source: { detached: true, attackSignals: { defeated: true } } },
+  { type: 'hurt', trigger: { type: 'hurt', threshold: 9 }, source: { attackSignals: { lastDamage: 9 } } },
+  { type: 'low_health', trigger: { type: 'low_health', maxHealthRatio: 0.5 }, source: { health: 50 } },
+  { type: 'action_pulse', trigger: { type: 'action_pulse', threshold: 120 }, frameScoped: true, frame: { timeState: { actionPulseMs: 120 } } },
+  { type: 'shield_absorb', trigger: { type: 'shield_absorb', threshold: 7 }, source: { attackSignals: { shieldAbsorbed: 7 } } },
+  { type: 'player_attack', trigger: { type: 'player_attack', threshold: 2 }, frameScoped: true, frame: { timeState: { playerAttackCount: 2 } } }
+];
+
+for (const fixture of authoredTriggerCases) {
+  test(`${fixture.type} authored trigger starts only its ready source`, () => {
+    const pattern = definePattern({
+      id: `trigger-${fixture.type}`,
+      telegraphMs: 550,
+      recoverMs: 0,
+      threatCost: 1,
+      trigger: fixture.trigger,
+      actions: [aimedAction({ targetRule: 'snapshot' })]
+    });
+    const profile = attackProfile({ id: `profile-${fixture.type}`, initialCooldownMs: 0, patterns: [pattern] });
+    const ready = sourceFor(profile, {
+      ...fixture.source,
+      detachedPatternId: fixture.source?.detached ? pattern.id : undefined
+    });
+    const waiting = sourceFor(profile, { id: `waiting-${fixture.type}` });
+    const frame = frameFor(ready, {
+      deltaMs: 0,
+      sources: [ready, waiting],
+      ...fixture.frame
+    });
+    const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+    director.update(frame);
+
+    assert.equal(ready.attackState.phase, 'telegraph');
+    assert.equal(waiting.attackState.phase, fixture.frameScoped ? 'telegraph' : 'cooldown');
+  });
+}
+
+test('all seven authored attachment kinds use one bounded runtime switch', () => {
+  const player = { x: 0, y: 0, width: 10, height: 10 };
+  const host = {
+    id: 'attachment-host', x: 120, y: 180, width: 20, height: 20,
+    health: 80, maxHealth: 100
+  };
+  const entities = Object.fromEntries([
+    ['spore', { armMs: 0 }],
+    ['pod', { armMs: 100 }],
+    ['tether', { armMs: 0 }],
+    ['mine', { armMs: 100 }],
+    ['anchor', { armMs: 0 }],
+    ['shield', { armMs: 0 }],
+    ['broadcast', { armMs: 0, cadenceSequence: [0.8] }]
+  ].map(([kind, extra]) => {
+    const entity = spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+      attachmentKind: kind,
+      health: 20,
+      activeMs: 1000,
+      radius: 12,
+      targetRule: ['spore', 'tether', 'broadcast'].includes(kind) ? 'nearest_ally' : 'current',
+      ...extra
+    }, { frame: { projectiles: [], sources: [host] } }).entities[0];
+    return [kind, entity];
+  }));
+  host.x = 220;
+  host.y = 280;
+  const projectiles = Object.values(entities);
+  for (const entity of projectiles) {
+    updateHostileAttackEntity(entity, 100, player, [host], {
+      sources: [host], projectiles, timeState: {}
+    });
+  }
+
+  for (const kind of ['spore', 'tether']) {
+    assert.equal(entities[kind].x + entities[kind].width / 2, 230, kind);
+    assert.equal(entities[kind].y + entities[kind].height / 2, 290, kind);
+  }
+  for (const kind of ['pod', 'mine']) {
+    assert.equal(entities[kind].armed, true, kind);
+    assert.equal(entities[kind].collides, true, kind);
+  }
+  assert.equal(entities.anchor.anchored, true);
+  assert.equal(entities.anchor.collides, true);
+  assert.equal(entities.shield.shieldActive, true);
+  assert.equal(entities.shield.collides, false);
+  assert.equal(host.attackCadenceScale, 0.8);
+  assert.equal(host.attackCadenceMs, 150);
+});
+
+test('authored tether beam caps healing and refreshes a non-stacking speed buff', () => {
+  const ally = {
+    id: 'tether-ally', x: 110, y: 200, width: 20, height: 20,
+    health: 80, maxHealth: 100
+  };
+  const { entities, source } = spawnFixture(ATTACK_PRIMITIVE.BEAM, {
+    length: 900,
+    width: 14,
+    activeMs: 1000,
+    targetRule: 'lowest_health_ally',
+    healPulseMs: 100,
+    speedBuff: 0.12
+  }, {
+    source: { damage: 100, health: 100, maxHealth: 100 },
+    frame: { projectiles: [], sources: [ally] }
+  });
+  const beam = entities[0];
+  assert.equal(beam.targetEntityId, ally.id);
+
+  updateHostileAttackEntity(beam, 100, { x: 0, y: 0, width: 10, height: 10 }, [ally], {
+    source,
+    sources: [ally],
+    projectiles: [beam],
+    timeState: {}
+  });
+  assert.equal(ally.health, 95);
+  assert.equal(ally.hostileSpeedBuff, 0.12);
+  assert.equal(ally.hostileSpeedBuffMs, 150);
+
+  updateHostileAttackEntity(beam, 100, { x: 0, y: 0, width: 10, height: 10 }, [ally], {
+    source,
+    sources: [ally],
+    projectiles: [beam],
+    timeState: {}
+  });
+  assert.equal(ally.health, 100);
+  assert.equal(ally.hostileSpeedBuff, 0.12);
+});
+
+test('broadcast cadence scales never stack below 0.72 and reset after 150ms', () => {
+  const profile = attackProfile({ id: 'broadcast-host-profile', initialCooldownMs: 5000 });
+  const ally = sourceFor(profile, { id: 'broadcast-host' });
+  const makeBroadcast = (scale) => spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'broadcast', health: 10, armMs: 0, activeMs: 1000, radius: 10,
+    targetRule: 'nearest_ally', cadenceSequence: [scale]
+  }, { frame: { projectiles: [], sources: [ally] } }).entities[0];
+  const broadcasts = [makeBroadcast(0.5), makeBroadcast(0.8)];
+  for (const entity of broadcasts) {
+    updateHostileAttackEntity(entity, 0, { x: 0, y: 0, width: 1, height: 1 }, [ally], {
+      sources: [ally], projectiles: broadcasts, timeState: {}
+    });
+  }
+  assert.equal(ally.attackCadenceScale, 0.72);
+  assert.equal(ally.attackCadenceMs, 150);
+
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+  director.update(frameFor(ally, { deltaMs: 149 }));
+  assert.equal(ally.attackCadenceScale, 0.72);
+  assert.equal(ally.attackCadenceMs, 1);
+  director.update(frameFor(ally, { deltaMs: 1 }));
+  assert.equal(ally.attackCadenceScale, 1);
+  assert.equal(ally.attackCadenceMs, 0);
+});
+
+test('authored zone pull fields clamp displacement to 90 pixels per second', () => {
+  const makeZone = (params) => spawnFixture(ATTACK_PRIMITIVE.ZONE, {
+    shape: 'circle', radius: 80, activeMs: 1000, pulseMs: 100,
+    pulseActiveMs: 100, targetRule: 'snapshot', ...params
+  }).entities[0];
+  const vertical = makeZone({ pullY: 999 });
+  const verticalPlayer = { x: 100, y: 200, width: 20, height: 20 };
+  updateHostileAttackEntity(vertical, 100, verticalPlayer, [], {
+    sources: [], projectiles: [vertical], timeState: {}
+  });
+  assertClose(verticalPlayer.y, 209);
+
+  const opposite = makeZone({ pullOppositeCharge: 999 });
+  const oppositePlayer = { x: 100, y: 200, width: 20, height: 20 };
+  const charge = {
+    hostileAttack: true, castId: opposite.castId, primitive: ATTACK_PRIMITIVE.CHARGE,
+    vx: 100, vy: 0, removed: false
+  };
+  updateHostileAttackEntity(opposite, 100, oppositePlayer, [], {
+    sources: [], projectiles: [opposite, charge], timeState: {}
+  });
+  assertClose(oppositePlayer.x, 91);
+  assertClose(oppositePlayer.y, 200);
+});
+
+test('authored cardinal and mirrored angle routing stays ID and damage atomic', () => {
+  const cardinal = spawnFixture(ATTACK_PRIMITIVE.RADIAL, {
+    speed: 100, count: 7, gapRadians: 0, cardinal: true, lifeMs: 1000, size: 8
+  }).entities;
+  assert.equal(cardinal.length, 4);
+  assert.deepEqual(cardinal.map((entity) => Math.round(Math.atan2(entity.vy, entity.vx) * 1e9) / 1e9), [
+    0, Math.round(Math.PI / 2 * 1e9) / 1e9, Math.round(Math.PI * 1e9) / 1e9,
+    Math.round(-Math.PI / 2 * 1e9) / 1e9
+  ]);
+
+  const mirrored = spawnFixture(ATTACK_PRIMITIVE.CURVE, {
+    speed: 200, angularVelocity: 0.75, mirroredPair: true, lifeMs: 1000, size: 8
+  }).entities;
+  assert.equal(mirrored.length, 2);
+  assert.equal(new Set(mirrored.map((entity) => entity.attackEntityId)).size, 2);
+  assert.deepEqual(mirrored.map((entity) => entity.angularVelocity), [0.75, -0.75]);
+  assert.deepEqual(mirrored.map((entity) => entity.damage), [50, 50]);
+  assert.deepEqual(mirrored.map((entity) => entity.plannedEntityCount), [2, 2]);
+});
+
+test('authored line and wall counts freeze one safe lane and invert only the newest gap', () => {
+  const beam = spawnFixture(ATTACK_PRIMITIVE.BEAM, {
+    length: 800, width: 10, activeMs: 200, lineCount: 3, safeLane: 1,
+    direction: 'vertical', fixedOpenLane: true
+  }).entities;
+  assert.equal(beam.length, 3);
+  assert.deepEqual(beam.map((entity) => entity.safeLane), [1, 1, 1]);
+  assert.deepEqual(beam.map((entity) => entity.laneIndex), [0, 2, 3]);
+
+  const priorWalls = [140, 260].map((gapCenter, index) => ({
+    hostileAttack: true, primitive: ATTACK_PRIMITIVE.WALL, sourceId: 'direct-source',
+    castId: `older-${index}`, gapCenter, removed: false, expired: false
+  }));
+  const walls = spawnFixture(ATTACK_PRIMITIVE.WALL, {
+    direction: 'left', speed: 80, thickness: 20, gapSize: 80, activeMs: 1000,
+    wallCount: 3, fixedOpenLane: true, invertPreviousGap: true
+  }, { frame: { projectiles: priorWalls } }).entities;
+  assert.equal(walls.length, 3);
+  assert.deepEqual(walls.map((entity) => entity.gapCenter), [340, 340, 340]);
+});
+
+test('authored paths are copied, mirrored, capped, and advanced by segment', () => {
+  const history = Array.from({ length: 10 }, (_, index) => ({ x: (index + 1) * 10, y: 280 }));
+  const before = structuredClone(history);
+  const entity = spawnFixture(ATTACK_PRIMITIVE.AIMED, {
+    speed: 100, lifeMs: 1000, size: 8, pathRule: 'recorded_player_segment',
+    recordPath: true, reverseRecordedPath: true, mirrorX: true
+  }, { state: { history } }).entities[0];
+
+  assert.deepEqual(history, before);
+  assert.equal(entity.path.length, 8);
+  assert.deepEqual(entity.path[0], { x: 720, y: 280 });
+  assert.deepEqual(entity.path.at(-1), { x: 790, y: 280 });
+  updateHostileAttackEntity(entity, 100, { x: 0, y: 0, width: 1, height: 1 });
+  assert.equal(entity.segmentIndex, 2);
+  assertClose(entity.x + entity.width / 2, 730);
+  assertClose(entity.y + entity.height / 2, 280);
+});
+
+test('authored world-edge motion bounces at most once', () => {
+  const entity = spawnFixture(ATTACK_PRIMITIVE.AIMED, {
+    speed: 100, lifeMs: 1000, size: 8, bounceAtWorldEdge: true
+  }, {
+    source: { x: 780, y: 280, w: 20, h: 20 },
+    state: { targetSnapshot: { x: 900, y: 290 } }
+  }).entities[0];
+  updateHostileAttackEntity(entity, 200, { x: 0, y: 0, width: 1, height: 1 });
+  assert.equal(entity.bounced, true);
+  assert.ok(entity.vx < 0);
+  entity.x = 0;
+  updateHostileAttackEntity(entity, 100, { x: 0, y: 0, width: 1, height: 1 });
+  assert.ok(entity.vx < 0);
+});
+
+test('authored origins route related cast geometry without mutating its trail', () => {
+  const trail = Array.from({ length: 10 }, (_, index) => ({ x: 40 + index * 10, y: 60 + index }));
+  const before = structuredClone(trail);
+  const related = [
+    {
+      hostileAttack: true, castId: 'direct-cast', primitive: ATTACK_PRIMITIVE.CHARGE,
+      attackEntityId: 'charge', x: 300, y: 200, width: 20, height: 20, trail,
+      removed: false, expired: false
+    },
+    {
+      hostileAttack: true, castId: 'direct-cast', primitive: ATTACK_PRIMITIVE.RETURN,
+      attackEntityId: 'bounce', x: 500, y: 400, width: 20, height: 20,
+      bounced: true, removed: false, expired: false
+    }
+  ];
+  const cases = [
+    [ORIGIN_RULE.HISTORY_RECENT, [{ x: 80, y: 90 }]],
+    [ORIGIN_RULE.EDGE_TOP, [{ x: 110, y: -20 }]],
+    [ORIGIN_RULE.EDGE_BOTTOM, [{ x: 110, y: 620 }]],
+    [ORIGIN_RULE.CHARGE_END, [{ x: 310, y: 210 }]],
+    [ORIGIN_RULE.CHARGE_TRAIL, trail.slice(-8)],
+    [ORIGIN_RULE.CHARGE_TURNS, trail.slice(-3)],
+    [ORIGIN_RULE.WORLD_BOUNCE, [{ x: 510, y: 410 }]]
+  ];
+  for (const [originRule, expected] of cases) {
+    const entities = spawnFixture(ATTACK_PRIMITIVE.AIMED, {
+      speed: 100, lifeMs: 1000, size: 8, originRule
+    }, {
+      state: { history: [{ x: 20, y: 30 }, { x: 80, y: 90 }] },
+      frame: { projectiles: related }
+    }).entities;
+    assert.deepEqual(entities.map((entity) => entity.sourceSnapshot), expected, originRule);
+  }
+  assert.deepEqual(trail, before);
+});
+
+test('missing authored related entities skip atomically instead of falling back to the player', () => {
+  for (const params of [
+    { followWall: true },
+    { requireOpenWallGap: true },
+    { spawnFromSplitChild: 1 }
+  ]) {
+    let allocated = 0;
+    const fixture = spawnFixture(ATTACK_PRIMITIVE.AIMED, {
+      speed: 100, lifeMs: 1000, size: 8, ...params
+    }, { allocateEntityId: () => ++allocated });
+    assert.deepEqual(fixture.entities, [], JSON.stringify(params));
+    assert.equal(allocated, 0, JSON.stringify(params));
+  }
+});
+
+test('shared authored modifiers clamp signals and preserve frozen target routing', () => {
+  const charge = spawnFixture(ATTACK_PRIMITIVE.CHARGE, {
+    speed: 300, durationMs: 500, width: 20, trailEveryMs: 100,
+    actionPulseScale: 0.5, maxExtraDurationMs: 200, pierce: 99
+  }, { frame: { projectiles: [], timeState: { actionPulseMs: 1000 } } }).entities[0];
+  assert.equal(charge.lifeMs, 700);
+  assert.equal(charge.pierceWalls, 2);
+
+  const lateral = spawnFixture(ATTACK_PRIMITIVE.AIMED, {
+    speed: 100, lifeMs: 1000, size: 8, lateralStep: 30
+  }, { state: { targetSnapshot: { x: 900, y: 280 } } }).entities[0];
+  assertClose(lateral.x + lateral.width / 2, 720);
+  assertClose(lateral.y + lateral.height / 2, 310);
+  assert.deepEqual(lateral.targetSnapshot, { x: 900, y: 280 });
+});
+
+test('a zero authored trail cadence disables charge sampling without invalid motion', () => {
+  const entity = spawnFixture(ATTACK_PRIMITIVE.CHARGE, {
+    speed: 300, durationMs: 500, width: 20, trailEveryMs: 0
+  }).entities[0];
+  updateHostileAttackEntity(entity, 100, { x: 0, y: 0, width: 1, height: 1 });
+  assert.equal(entity.expired, undefined);
+  assert.deepEqual(entity.trail, []);
+  assert.equal(isFiniteHostileEntity(entity), true);
+});
+
+test('runtime-unknown authored vocabulary disables only that source', () => {
+  const healthyProfile = attackProfile({ id: 'runtime-vocabulary-healthy', initialCooldownMs: 0 });
+  const invalidBase = attackProfile({ id: 'runtime-vocabulary-invalid', initialCooldownMs: 0 });
+  const invalidPattern = invalidBase.patterns['aimed-shot'];
+  const invalidProfile = {
+    ...invalidBase,
+    patterns: {
+      ...invalidBase.patterns,
+      [invalidPattern.id]: {
+        ...invalidPattern,
+        actions: [{
+          ...invalidPattern.actions[0],
+          primitive: ATTACK_PRIMITIVE.ATTACHMENT,
+          params: { attachmentKind: 'poisoned-runtime-kind' }
+        }]
+      }
+    }
+  };
+  const invalid = sourceFor(invalidProfile);
+  const healthy = sourceFor(healthyProfile);
+  const frame = {
+    deltaMs: 0,
+    player: { x: 100, y: 200, w: 20, h: 20 },
+    sources: [invalid, healthy],
+    projectiles: []
+  };
+  const director = new HostileAttackDirector({
+    profileLookup: (source) => source === invalid ? invalidProfile : healthyProfile,
+    logger: { warn() {} }
+  });
+
+  director.update(frame);
+  frame.deltaMs = 550;
+  director.update(frame);
+
+  assert.equal(invalid.attackState.disabledReason, 'invalid-profile');
+  assert.notEqual(healthy.attackState.disabledReason, 'invalid-profile');
+  assert.ok(frame.projectiles.length > 0);
+  assert.ok(frame.projectiles.every((entity) => entity.sourceId === healthy.id));
+});
+
+test('authored profile inputs fail closed on sparse and poisoned proxy structures', () => {
+  const poisonedParams = new Proxy({ speed: 100 }, {
+    ownKeys() {
+      throw new Error('poisoned authored params');
+    }
+  });
+  assert.throws(() => defineAction({
+    primitive: ATTACK_PRIMITIVE.AIMED,
+    counterKind: COUNTER_KIND.PARRY,
+    visualKind: 'poisoned-proxy',
+    damageShare: 1,
+    params: poisonedParams
+  }));
+
+  const valid = attackProfile({ id: 'sparse-runtime', initialCooldownMs: 0 });
+  const pattern = valid.patterns['aimed-shot'];
+  const sparseActions = new Array(2);
+  sparseActions[0] = pattern.actions[0];
+  const sparse = {
+    ...valid,
+    patterns: { ...valid.patterns, [pattern.id]: { ...pattern, actions: sparseActions } }
+  };
+  const source = sourceFor(valid);
+  const director = new HostileAttackDirector({
+    profileLookup: () => sparse,
+    logger: { warn() {} }
+  });
+  director.update(frameFor(source));
+  assert.equal(source.attackState.disabledReason, 'invalid-profile');
+});
+
+test('split-child authored origins use one exact copied center', () => {
+  const child = {
+    hostileAttack: true,
+    castId: 'direct-cast',
+    attackEntityId: 'hae-parent-child-1',
+    x: 300,
+    y: 200,
+    width: 20,
+    height: 10,
+    removed: false,
+    expired: false
+  };
+  const before = structuredClone(child);
+  const entity = spawnFixture(ATTACK_PRIMITIVE.AIMED, {
+    speed: 100, lifeMs: 1000, size: 8, spawnFromSplitChild: 1
+  }, { frame: { projectiles: [child] } }).entities[0];
+  assert.deepEqual(entity.sourceSnapshot, { x: 310, y: 205 });
+  assert.deepEqual(child, before);
+});
+
 test('attack state uses the locked serializable field names', () => {
   assert.deepEqual(Object.keys(hostileAttackSystem).sort(), [
     'HostileAttackDirector',
@@ -228,6 +880,7 @@ test('attack state uses the locked serializable field names', () => {
     'commitHostileSpawnReservation',
     'hostileAttackIntersectsRect',
     'isFiniteHostileEntity',
+    'resolveAuthoredTarget',
     'spawnHostileActionEntities',
     'updateHostileAttackEntity'
   ]);
@@ -1318,36 +1971,34 @@ test('hit and entity removal hooks keep non-negative source telemetry', () => {
   assert.equal(entity.removed, true);
 });
 
-test('finishCast resets only the signal consumed by the completed trigger', () => {
+test('finishCast clears death and shield pulses while consuming hurt telemetry once', () => {
   const cases = [
-    { trigger: 'source_death', field: 'defeated', resetValue: false },
-    { trigger: 'hurt', field: 'lastDamage', resetValue: 0 },
-    { trigger: 'shield_absorb', field: 'shieldAbsorbed', resetValue: 0 }
+    { trigger: { type: 'source_death' }, lastDamage: 9 },
+    { trigger: { type: 'hurt', threshold: 1 }, lastDamage: 0 },
+    { trigger: { type: 'shield_absorb', threshold: 1 }, lastDamage: 9 }
   ];
 
   for (const fixture of cases) {
     const pattern = definePattern({
-      id: `trigger-${fixture.trigger}`,
+      id: `trigger-${fixture.trigger.type}`,
       telegraphMs: 550,
       recoverMs: 0,
       threatCost: 1,
-      trigger: { type: fixture.trigger },
+      trigger: fixture.trigger,
       actions: [aimedAction()]
     });
-    const profile = attackProfile({ id: `profile-${fixture.trigger}`, patterns: [pattern] });
+    const profile = attackProfile({ id: `profile-${fixture.trigger.type}`, patterns: [pattern] });
     const source = sourceFor(profile, {
       attackSignals: { defeated: true, lastDamage: 9, shieldAbsorbed: 7 },
       attackState: { ...lockedAttackState(), patternId: pattern.id }
     });
-    const before = { ...source.attackSignals };
     const director = new HostileAttackDirector({ profileLookup: () => profile });
 
     director.finishCast(source, source.attackState, profile, pattern);
 
-    assert.equal(source.attackSignals[fixture.field], fixture.resetValue);
-    for (const field of ['defeated', 'lastDamage', 'shieldAbsorbed']) {
-      if (field !== fixture.field) assert.equal(source.attackSignals[field], before[field]);
-    }
+    assert.equal(source.attackSignals.defeated, false);
+    assert.equal(source.attackSignals.shieldAbsorbed, 0);
+    assert.equal(source.attackSignals.lastDamage, fixture.lastDamage);
   }
 });
 
@@ -2259,8 +2910,8 @@ test('future cross beam, wall, and history attachment estimates use their approv
     frame: { projectiles: live.slice(0, 130) },
     allocateEntityId: () => { allocated += 1; return allocated; }
   }).entities;
-  assert.equal(attachments.length, 3);
-  assert.equal(allocated, 3);
+  assert.equal(attachments, null);
+  assert.equal(allocated, 0);
 });
 
 test('director retries a capped action without marking it fired or consuming its entity ID', () => {
@@ -2808,7 +3459,7 @@ test('runtime-corrupted spatial domains expire safely without invalid geometry',
   const cases = [
     [ATTACK_PRIMITIVE.BEAM, { beamWidth: -1 }],
     [ATTACK_PRIMITIVE.ZONE, { pulseMs: 0 }],
-    [ATTACK_PRIMITIVE.CHARGE, { trailEveryMs: 0 }],
+    [ATTACK_PRIMITIVE.CHARGE, { trailEveryMs: -1 }],
     [ATTACK_PRIMITIVE.ATTACHMENT, { radius: -1 }],
     [ATTACK_PRIMITIVE.WALL, { gapSize: -1 }]
   ];

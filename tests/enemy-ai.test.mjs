@@ -299,6 +299,39 @@ test('profiled ranged enemies move without entering legacy remote fire branches'
   }
 });
 
+test('a 0.12 hostile speed buff lasts exactly 150ms and then returns to baseline', () => {
+  const makeEnemy = (overrides = {}) => ({
+    id: 'speed-fixture',
+    type: 'basic',
+    behaviorType: 'basic',
+    x: 400,
+    y: 100,
+    width: 20,
+    height: 20,
+    speed: 100,
+    damage: 10,
+    phase: 0,
+    ...overrides
+  });
+  const normal = makeEnemy();
+  const buffed = makeEnemy({ hostileSpeedBuff: 0.12, hostileSpeedBuffMs: 150 });
+  const player = { x: 100, y: 100, width: 20, height: 20 };
+
+  updateEnemies({ enemies: [normal], player, threat, deltaMs: 150, enemyProjectiles: [] });
+  updateEnemies({ enemies: [buffed], player, threat, deltaMs: 150, enemyProjectiles: [] });
+  const normalDistance = 400 - normal.x;
+  const buffedDistance = 400 - buffed.x;
+  assert.ok(Math.abs(buffedDistance - normalDistance * 1.12) < 1e-9);
+  assert.equal(buffed.hostileSpeedBuffMs, 0);
+  assert.equal(buffed.hostileSpeedBuff, 0);
+
+  const normalBefore = normal.x;
+  const buffedBefore = buffed.x;
+  updateEnemies({ enemies: [normal], player, threat, deltaMs: 100, enemyProjectiles: [] });
+  updateEnemies({ enemies: [buffed], player, threat, deltaMs: 100, enemyProjectiles: [] });
+  assert.ok(Math.abs((normalBefore - normal.x) - (buffedBefore - buffed.x)) < 1e-9);
+});
+
 test('profiled ecosystem enemies move without entering the legacy family volley', () => {
   const enemy = {
     id: 'profiled-thorn-hound',

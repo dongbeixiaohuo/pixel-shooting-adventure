@@ -19,6 +19,54 @@ export const COUNTER_KIND = Object.freeze({
   REPOSITION: 'reposition'
 });
 
+export const TARGET_RULE = Object.freeze({
+  SNAPSHOT: 'snapshot',
+  CURRENT: 'current',
+  HISTORY_OLDEST: 'history_oldest',
+  HISTORY_RECENT: 'history_recent',
+  HISTORY_THREE_STOPS: 'history_three_stops',
+  PREDICTED: 'predicted',
+  LANE: 'lane',
+  AXIS: 'axis',
+  NEAREST_ALLY: 'nearest_ally',
+  LOWEST_HEALTH_ALLY: 'lowest_health_ally',
+  EDGE_TOP: 'edge_top',
+  EDGE_BOTTOM: 'edge_bottom',
+  FIXED: 'fixed'
+});
+
+export const ORIGIN_RULE = Object.freeze({
+  SOURCE: 'source',
+  FIXED: 'fixed',
+  CHARGE_END: 'charge_end',
+  CHARGE_TRAIL: 'charge_trail',
+  CHARGE_TURNS: 'charge_turns',
+  HISTORY_RECENT: 'history_recent',
+  WORLD_BOUNCE: 'world_bounce',
+  EDGE_TOP: 'edge_top',
+  EDGE_BOTTOM: 'edge_bottom'
+});
+
+export const TRIGGER_TYPE = Object.freeze({
+  COOLDOWN: 'cooldown',
+  SOURCE_DEATH: 'source_death',
+  HURT: 'hurt',
+  LOW_HEALTH: 'low_health',
+  ACTION_PULSE: 'action_pulse',
+  SHIELD_ABSORB: 'shield_absorb',
+  PLAYER_ATTACK: 'player_attack'
+});
+
+export const ATTACHMENT_KIND = Object.freeze({
+  SPORE: 'spore',
+  POD: 'pod',
+  TETHER: 'tether',
+  MINE: 'mine',
+  ANCHOR: 'anchor',
+  SHIELD: 'shield',
+  BROADCAST: 'broadcast'
+});
+
 export const THREAT_LIMITS = Object.freeze({
   normal: 16,
   boss: 22
@@ -54,6 +102,29 @@ export class HostileAttackProfileError extends Error {
 
 const PRIMITIVES = new Set(Object.values(ATTACK_PRIMITIVE));
 const COUNTERS = new Set(Object.values(COUNTER_KIND));
+const TARGET_RULES = new Set(Object.values(TARGET_RULE));
+const ORIGIN_RULES = new Set(Object.values(ORIGIN_RULE));
+const TRIGGERS = new Set(Object.values(TRIGGER_TYPE));
+const ATTACHMENTS = new Set(Object.values(ATTACHMENT_KIND));
+const ALLOWED_ACTION_PARAM_KEYS = new Set([
+  'accelerateOnPlayerAttack', 'actionPulseScale', 'activeMs', 'angularVelocity', 'armMs',
+  'attachedToSource', 'attachmentKind', 'axisLock', 'beat', 'bounceAtWorldEdge',
+  'cadenceSequence', 'cardinal', 'childCount', 'childSpeed', 'count', 'cross', 'direction',
+  'durationMs', 'endRadius', 'fixedOpenLane', 'followWall', 'gapRadians', 'gapSize',
+  'healPulseMs', 'health', 'historyIndex', 'homingMs', 'invertPreviousGap', 'lateralStep',
+  'leadMs', 'length', 'lifeMs', 'lineCount', 'lockAfterTelegraph', 'maxExtraDurationMs',
+  'mirroredPair', 'mirrorX', 'order', 'orderFromHistory', 'originRule', 'pathRule', 'petals', 'pierce',
+  'pullOppositeCharge', 'pullY', 'pulseMs', 'radius', 'radiusStep', 'recordPath',
+  'requireOpenWallGap', 'requiresAliveTag', 'requiresTagEvent', 'returnAfterMs', 'returnSpeed',
+  'reverseRecordedPath', 'safeGap', 'safeLane', 'segments', 'shape', 'size',
+  'spawnAtEachHistoryPoint', 'spawnFromSplitChild', 'speed', 'speedBuff', 'splitAfterMs',
+  'spread', 'tag', 'targetRule', 'thickness', 'trackUntilRelease', 'trailEveryMs',
+  'turnRate', 'wallCount', 'width', 'zigzagOffset',
+  // Task 5 compatibility fields remain finite and ID-independent while older fixtures migrate.
+  '__proto__', 'angle', 'gapCenter', 'hostId', 'hostRule', 'movesSource', 'petalCount',
+  'petalDistance', 'petalRadius', 'pulseActiveMs', 'safeAngle', 'targetEntityId',
+  'targetMode', 'telegraphKind'
+]);
 
 function fail(message) {
   throw new HostileAttackProfileError(message);
@@ -109,6 +180,48 @@ function requireString(value, label) {
   return value;
 }
 
+export function validateHostileAttackVocabulary({ primitive, params, trigger } = {}) {
+  if (params !== undefined) {
+    requireRecord(params, 'action.params');
+    const targetRule = Object.hasOwn(params, 'targetRule') ? params.targetRule : undefined;
+    const originRule = Object.hasOwn(params, 'originRule') ? params.originRule : undefined;
+    const attachmentKind = Object.hasOwn(params, 'attachmentKind') ? params.attachmentKind : undefined;
+    if (targetRule !== undefined && !TARGET_RULES.has(targetRule)) {
+      fail(`Unknown target rule: ${targetRule}`);
+    }
+    if (originRule !== undefined && !ORIGIN_RULES.has(originRule)) {
+      fail(`Unknown origin rule: ${originRule}`);
+    }
+    if (primitive === ATTACK_PRIMITIVE.ATTACHMENT && !ATTACHMENTS.has(attachmentKind)) {
+      fail(`Unknown attachment kind: ${attachmentKind}`);
+    }
+    for (const key of Object.keys(params)) {
+      if (!ALLOWED_ACTION_PARAM_KEYS.has(key)) fail(`Unknown action parameter: ${key}`);
+    }
+  }
+
+  if (trigger !== undefined) {
+    requireRecord(trigger, 'pattern.trigger');
+    const triggerType = Object.hasOwn(trigger, 'type') ? trigger.type : TRIGGER_TYPE.COOLDOWN;
+    if (!TRIGGERS.has(triggerType)) fail(`Unknown trigger: ${triggerType}`);
+    if ([
+      TRIGGER_TYPE.HURT,
+      TRIGGER_TYPE.ACTION_PULSE,
+      TRIGGER_TYPE.SHIELD_ABSORB,
+      TRIGGER_TYPE.PLAYER_ATTACK
+    ].includes(triggerType) && (!Number.isFinite(trigger.threshold) || trigger.threshold < 0)) {
+      fail(`Trigger ${triggerType} needs a finite non-negative threshold`);
+    }
+    if (triggerType === TRIGGER_TYPE.LOW_HEALTH
+      && (!Number.isFinite(trigger.maxHealthRatio)
+        || trigger.maxHealthRatio < 0
+        || trigger.maxHealthRatio > 1)) {
+      fail('low_health maxHealthRatio must stay between 0 and 1');
+    }
+  }
+  return true;
+}
+
 export function defineAction(input = {}) {
   requireRecord(input, 'action');
   const atMs = input.atMs === undefined ? 0 : input.atMs;
@@ -124,6 +237,7 @@ export function defineAction(input = {}) {
   if (!Number.isInteger(maxHits) || maxHits < 1 || maxHits > 12) fail('action.maxHits must be an integer from 1 to 12');
   requireString(input.visualKind, 'action.visualKind');
   requireRecord(params, 'action.params');
+  validateHostileAttackVocabulary({ primitive: input.primitive, params });
 
   return frozenCopy({
     atMs,
@@ -163,6 +277,8 @@ export function definePattern(input = {}) {
   if (typeof fullScreen !== 'boolean') fail('pattern.fullScreen must be boolean');
   requireRecord(trigger, 'pattern.trigger');
   requireRecord(telegraph, 'pattern.telegraph');
+  const triggerType = Object.hasOwn(trigger, 'type') ? trigger.type : TRIGGER_TYPE.COOLDOWN;
+  validateHostileAttackVocabulary({ trigger });
   if (actions.reduce((sum, action) => sum + action.damageShare, 0) > 1.000001) {
     fail('pattern action damageShare total must not exceed 1');
   }
@@ -182,7 +298,7 @@ export function definePattern(input = {}) {
     recoverMs,
     threatCost,
     fullScreen,
-    trigger: { type: 'cooldown', ...trigger },
+    trigger: { type: TRIGGER_TYPE.COOLDOWN, ...trigger },
     telegraph,
     actions
   });
@@ -322,6 +438,19 @@ export function createHostileAttackRegistry(definitions, options = {}) {
   }
   return deepFreeze(registry);
 }
+
+const action = (primitive, counterKind, visualKind, damageShare, params, atMs = 0, maxHits = 1) => defineAction({
+  atMs, primitive, counterKind, visualKind, damageShare, maxHits, params
+});
+const pattern = (id, telegraphMs, recoverMs, threatCost, telegraph, actions, options = {}) => definePattern({
+  id, telegraphMs, recoverMs, threatCost, telegraph, actions,
+  repeatTelegraphScale: options.repeatTelegraphScale,
+  fullScreen: options.fullScreen,
+  trigger: options.trigger
+});
+const profile = (id, name, boss, rotation, patterns, phases = []) => defineAttackProfile({
+  id, name, boss, rotation, patterns, phases
+});
 
 const PROFILE_DEFINITIONS = [];
 export const HOSTILE_ATTACK_PROFILES = createHostileAttackRegistry(PROFILE_DEFINITIONS);

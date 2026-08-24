@@ -1,4 +1,14 @@
-import { ATTACK_PRIMITIVE, COUNTER_KIND, THREAT_LIMITS, getHostileAttackProfile, getPatternTelegraphMs } from './hostile-attack-data.js';
+import {
+  ATTACK_PRIMITIVE,
+  COUNTER_KIND,
+  ORIGIN_RULE,
+  TARGET_RULE,
+  TRIGGER_TYPE,
+  THREAT_LIMITS,
+  getHostileAttackProfile,
+  getPatternTelegraphMs,
+  validateHostileAttackVocabulary
+} from './hostile-attack-data.js';
 import { clamp, normalize } from '../core/math.js';
 
 const ATTACK_PRIMITIVES = new Set(Object.values(ATTACK_PRIMITIVE));
@@ -103,6 +113,166 @@ function getCenter(entity) {
   };
 }
 
+function finitePoint(point, fallback = { x: 0, y: 0 }) {
+  const fallbackX = Number.isFinite(fallback?.x) ? fallback.x : 0;
+  const fallbackY = Number.isFinite(fallback?.y) ? fallback.y : 0;
+  try {
+    return {
+      x: Number.isFinite(point?.x) ? point.x : fallbackX,
+      y: Number.isFinite(point?.y) ? point.y : fallbackY
+    };
+  } catch {
+    return { x: fallbackX, y: fallbackY };
+  }
+}
+
+function finiteCenter(entity, fallback = { x: 0, y: 0 }) {
+  try {
+    return finitePoint(getCenter(entity ?? {}), fallback);
+  } catch {
+    return finitePoint(fallback);
+  }
+}
+
+function selectorHistory(context) {
+  try {
+    if (!Array.isArray(context?.state?.history)) return [];
+    const points = [];
+    const length = Math.min(8, context.state.history.length);
+    for (let index = 0; index < length; index += 1) {
+      const point = context.state.history[index];
+      if (Number.isFinite(point?.x) && Number.isFinite(point?.y)) points.push(point);
+    }
+    return points;
+  } catch {
+    return [];
+  }
+}
+
+function selectNearestAlly(sources, source) {
+  let selected = source;
+  let bestDistance = Infinity;
+  const origin = finiteCenter(source);
+  if (!Array.isArray(sources)) return selected;
+  try {
+    for (const candidate of sources) {
+      if (candidate === source || !candidate || candidate.health <= 0) continue;
+      const point = finiteCenter(candidate, origin);
+      const distance = (point.x - origin.x) ** 2 + (point.y - origin.y) ** 2;
+      if (!Number.isFinite(distance) || distance >= bestDistance) continue;
+      selected = candidate;
+      bestDistance = distance;
+    }
+  } catch {
+    return selected;
+  }
+  return selected;
+}
+
+function selectLowestHealthAlly(sources, source) {
+  let selected = source;
+  let bestRatio = Number.isFinite(source?.health) && Number.isFinite(source?.maxHealth)
+    ? source.health / Math.max(1, source.maxHealth)
+    : 1;
+  if (!Array.isArray(sources)) return selected;
+  try {
+    for (const candidate of sources) {
+      if (candidate === source || !candidate || !Number.isFinite(candidate.health) || candidate.health <= 0) continue;
+      const ratio = candidate.health / Math.max(1, Number.isFinite(candidate.maxHealth) ? candidate.maxHealth : candidate.health);
+      if (!Number.isFinite(ratio) || ratio >= bestRatio) continue;
+      selected = candidate;
+      bestRatio = ratio;
+    }
+  } catch {
+    return selected;
+  }
+  return selected;
+}
+
+export function resolveAuthoredTarget(rule, context = {}) {
+  const player = finiteCenter(context.player);
+  const source = finiteCenter(context.source, player);
+  const params = isRecord(context.params) ? context.params : {};
+  const history = selectorHistory(context);
+  const snapshot = finitePoint(context.state?.targetSnapshot, player);
+  const worldWidth = boundedFinite(context.world?.width, WORLD_WIDTH, 1, 100000);
+  const worldHeight = boundedFinite(context.world?.height, WORLD_HEIGHT, 1, 100000);
+
+  if (rule === TARGET_RULE.SNAPSHOT) return { ...snapshot };
+  if (rule === TARGET_RULE.CURRENT) return player;
+  if (rule === TARGET_RULE.HISTORY_OLDEST) return { ...(history[0] ?? snapshot) };
+  if (rule === TARGET_RULE.HISTORY_RECENT) return { ...(history.at(-1) ?? snapshot) };
+  if (rule === TARGET_RULE.PREDICTED) {
+    const leadMs = boundedFinite(params.leadMs, 0, 0, 60000);
+    let vx = 0;
+    let vy = 0;
+    try {
+      vx = Number.isFinite(context.player?.vx) ? context.player.vx : 0;
+      vy = Number.isFinite(context.player?.vy) ? context.player.vy : 0;
+    } catch {
+      // A poisoned velocity accessor contributes no prediction.
+    }
+    return {
+      x: player.x + clamp(vx * leadMs / 1000, -120, 120),
+      y: player.y + clamp(vy * leadMs / 1000, -120, 120)
+    };
+  }
+  if (rule === TARGET_RULE.LANE) {
+    let openWall = null;
+    if (params.requireOpenWallGap && Array.isArray(context.projectiles)) {
+      try {
+        openWall = context.projectiles.find((entity) => (
+          entity?.hostileAttack
+          && entity.primitive === ATTACK_PRIMITIVE.WALL
+          && !entity.removed
+          && !entity.expired
+          && Number.isFinite(entity.gapCenter)
+        ));
+      } catch {
+        openWall = null;
+      }
+    }
+    const roleLane = { assault: 130, control: 300, support: 470 }[context.source?.ecosystemRole];
+    const laneY = Number.isFinite(openWall?.gapCenter) ? openWall.gapCenter
+      : Number.isFinite(params.laneY) ? params.laneY
+        : roleLane ?? 300;
+    return { x: worldWidth / 2, y: clamp(laneY, -20, worldHeight + 20) };
+  }
+  if (rule === TARGET_RULE.AXIS) {
+    return Math.abs(player.x - source.x) >= Math.abs(player.y - source.y)
+      ? { x: player.x, y: source.y }
+      : { x: source.x, y: player.y };
+  }
+  if (rule === TARGET_RULE.NEAREST_ALLY) {
+    return finiteCenter(selectNearestAlly(context.sources, context.source), source);
+  }
+  if (rule === TARGET_RULE.LOWEST_HEALTH_ALLY) {
+    return finiteCenter(selectLowestHealthAlly(context.sources, context.source), source);
+  }
+  if (rule === TARGET_RULE.EDGE_TOP) return { x: player.x, y: -20 };
+  if (rule === TARGET_RULE.EDGE_BOTTOM) return { x: player.x, y: worldHeight + 20 };
+  if (rule === TARGET_RULE.FIXED) {
+    return {
+      x: Number.isFinite(params.fixedX) ? params.fixedX : source.x,
+      y: Number.isFinite(params.fixedY) ? params.fixedY : source.y
+    };
+  }
+  throw new TypeError(`Unknown authored target rule: ${rule}`);
+}
+
+function resolveActionTargets(rule, context) {
+  if (rule === TARGET_RULE.HISTORY_THREE_STOPS) {
+    const history = selectorHistory(context);
+    const snapshot = finitePoint(context.state?.targetSnapshot, finiteCenter(context.player));
+    const points = (history.length > 0 ? history : [snapshot]).slice(-3);
+    if (Number.isInteger(context.params?.historyIndex)) {
+      return [{ ...(points[context.params.historyIndex] ?? points.at(-1)) }];
+    }
+    return points.map((point) => ({ ...point }));
+  }
+  return [resolveAuthoredTarget(rule, context)];
+}
+
 function selectPhaseIndex(profile, source) {
   const phases = Array.isArray(profile.phases) ? profile.phases : Object.values(profile.phases ?? {});
   if (phases.length === 0) return 0;
@@ -125,6 +295,16 @@ function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function hasValidRuntimeVocabulary(input) {
+  try {
+    validateHostileAttackVocabulary(input);
+    if (input.params !== undefined) requireAuthoredFiniteTree(input.params);
+  } catch {
+    return false;
+  }
+  return true;
+}
+
 function isValidProfile(profile) {
   if (!isRecord(profile) || typeof profile.id !== 'string' || profile.id.length === 0) return false;
   if (!Number.isFinite(profile.initialCooldownMs) || profile.initialCooldownMs < 0) return false;
@@ -144,7 +324,9 @@ function isValidProfile(profile) {
       || pattern.repeatTelegraphScale > 1) return false;
     if (!Number.isFinite(pattern.recoverMs) || pattern.recoverMs < 0) return false;
     if (!Number.isInteger(pattern.threatCost) || pattern.threatCost < 1 || pattern.threatCost > 4) return false;
-    if (typeof pattern.fullScreen !== 'boolean' || !isRecord(pattern.trigger) || !isRecord(pattern.telegraph)) return false;
+    if (typeof pattern.fullScreen !== 'boolean'
+      || !hasValidRuntimeVocabulary({ trigger: pattern.trigger })
+      || !isRecord(pattern.telegraph)) return false;
     let damageShare = 0;
     for (let index = 0; index < pattern.actions.length; index += 1) {
       if (!Object.hasOwn(pattern.actions, index)) return false;
@@ -155,7 +337,7 @@ function isValidProfile(profile) {
       if (!Number.isFinite(action.damageShare) || action.damageShare < 0 || action.damageShare > 1) return false;
       if (!Number.isInteger(action.maxHits) || action.maxHits < 1 || action.maxHits > 12) return false;
       if (typeof action.visualKind !== 'string' || action.visualKind.trim().length === 0) return false;
-      if (!isRecord(action.params)) return false;
+      if (!hasValidRuntimeVocabulary(action)) return false;
       damageShare += action.damageShare;
     }
     if (damageShare > 1.000001) return false;
@@ -282,8 +464,25 @@ function disableAttackState(state, disabledReason) {
   state.disabledReason = disabledReason;
 }
 
-function triggerReady(pattern) {
-  return pattern.trigger?.type === 'cooldown';
+function triggerReady(trigger, source, timeState) {
+  if (trigger.type === TRIGGER_TYPE.COOLDOWN) return true;
+  if (trigger.type === TRIGGER_TYPE.SOURCE_DEATH) return source.attackSignals?.defeated === true;
+  if (trigger.type === TRIGGER_TYPE.HURT) {
+    return (source.attackSignals?.lastDamage ?? 0) >= trigger.threshold;
+  }
+  if (trigger.type === TRIGGER_TYPE.LOW_HEALTH) {
+    return source.health / Math.max(1, source.maxHealth) <= trigger.maxHealthRatio;
+  }
+  if (trigger.type === TRIGGER_TYPE.ACTION_PULSE) {
+    return (timeState.actionPulseMs ?? 0) >= trigger.threshold;
+  }
+  if (trigger.type === TRIGGER_TYPE.SHIELD_ABSORB) {
+    return (source.attackSignals?.shieldAbsorbed ?? 0) >= trigger.threshold;
+  }
+  if (trigger.type === TRIGGER_TYPE.PLAYER_ATTACK) {
+    return (timeState.playerAttackCount ?? 0) >= trigger.threshold;
+  }
+  return false;
 }
 
 function requireFiniteParams(params, names, primitive) {
@@ -382,9 +581,10 @@ function validateSpatialAuthorParams(primitive, params) {
       throw new TypeError('Invalid authored zone direction');
     }
   } else if (primitive === ATTACK_PRIMITIVE.CHARGE) {
-    for (const name of ['durationMs', 'width', 'trailEveryMs']) {
+    for (const name of ['durationMs', 'width']) {
       requireAuthoredNumber(params, name, { minimum: 0, exclusiveMinimum: true });
     }
+    requireAuthoredNumber(params, 'trailEveryMs', { minimum: 0 });
   } else if (primitive === ATTACK_PRIMITIVE.ATTACHMENT) {
     for (const name of ['activeMs', 'radius']) {
       requireAuthoredNumber(params, name, { minimum: 0, exclusiveMinimum: true });
@@ -495,7 +695,9 @@ function normalizedPrimitiveParams(action) {
   } else if (action.primitive === ATTACK_PRIMITIVE.CHARGE) {
     normalized.durationMs = normalized.lifeMs;
     normalized.width = boundedFinite(params.width, 28, 1, 200);
-    normalized.trailEveryMs = boundedFinite(params.trailEveryMs, 160, 1, normalized.durationMs);
+    normalized.trailEveryMs = params.trailEveryMs === 0
+      ? 0
+      : boundedFinite(params.trailEveryMs, 160, 1, normalized.durationMs);
     normalized.movesSource = true;
   } else if (action.primitive === ATTACK_PRIMITIVE.ATTACHMENT) {
     normalized.activeMs = normalized.lifeMs;
@@ -532,22 +734,25 @@ function estimateActionEntityCount(action, state, params) {
     : params.originRule === 'charge_turns' ? 3 : 1;
   const mirroredCount = params.mirroredPair ? 2 : 1;
   if (action.primitive === ATTACK_PRIMITIVE.SPREAD) {
-    return params.count * targetCount * originCount;
+    return params.count * targetCount * originCount * mirroredCount;
   }
   if (action.primitive === ATTACK_PRIMITIVE.RADIAL) {
-    return Math.max(0, params.count - (params.gapRadians > 0 ? 1 : 0)) * originCount;
+    const slotCount = params.cardinal ? 4 : params.count;
+    return Math.max(0, slotCount - (params.gapRadians > 0 ? 1 : 0))
+      * targetCount * originCount * mirroredCount;
   }
   if (action.primitive === ATTACK_PRIMITIVE.SPLIT) {
-    return 1 + params.childCount;
+    return (1 + params.childCount) * targetCount * originCount * mirroredCount;
   }
   if (action.primitive === ATTACK_PRIMITIVE.BEAM) {
-    return Math.max(1, params.lineCount ?? Number(params.cross ?? false) * 2) * originCount;
+    return Math.max(1, params.lineCount ?? Number(params.cross ?? false) * 2)
+      * targetCount * originCount * mirroredCount;
   }
   if (action.primitive === ATTACK_PRIMITIVE.WALL) {
-    return Math.max(1, params.count ?? params.wallCount ?? 1) * originCount;
+    return Math.max(1, params.count ?? params.wallCount ?? 1) * originCount * mirroredCount;
   }
   if (action.primitive === ATTACK_PRIMITIVE.ATTACHMENT && params.spawnAtEachHistoryPoint) {
-    return targetCount * originCount;
+    return targetCount * originCount * mirroredCount;
   }
   return targetCount * originCount * mirroredCount;
 }
@@ -624,11 +829,12 @@ function spawnSpreadEntities(context) {
 
 function spawnRadialEntities(context) {
   const targetAngle = aimedAngle(context);
+  const slotCount = context.params.cardinal ? 4 : context.params.count;
   let gapIndex = -1;
   if (context.params.gapRadians > 0) {
     let nearest = Infinity;
-    for (let index = 0; index < context.params.count; index += 1) {
-      const angle = index * Math.PI * 2 / context.params.count;
+    for (let index = 0; index < slotCount; index += 1) {
+      const angle = index * Math.PI * 2 / slotCount;
       const difference = Math.abs(Math.atan2(Math.sin(angle - targetAngle), Math.cos(angle - targetAngle)));
       if (difference < nearest) {
         nearest = difference;
@@ -637,9 +843,9 @@ function spawnRadialEntities(context) {
     }
   }
   const entities = [];
-  for (let index = 0; index < context.params.count; index += 1) {
+  for (let index = 0; index < slotCount; index += 1) {
     if (index === gapIndex) continue;
-    entities.push(createBaseEntity(context, index * Math.PI * 2 / context.params.count));
+    entities.push(createBaseEntity(context, index * Math.PI * 2 / slotCount));
   }
   return entities;
 }
@@ -715,6 +921,9 @@ function resolveTargetPoint(context) {
 }
 
 function resolveSpatialTargetPoints(context, useHistory = false) {
+  if (Array.isArray(context.routedTargets) && context.routedTargets.length > 0) {
+    return context.routedTargets.slice(0, 3).map((point) => ({ ...point }));
+  }
   if (useHistory) {
     const history = (context.state.history ?? []).filter(isFinitePoint).slice(-3);
     if (history.length > 0) return history.map((point) => ({ ...point }));
@@ -736,6 +945,7 @@ function configureBeamEntity(entity, context, line, extra = {}) {
   entity.lineX2 = line.x2;
   entity.lineY2 = line.y2;
   entity.beamWidth = context.params.width;
+  entity.sourceDamage = context.source.damage;
   Object.assign(entity, extra);
   refreshSpatialCollisionShapes(entity);
   return entity;
@@ -883,7 +1093,7 @@ function spawnChargeEntities(context) {
 }
 
 function isValidHostCandidate(candidate, source) {
-  if (!candidate || candidate === source || candidate.removed || candidate.expired) return false;
+  if (!candidate || candidate === source || candidate.id === source?.id || candidate.removed || candidate.expired) return false;
   if (!Number.isFinite(candidate.health) || candidate.health <= 0) return false;
   return isFinitePoint(getCenter(candidate));
 }
@@ -941,6 +1151,7 @@ function spawnAttachmentEntities(context) {
     entity.centerX = target.x;
     entity.centerY = target.y;
     entity.targetSnapshot = { ...target };
+    entity.sourceDamage = context.source.damage;
     registerLiveTag(context.state, entity.tag);
     refreshSpatialCollisionShapes(entity);
     entity.collides = false;
@@ -1237,6 +1448,207 @@ export function cancelHostileSpawnReservation(entities) {
   return settleHostileCapacity(reservation, 'cancelled');
 }
 
+function sourceAtPoint(source, point) {
+  return {
+    ...source,
+    x: point.x - (source.width ?? source.w ?? 0) / 2,
+    y: point.y - (source.height ?? source.h ?? 0) / 2
+  };
+}
+
+function liveRelatedEntities(context) {
+  const related = [];
+  for (const entity of context.projectiles) {
+    if (!entity?.hostileAttack || entity.removed || entity.expired) continue;
+    if (entity.castId === context.state.castId) related.push(entity);
+  }
+  return related;
+}
+
+function boundedPointCopies(points, limit) {
+  if (!Array.isArray(points)) return [];
+  const copies = [];
+  const start = Math.max(0, points.length - limit);
+  for (let index = start; index < points.length; index += 1) {
+    if (!Object.hasOwn(points, index) || !isFinitePoint(points[index])) return [];
+    copies.push({ x: points[index].x, y: points[index].y });
+  }
+  return copies;
+}
+
+function findSplitChild(childIndex, related) {
+  const suffix = `-child-${childIndex}`;
+  return related.find((entity) => (
+    typeof entity.attackEntityId === 'string' && entity.attackEntityId.endsWith(suffix)
+  )) ?? null;
+}
+
+function hasLiveTag(state, tag, projectiles) {
+  if (!Array.isArray(state.liveTags) || !state.liveTags.includes(tag)) return false;
+  return projectiles.some((entity) => (
+    entity?.hostileAttack
+    && entity.castId === state.castId
+    && entity.tag === tag
+    && !entity.removed
+    && !entity.expired
+    && entity.lifeMs > 0
+    && entity.remainingHealth !== 0
+  ));
+}
+
+function missingRequiredRelatedEntity(params, context) {
+  const needsRelated = Number.isInteger(params.spawnFromSplitChild)
+    || params.followWall
+    || params.requireOpenWallGap;
+  if (!needsRelated) return false;
+  const related = liveRelatedEntities(context);
+  if (Number.isInteger(params.spawnFromSplitChild)) {
+    return findSplitChild(params.spawnFromSplitChild, related) === null;
+  }
+  if (params.followWall) {
+    return !related.some((entity) => entity.primitive === ATTACK_PRIMITIVE.WALL);
+  }
+  if (params.requireOpenWallGap) {
+    return !context.projectiles.some((entity) => (
+      entity?.hostileAttack
+      && entity.primitive === ATTACK_PRIMITIVE.WALL
+      && !entity.removed
+      && !entity.expired
+      && Number.isFinite(entity.gapCenter)
+    ));
+  }
+  return false;
+}
+
+function resolveAuthoredOrigins(rule, context) {
+  const source = finiteCenter(context.source);
+  if (rule === ORIGIN_RULE.SOURCE || rule === ORIGIN_RULE.FIXED) return [source];
+  if (rule === ORIGIN_RULE.HISTORY_RECENT) {
+    const history = selectorHistory(context);
+    return [{ ...(history.at(-1) ?? source) }];
+  }
+  const snapshot = finitePoint(context.state.targetSnapshot, source);
+  if (rule === ORIGIN_RULE.EDGE_TOP) return [{ x: snapshot.x, y: -20 }];
+  if (rule === ORIGIN_RULE.EDGE_BOTTOM) return [{ x: snapshot.x, y: WORLD_HEIGHT + 20 }];
+
+  const related = liveRelatedEntities(context);
+  if (rule === ORIGIN_RULE.CHARGE_END) {
+    const charge = related.find((entity) => entity.primitive === ATTACK_PRIMITIVE.CHARGE);
+    return [finiteCenter(charge ?? context.source, source)];
+  }
+  if (rule === ORIGIN_RULE.CHARGE_TRAIL || rule === ORIGIN_RULE.CHARGE_TURNS) {
+    const charge = related.find((entity) => entity.primitive === ATTACK_PRIMITIVE.CHARGE);
+    const points = boundedPointCopies(charge?.trail, rule === ORIGIN_RULE.CHARGE_TURNS ? 3 : 8);
+    return points.length > 0 ? points : [source];
+  }
+  if (rule === ORIGIN_RULE.WORLD_BOUNCE) {
+    const bounced = related.find((entity) => entity.bounced || entity.motionPhase === 'return');
+    return [finiteCenter(bounced ?? context.source, source)];
+  }
+  throw new TypeError(`Unknown authored origin rule: ${rule}`);
+}
+
+function resolveSplitChildOrigins(childIndex, context) {
+  const child = findSplitChild(childIndex, liveRelatedEntities(context));
+  return child ? [finiteCenter(child, finiteCenter(context.source))] : [];
+}
+
+function buildBoundedPath(params, context) {
+  let points = [];
+  if (params.pathRule === 'recorded_player_segment' || params.recordPath || params.reverseRecordedPath) {
+    const history = context.state.history;
+    if (!Array.isArray(history) || !Number.isSafeInteger(history.length)) {
+      throw new TypeError('Recorded hostile path needs a bounded history array');
+    }
+    const reverse = params.reverseRecordedPath === true;
+    const start = reverse ? 0 : Math.max(0, history.length - 8);
+    const end = reverse ? Math.min(8, history.length) : history.length;
+    for (let index = start; index < end; index += 1) {
+      if (!Object.hasOwn(history, index) || !isFinitePoint(history[index])) {
+        throw new TypeError('Recorded hostile path contains an invalid point');
+      }
+      points.push({ x: history[index].x, y: history[index].y });
+    }
+    if (reverse) points.reverse();
+  } else if (Number.isInteger(params.segments) && params.segments > 1) {
+    const start = finiteCenter(context.source);
+    const end = finitePoint(context.state.targetSnapshot, start);
+    const segmentCount = Math.min(8, params.segments);
+    const zigzagOffset = Number.isFinite(params.zigzagOffset) ? params.zigzagOffset : 0;
+    points = Array.from({ length: segmentCount }, (_, index) => {
+      const ratio = (index + 1) / params.segments;
+      return {
+        x: start.x + (end.x - start.x) * ratio,
+        y: start.y + (end.y - start.y) * ratio + (index % 2 === 0 ? -1 : 1) * zigzagOffset
+      };
+    });
+  }
+  if (params.mirrorX) {
+    points = points.map((point) => ({ x: WORLD_WIDTH - point.x, y: point.y }));
+  }
+  return points.slice(-8);
+}
+
+function expandMirroredPair(entities, params, allocateEntityId) {
+  if (!params.mirroredPair) return;
+  const mirrors = entities.map((entity) => ({
+    ...entity,
+    attackEntityId: `hae-${allocateEntityId()}`,
+    angularVelocity: -(entity.angularVelocity ?? 0),
+    trail: [],
+    collisionShapes: []
+  }));
+  entities.push(...mirrors);
+}
+
+function applySharedModifiers(entities, params, context) {
+  const path = buildBoundedPath(params, context);
+  for (const entity of entities) {
+    entity.params = { ...entity.params, ...params };
+    if (entity.primitive === ATTACK_PRIMITIVE.ATTACHMENT || params.healPulseMs !== undefined) {
+      entity.sourceDamage = context.source.damage;
+    }
+    entity.targetSnapshot = { ...entity.targetSnapshot };
+    if (path.length > 0) {
+      entity.path = path.map((point) => ({ ...point }));
+      entity.segmentIndex = 0;
+    }
+    if (params.lateralStep !== undefined) {
+      if (!Number.isFinite(params.lateralStep)) throw new TypeError('lateralStep must be finite');
+      const speed = Math.max(1, Math.hypot(entity.vx, entity.vy));
+      entity.x += -entity.vy / speed * params.lateralStep;
+      entity.y += entity.vx / speed * params.lateralStep;
+    }
+    if (entity.primitive === ATTACK_PRIMITIVE.CHARGE && params.actionPulseScale !== undefined) {
+      if (!Number.isFinite(params.actionPulseScale) || params.actionPulseScale < 0) {
+        throw new TypeError('actionPulseScale must be finite and non-negative');
+      }
+      const signal = boundedFinite(context.frame.timeState?.actionPulseMs, 0, 0, 1000000);
+      const maximum = boundedFinite(params.maxExtraDurationMs, 0, 0, 10000);
+      entity.lifeMs += clamp(signal * params.actionPulseScale, 0, maximum);
+    }
+    if (params.pierce !== undefined) {
+      entity.pierceWalls = clamp(Number.isFinite(params.pierce) ? params.pierce : 0, 0, 2);
+    }
+    if (entity.tag) registerLiveTag(context.state, entity.tag);
+  }
+}
+
+const ACTION_PARAM_HANDLERS = Object.freeze({
+  [ATTACK_PRIMITIVE.AIMED]: spawnAimedEntities,
+  [ATTACK_PRIMITIVE.SPREAD]: spawnSpreadEntities,
+  [ATTACK_PRIMITIVE.RADIAL]: spawnRadialEntities,
+  [ATTACK_PRIMITIVE.CURVE]: spawnCurveEntities,
+  [ATTACK_PRIMITIVE.RETURN]: spawnReturnEntities,
+  [ATTACK_PRIMITIVE.SPLIT]: spawnSplitEntities,
+  [ATTACK_PRIMITIVE.HOMING]: spawnHomingEntities,
+  [ATTACK_PRIMITIVE.BEAM]: spawnBeamEntities,
+  [ATTACK_PRIMITIVE.ZONE]: spawnZoneEntities,
+  [ATTACK_PRIMITIVE.CHARGE]: spawnChargeEntities,
+  [ATTACK_PRIMITIVE.ATTACHMENT]: spawnAttachmentEntities,
+  [ATTACK_PRIMITIVE.WALL]: spawnWallEntities
+});
+
 export function spawnHostileActionEntities(input) {
   const { source, profile, pattern, action, actionIndex, state, frame } = input;
   const projectiles = frame?.projectiles;
@@ -1244,54 +1656,76 @@ export function spawnHostileActionEntities(input) {
     throw new TypeError('frame.projectiles must be an array');
   }
   const params = normalizedPrimitiveParams(action);
+  const origin = getCenter(source);
+  const targetSnapshot = { ...state.targetSnapshot };
+  if (![source.damage, origin.x, origin.y, targetSnapshot.x, targetSnapshot.y].every(Number.isFinite)) {
+    throw new TypeError('Non-finite hostile attack entity input');
+  }
+  const context = {
+    source,
+    profile,
+    pattern,
+    action,
+    actionIndex,
+    state,
+    frame,
+    params,
+    origin,
+    targetSnapshot,
+    allocateEntityId: input.allocateEntityId ?? (() => nextStandaloneEntityId++)
+  };
+  const handler = ACTION_PARAM_HANDLERS[action.primitive];
+  if (!handler) return [];
+  const authoredContext = {
+    ...context,
+    player: frame.player,
+    sources: frame.sources ?? [],
+    projectiles: frame.projectiles,
+    world: { width: WORLD_WIDTH, height: WORLD_HEIGHT }
+  };
+  if (missingRequiredRelatedEntity(params, authoredContext)) return [];
+  if (typeof params.requiresAliveTag === 'string'
+    && !hasLiveTag(state, params.requiresAliveTag, projectiles)) return [];
+  const defaultTargetRule = params.orderFromHistory || params.spawnAtEachHistoryPoint
+    ? TARGET_RULE.HISTORY_THREE_STOPS
+    : TARGET_RULE.SNAPSHOT;
+  const targets = resolveActionTargets(params.targetRule ?? defaultTargetRule, authoredContext);
+  const origins = Number.isInteger(params.spawnFromSplitChild)
+    ? resolveSplitChildOrigins(params.spawnFromSplitChild, authoredContext)
+    : resolveAuthoredOrigins(params.originRule ?? ORIGIN_RULE.SOURCE, authoredContext);
+  if (origins.length === 0 || targets.length === 0) return [];
+
   const plannedCount = estimateActionEntityCount(action, state, params);
   const domain = resolveHostileCapacityDomain(frame, projectiles);
   const reservation = reserveHostileCapacity(projectiles, domain, frame, plannedCount);
   if (!reservation) return null;
 
   try {
-    const origin = getCenter(source);
-    const targetSnapshot = { ...state.targetSnapshot };
-    if (![source.damage, origin.x, origin.y, targetSnapshot.x, targetSnapshot.y].every(Number.isFinite)) {
-      throw new TypeError('Non-finite hostile attack entity input');
+    const entities = origins.flatMap((authoredOrigin) => {
+      const sourceProxy = sourceAtPoint(source, authoredOrigin);
+      const routedTargets = action.primitive === ATTACK_PRIMITIVE.ZONE
+        && [ORIGIN_RULE.CHARGE_TRAIL, ORIGIN_RULE.CHARGE_TURNS].includes(params.originRule)
+        ? [authoredOrigin]
+        : targets;
+      const spawnContext = {
+        ...context,
+        source: sourceProxy,
+        origin: authoredOrigin,
+        targetSnapshot: routedTargets[0] ?? targetSnapshot,
+        routedTargets
+      };
+      if (SPATIAL_PRIMITIVES.has(action.primitive)) return handler(spawnContext);
+      return routedTargets.flatMap((target) => handler({ ...spawnContext, targetSnapshot: target }));
+    });
+    expandMirroredPair(entities, params, context.allocateEntityId);
+    applySharedModifiers(entities, params, authoredContext);
+    const futureChildCount = entities.reduce((sum, entity) => (
+      sum + (entity.primitive === ATTACK_PRIMITIVE.SPLIT ? entity.childCount : 0)
+    ), 0);
+    if (entities.length + futureChildCount > plannedCount) {
+      throw new TypeError('Hostile authored multiplicity exceeded its capacity reservation');
     }
-    const context = {
-      source,
-      profile,
-      pattern,
-      action,
-      actionIndex,
-      state,
-      frame,
-      params,
-      origin,
-      targetSnapshot,
-      allocateEntityId: input.allocateEntityId ?? (() => nextStandaloneEntityId++)
-    };
-    let entities;
-    if (action.primitive === ATTACK_PRIMITIVE.AIMED) entities = spawnAimedEntities(context);
-    else if (action.primitive === ATTACK_PRIMITIVE.SPREAD) entities = spawnSpreadEntities(context);
-    else if (action.primitive === ATTACK_PRIMITIVE.RADIAL) entities = spawnRadialEntities(context);
-    else if (action.primitive === ATTACK_PRIMITIVE.CURVE) entities = spawnCurveEntities(context);
-    else if (action.primitive === ATTACK_PRIMITIVE.RETURN) entities = spawnReturnEntities(context);
-    else if (action.primitive === ATTACK_PRIMITIVE.SPLIT) entities = spawnSplitEntities(context);
-    else if (action.primitive === ATTACK_PRIMITIVE.HOMING) entities = spawnHomingEntities(context);
-    else if (action.primitive === ATTACK_PRIMITIVE.BEAM) entities = spawnBeamEntities(context);
-    else if (action.primitive === ATTACK_PRIMITIVE.ZONE) entities = spawnZoneEntities(context);
-    else if (action.primitive === ATTACK_PRIMITIVE.CHARGE) entities = spawnChargeEntities(context);
-    else if (action.primitive === ATTACK_PRIMITIVE.ATTACHMENT) entities = spawnAttachmentEntities(context);
-    else if (action.primitive === ATTACK_PRIMITIVE.WALL) entities = spawnWallEntities(context);
-    else {
-      settleHostileCapacity(reservation, 'cancelled');
-      return [];
-    }
-
-    allocateActionDamage(
-      entities,
-      source.damage * action.damageShare,
-      action.maxHits,
-      action.primitive === ATTACK_PRIMITIVE.SPLIT ? params.childCount : 0
-    );
+    allocateActionDamage(entities, source.damage * action.damageShare, action.maxHits, futureChildCount);
     reservation.snapshot = Object.freeze(entities.slice());
     Object.defineProperty(entities, HOSTILE_SPAWN_RESERVATION, {
       value: reservation,
@@ -1558,6 +1992,7 @@ function updateHostileTrail(entity, start, startAgeMs, endAgeMs) {
 
 function updateChargeTrail(entity, startAgeMs, endAgeMs) {
   const cadenceMs = entity.trailEveryMs;
+  if (cadenceMs === 0) return;
   const firstSampleAge = Math.floor(startAgeMs / cadenceMs) * cadenceMs + cadenceMs;
   if (firstSampleAge > endAgeMs) return;
   const sampleCount = Math.floor((endAgeMs - firstSampleAge) / cadenceMs) + 1;
@@ -1783,7 +2218,7 @@ function hasFiniteSpatialState(entity) {
   if (entity.primitive === ATTACK_PRIMITIVE.CHARGE) {
     return entity.width > 0
       && entity.height > 0
-      && entity.trailEveryMs > 0
+      && entity.trailEveryMs >= 0
       && Array.isArray(entity.trail);
   }
   if (entity.primitive === ATTACK_PRIMITIVE.ATTACHMENT) {
@@ -1912,9 +2347,193 @@ function advanceAttachedWall(entity, durationMs, targets, runtime) {
   positionAttachedWall(entity, getCenter(source));
 }
 
+function findSourceById(sources, id) {
+  if (typeof id !== 'string' || !Array.isArray(sources)) return null;
+  try {
+    for (const source of sources) {
+      if (source?.id === id) return source;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function followHost(entity, host) {
+  const point = finiteCenter(host, finiteCenter(entity));
+  entity.x = point.x - entity.width / 2;
+  entity.y = point.y - entity.height / 2;
+  entity.centerX = point.x;
+  entity.centerY = point.y;
+}
+
+function applyBoundedCadence(sources, sequence, ageMs) {
+  let values = [1];
+  try {
+    if (Array.isArray(sequence) && sequence.length > 0 && sequence.length <= 32) values = sequence;
+  } catch {
+    values = [1];
+  }
+  const sequenceIndex = Math.floor(Math.max(0, finiteOr(ageMs, 0)) / 550) % values.length;
+  let authoredScale = 1;
+  try {
+    authoredScale = Number.isFinite(values[sequenceIndex]) ? values[sequenceIndex] : 1;
+  } catch {
+    authoredScale = 1;
+  }
+  const scale = clamp(authoredScale, 0.72, 1);
+  if (!Array.isArray(sources)) return;
+  try {
+    for (const source of sources) {
+      if (!source || !Number.isFinite(source.health) || source.health <= 0) continue;
+      const current = Number.isFinite(source.attackCadenceScale) ? source.attackCadenceScale : 1;
+      source.attackCadenceScale = Math.min(current, scale);
+      source.attackCadenceMs = 150;
+    }
+  } catch {
+    // A malformed source collection disables this support pulse only.
+  }
+}
+
+function updateTetherEndpointsAndHeal(entity, host, deltaMs) {
+  const point = finiteCenter(host, finitePoint(entity.targetSnapshot));
+  if (entity.primitive === ATTACK_PRIMITIVE.BEAM) {
+    entity.lineX2 = point.x;
+    entity.lineY2 = point.y;
+    entity.targetSnapshot = { ...point };
+  } else {
+    followHost(entity, host);
+  }
+  const pulseMs = boundedFinite(entity.params.healPulseMs, 500, 1, 10000);
+  entity.healCooldownMs = finiteOr(entity.healCooldownMs, pulseMs) - deltaMs;
+  if (entity.healCooldownMs <= 0) {
+    const sourceDamage = boundedFinite(entity.sourceDamage, 0, 0, 1000000);
+    const maxHealth = Number.isFinite(host.maxHealth) ? host.maxHealth : host.health;
+    if (Number.isFinite(host.health) && Number.isFinite(maxHealth)) {
+      host.health = Math.min(maxHealth, host.health + sourceDamage * 0.15);
+    }
+    entity.healCooldownMs += pulseMs;
+  }
+  if (Number.isFinite(entity.params.speedBuff) && entity.params.speedBuff > 0) {
+    const speedBuff = clamp(entity.params.speedBuff, 0, 0.2);
+    host.hostileSpeedBuff = Math.max(
+      Number.isFinite(host.hostileSpeedBuff) ? host.hostileSpeedBuff : 0,
+      speedBuff
+    );
+    host.hostileSpeedBuffMs = 150;
+  }
+}
+
+function updateAttachmentEffect(entity, frame) {
+  const host = findSourceById(frame.sources, entity.hostId);
+  entity.armMs = Math.max(0, entity.armMs - frame.deltaMs);
+  if (entity.attachmentKind === 'spore') {
+    entity.collides = false;
+    if (host) followHost(entity, host);
+    else entity.hostLost = true;
+  } else if (entity.attachmentKind === 'pod' || entity.attachmentKind === 'mine') {
+    entity.armed = entity.armMs === 0;
+    entity.collides = entity.armed && entity.damage > 0;
+  } else if (entity.attachmentKind === 'tether') {
+    entity.collides = false;
+    if (!host) entity.expired = true;
+    else followHost(entity, host);
+  } else if (entity.attachmentKind === 'shield') {
+    entity.shieldActive = entity.remainingHealth > 0;
+    entity.collides = false;
+  } else if (entity.attachmentKind === 'broadcast') {
+    entity.collides = false;
+    applyBoundedCadence(frame.sources, entity.params.cadenceSequence, entity.ageMs);
+  } else if (entity.attachmentKind === 'anchor') {
+    entity.anchored = true;
+    entity.collides = entity.damage > 0;
+  } else {
+    entity.expired = true;
+    entity.expiredReason = 'invalid-attachment-kind';
+    entity.collides = false;
+  }
+}
+
+function rotatePointAround(point, origin, angle) {
+  const cosine = Math.cos(angle);
+  const sine = Math.sin(angle);
+  const dx = point.x - origin.x;
+  const dy = point.y - origin.y;
+  return {
+    x: origin.x + dx * cosine - dy * sine,
+    y: origin.y + dx * sine + dy * cosine
+  };
+}
+
+function updateAuthoredSpatialEffects(entity, frame) {
+  if (entity.primitive === ATTACK_PRIMITIVE.ATTACHMENT) updateAttachmentEffect(entity, frame);
+  if (entity.primitive === ATTACK_PRIMITIVE.BEAM && Number.isFinite(entity.params.angularVelocity)) {
+    const endpoint = rotatePointAround(
+      { x: entity.lineX2, y: entity.lineY2 },
+      { x: entity.lineX1, y: entity.lineY1 },
+      entity.params.angularVelocity * frame.deltaMs / 1000
+    );
+    entity.lineX2 = endpoint.x;
+    entity.lineY2 = endpoint.y;
+  }
+  if (entity.primitive === ATTACK_PRIMITIVE.BEAM && entity.params.healPulseMs && entity.targetEntityId) {
+    const host = findSourceById(frame.sources, entity.targetEntityId);
+    if (host) updateTetherEndpointsAndHeal(entity, host, frame.deltaMs);
+  }
+  if (entity.primitive === ATTACK_PRIMITIVE.ZONE
+    && entity.params.accelerateOnPlayerAttack
+    && (frame.timeState.playerAttackCount ?? 0) > 0) {
+    entity.lifeMs = Math.max(0, entity.lifeMs - frame.deltaMs * 0.5);
+  }
+  if (entity.primitive === ATTACK_PRIMITIVE.CHARGE && entity.params.followWall) {
+    const wall = frame.projectiles.find((candidate) => (
+      candidate?.hostileAttack
+      && candidate.castId === entity.castId
+      && candidate.primitive === ATTACK_PRIMITIVE.WALL
+      && !candidate.removed
+      && !candidate.expired
+    ));
+    if (!wall) entity.expired = true;
+    else if (wall.direction === 'left' || wall.direction === 'right') {
+      entity.x = wall.x - entity.width / 2;
+      entity.y = wall.gapCenter - entity.height / 2;
+    } else {
+      entity.x = wall.gapCenter - entity.width / 2;
+      entity.y = wall.y - entity.height / 2;
+    }
+  }
+}
+
+function applyAuthoredPlayerForces(entity, frame) {
+  if (entity.primitive !== ATTACK_PRIMITIVE.ZONE
+    || !entity.collides
+    || !hostileAttackIntersectsRect(entity, frame.player)) return;
+  const forceY = clamp(finiteOr(entity.params.pullY, 0), -90, 90);
+  frame.player.y += forceY * frame.deltaMs / 1000;
+  const authoredPull = finiteOr(entity.params.pullOppositeCharge, 0);
+  if (authoredPull <= 0) return;
+  let charge = null;
+  try {
+    charge = frame.projectiles.find((candidate) => (
+      candidate?.hostileAttack
+      && candidate.castId === entity.castId
+      && candidate.primitive === ATTACK_PRIMITIVE.CHARGE
+      && !candidate.removed
+      && !candidate.expired
+    ));
+  } catch {
+    return;
+  }
+  const direction = normalize({ x: -(charge?.vx ?? 0), y: -(charge?.vy ?? 0) });
+  const magnitude = clamp(authoredPull, 0, 90);
+  frame.player.x += direction.x * magnitude * frame.deltaMs / 1000;
+  frame.player.y += direction.y * magnitude * frame.deltaMs / 1000;
+}
+
 function updateSpatialEntity(entity, durationMs, player, targets = [], runtime = {}) {
   if (!hasFiniteSpatialState(entity)) return false;
   if (entity.primitive === ATTACK_PRIMITIVE.ATTACHMENT && entity.remainingHealth <= 0) {
+    if (entity.attachmentKind === 'shield') entity.shieldActive = false;
     entity.expired = true;
     entity.expiredReason = 'attachment-destroyed';
     entity.collides = false;
@@ -1923,24 +2542,36 @@ function updateSpatialEntity(entity, durationMs, player, targets = [], runtime =
   }
 
   const startAgeMs = entity.ageMs;
-  if (entity.primitive === ATTACK_PRIMITIVE.CHARGE) {
+  const advancedPath = advanceBoundedPath(entity, durationMs);
+  if (entity.expired) return true;
+  if (advancedPath && entity.primitive === ATTACK_PRIMITIVE.CHARGE) {
+    if (!syncChargeSource(entity, targets, runtime)) return false;
+  } else if (!advancedPath && entity.primitive === ATTACK_PRIMITIVE.CHARGE) {
     advanceClock(entity, durationMs);
     entity.x = entity.chargeOriginX + entity.vx * entity.ageMs / 1000;
     entity.y = entity.chargeOriginY + entity.vy * entity.ageMs / 1000;
     updateChargeTrail(entity, startAgeMs, entity.ageMs);
     if (!syncChargeSource(entity, targets, runtime)) return false;
-  } else if (entity.primitive === ATTACK_PRIMITIVE.WALL) {
+  } else if (!advancedPath && entity.primitive === ATTACK_PRIMITIVE.WALL) {
     if (entity.attachedToSource) advanceAttachedWall(entity, durationMs, targets, runtime);
     else advanceStraight(entity, durationMs);
-  } else {
+  } else if (!advancedPath) {
     advanceClock(entity, durationMs);
   }
 
-  if (entity.primitive === ATTACK_PRIMITIVE.ATTACHMENT) {
-    entity.armMs = Math.max(0, entity.armMs - durationMs);
-  }
+  const frame = {
+    sources: Array.isArray(runtime.sources) ? runtime.sources : targets,
+    projectiles: Array.isArray(runtime.projectiles) ? runtime.projectiles : [],
+    player,
+    deltaMs: durationMs,
+    timeState: isRecord(runtime.timeState) ? runtime.timeState : {}
+  };
+  updateAuthoredSpatialEffects(entity, frame);
+  if (entity.expired) return true;
+  applyOneWorldBounce(entity);
+  if (entity.expired) return true;
   refreshSpatialCollisionShapes(entity);
-  if (entity.primitive === ATTACK_PRIMITIVE.ATTACHMENT) entity.collides = false;
+  applyAuthoredPlayerForces(entity, frame);
   return isFiniteHostileEntity(entity)
     && hasFiniteSpatialState(entity)
     && hasValidCollisionShapes(entity.collisionShapes);
@@ -2041,19 +2672,82 @@ function advanceHoming(entity, durationMs, player) {
   if (remainingMs > 0) advanceStraight(entity, remainingMs);
 }
 
+function advanceBoundedPath(entity, durationMs) {
+  try {
+    if (entity.path === undefined || (Array.isArray(entity.path) && entity.path.length === 0)) return false;
+    if (!Array.isArray(entity.path)
+      || entity.path.length > 8
+      || !Number.isInteger(entity.segmentIndex)
+      || entity.segmentIndex < 0) {
+      expireInvalidMotion(entity);
+      return true;
+    }
+    if (entity.segmentIndex >= entity.path.length) return false;
+    let remaining = Math.max(1, Math.hypot(entity.vx, entity.vy)) * durationMs / 1000;
+    let center = getCenter(entity);
+    while (remaining > 0 && entity.segmentIndex < entity.path.length) {
+      const target = entity.path[entity.segmentIndex];
+      if (!Object.hasOwn(entity.path, entity.segmentIndex) || !isFinitePoint(target)) {
+        expireInvalidMotion(entity);
+        return true;
+      }
+      const dx = target.x - center.x;
+      const dy = target.y - center.y;
+      const distance = Math.hypot(dx, dy);
+      if (distance <= remaining) {
+        center = { x: target.x, y: target.y };
+        remaining -= distance;
+        entity.segmentIndex += 1;
+      } else {
+        center.x += dx / distance * remaining;
+        center.y += dy / distance * remaining;
+        remaining = 0;
+      }
+    }
+    entity.x = center.x - entity.width / 2;
+    entity.y = center.y - entity.height / 2;
+    advanceClock(entity, durationMs);
+    return true;
+  } catch {
+    expireInvalidMotion(entity);
+    return true;
+  }
+}
+
+function applyOneWorldBounce(entity) {
+  try {
+    if (entity.params?.bounceAtWorldEdge !== true || entity.bounced) return;
+    let bounced = false;
+    if (entity.x <= 0 || entity.x + entity.width >= WORLD_WIDTH) {
+      entity.vx *= -1;
+      entity.x = clamp(entity.x, 0, WORLD_WIDTH - entity.width);
+      bounced = true;
+    }
+    if (entity.y <= 0 || entity.y + entity.height >= WORLD_HEIGHT) {
+      entity.vy *= -1;
+      entity.y = clamp(entity.y, 0, WORLD_HEIGHT - entity.height);
+      bounced = true;
+    }
+    if (bounced) entity.bounced = true;
+  } catch {
+    expireInvalidMotion(entity);
+  }
+}
+
 function advancePrimitive(entity, durationMs, player) {
-  if (entity.primitive === ATTACK_PRIMITIVE.RETURN) {
+  const advancedPath = advanceBoundedPath(entity, durationMs);
+  if (!advancedPath && entity.primitive === ATTACK_PRIMITIVE.RETURN) {
     advanceReturn(entity, durationMs);
-    return;
+  } else if (!advancedPath && durationMs > 0) {
+    if (entity.primitive === ATTACK_PRIMITIVE.CURVE) {
+      advanceCurve(entity, durationMs);
+    } else if (entity.primitive === ATTACK_PRIMITIVE.HOMING) {
+      advanceHoming(entity, durationMs, player);
+    } else {
+      advanceStraight(entity, durationMs);
+    }
   }
-  if (durationMs <= 0) return;
-  if (entity.primitive === ATTACK_PRIMITIVE.CURVE) {
-    advanceCurve(entity, durationMs);
-  } else if (entity.primitive === ATTACK_PRIMITIVE.HOMING) {
-    advanceHoming(entity, durationMs, player);
-  } else {
-    advanceStraight(entity, durationMs);
-  }
+  if (!entity.expired) applyOneWorldBounce(entity);
 }
 
 function finishLife(entity) {
@@ -2274,9 +2968,9 @@ export class HostileAttackDirector {
 
     if (state.phase === 'cooldown') {
       state.cooldownMs = Math.max(0, state.cooldownMs - deltaMs);
-      const ready = source.detached
-        ? pattern.trigger?.type === 'source_death' && source.attackSignals?.defeated === true
-        : triggerReady(pattern);
+      const ready = pattern.trigger?.type === TRIGGER_TYPE.SOURCE_DEATH && !source.detached
+        ? false
+        : triggerReady(pattern.trigger, source, frame.timeState ?? {});
       if (state.cooldownMs > 0 || !ready) return;
       if (this.majorAttackPauseMs > 0 && pattern.threatCost > 1) return;
       const castId = `cast-${this.nextCastId++}`;
@@ -2368,7 +3062,13 @@ export class HostileAttackDirector {
           allocateEntityId: () => this.nextEntityId++
         });
         if (entities === null) break;
-        const projectiles = getHostileSpawnReservation(entities)?.projectiles ?? frame.projectiles;
+        const spawnReservation = getHostileSpawnReservation(entities);
+        if (entities.length === 0 && !spawnReservation) {
+          state.firedActionIndexes.push(index);
+          if (eventKey) this.tagEvents.delete(eventKey);
+          continue;
+        }
+        const projectiles = spawnReservation?.projectiles ?? frame.projectiles;
         try {
           projectiles.push(...entities);
           if (!commitHostileSpawnReservation(entities)) {
@@ -2404,12 +3104,10 @@ export class HostileAttackDirector {
     state.firedActionIndexes = [];
     state.liveTags = [];
     source.attackTelegraphs = [];
-    if (source.attackSignals && pattern.trigger?.type === 'source_death') {
+    if (source.attackSignals) {
       source.attackSignals.defeated = false;
-    } else if (source.attackSignals && pattern.trigger?.type === 'hurt') {
-      source.attackSignals.lastDamage = 0;
-    } else if (source.attackSignals && pattern.trigger?.type === 'shield_absorb') {
       source.attackSignals.shieldAbsorbed = 0;
+      if (pattern.trigger?.type === TRIGGER_TYPE.HURT) source.attackSignals.lastDamage = 0;
     }
   }
 

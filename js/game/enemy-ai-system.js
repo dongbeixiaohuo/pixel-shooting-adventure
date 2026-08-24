@@ -32,9 +32,15 @@ export function updateEnemies(options) {
     const enemyCenter = getEntityCenter(enemy);
     const distanceToPlayer = distance(enemyCenter, playerCenter);
     const behaviorType = enemy.behaviorType ?? enemy.type;
+    const hostileSpeedBuffMs = Math.max(0, Number.isFinite(enemy.hostileSpeedBuffMs) ? enemy.hostileSpeedBuffMs : 0);
+    const activeBuffFraction = deltaMs > 0 ? Math.min(1, hostileSpeedBuffMs / deltaMs) : Number(hostileSpeedBuffMs > 0);
+    const hostileSpeedMultiplier = 1 + clamp(enemy.hostileSpeedBuff ?? 0, 0, 0.2) * activeBuffFraction;
+    enemy.hostileSpeedBuffMs = Math.max(0, hostileSpeedBuffMs - deltaMs);
+    if (enemy.hostileSpeedBuffMs === 0) enemy.hostileSpeedBuff = 0;
     const speed = enemy.speed
       * getSlowFactor(enemy, deltaMs)
-      * getFamilySpeedMultiplier(enemy, timeState);
+      * getFamilySpeedMultiplier(enemy, timeState)
+      * hostileSpeedMultiplier;
     const toPlayer = normalize({
       x: playerCenter.x - enemyCenter.x,
       y: playerCenter.y - enemyCenter.y
