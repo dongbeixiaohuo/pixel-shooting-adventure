@@ -450,6 +450,27 @@ test('history_three_stops routes bounded copied targets and supports a fixed his
   ]);
 });
 
+test('spawnAtEachHistoryPoint defaults capacity and routing to the same history rule', () => {
+  for (const historySize of [2, 3]) {
+    const history = Array.from({ length: historySize }, (_, index) => ({
+      x: 100 + index * 40,
+      y: 200 + index * 30
+    }));
+    const entities = spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+      attachmentKind: 'mine',
+      health: 10,
+      armMs: 0,
+      activeMs: 1000,
+      radius: 12,
+      spawnAtEachHistoryPoint: true
+    }, { state: { history } }).entities;
+
+    assert.equal(entities.length, historySize);
+    assert.deepEqual(entities.map((entity) => entity.targetSnapshot), history);
+    assert.ok(entities.every((entity) => entity.plannedEntityCount === historySize));
+  }
+});
+
 const authoredTriggerCases = [
   { type: 'source_death', trigger: { type: 'source_death' }, source: { detached: true, attackSignals: { defeated: true } } },
   { type: 'hurt', trigger: { type: 'hurt', threshold: 9 }, source: { attackSignals: { lastDamage: 9 } } },
@@ -578,6 +599,47 @@ test('authored tether beam caps healing and refreshes a non-stacking speed buff'
   assert.equal(ally.hostileSpeedBuff, 0.12);
 });
 
+test('overlapping lowest-health ties keep the first selected ally identity for support effects', () => {
+  const position = { x: 110, y: 200, width: 20, height: 20 };
+  const healthy = { id: 'overlap-healthy', ...position, health: 90, maxHealth: 100 };
+  const firstLowest = { id: 'overlap-first-lowest', ...position, health: 20, maxHealth: 100 };
+  const tiedLowest = { id: 'overlap-tied-lowest', ...position, health: 10, maxHealth: 50 };
+  const sources = [healthy, firstLowest, tiedLowest];
+
+  const tether = spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'tether',
+    health: 10,
+    armMs: 0,
+    activeMs: 1000,
+    radius: 12,
+    targetRule: 'lowest_health_ally'
+  }, { frame: { projectiles: [], sources } }).entities[0];
+  const { entities: beams, source } = spawnFixture(ATTACK_PRIMITIVE.BEAM, {
+    length: 900,
+    width: 14,
+    activeMs: 1000,
+    targetRule: 'lowest_health_ally',
+    healPulseMs: 100,
+    speedBuff: 0.12
+  }, {
+    source: { damage: 100, health: 100, maxHealth: 100 },
+    frame: { projectiles: [], sources }
+  });
+  const beam = beams[0];
+
+  assert.equal(tether.hostId, firstLowest.id);
+  assert.equal(beam.targetEntityId, firstLowest.id);
+  updateHostileAttackEntity(beam, 100, { x: 0, y: 0, width: 10, height: 10 }, sources, {
+    source,
+    sources,
+    projectiles: [beam],
+    timeState: {}
+  });
+  assert.equal(firstLowest.health, 35);
+  assert.equal(healthy.health, 90);
+  assert.equal(tiedLowest.health, 10);
+});
+
 test('broadcast cadence scales never stack below 0.72 and reset after 150ms', () => {
   const profile = attackProfile({ id: 'broadcast-host-profile', initialCooldownMs: 5000 });
   const ally = sourceFor(profile, { id: 'broadcast-host' });
@@ -685,6 +747,35 @@ test('authored paths are copied, mirrored, capped, and advanced by segment', () 
   assert.equal(entity.segmentIndex, 2);
   assertClose(entity.x + entity.width / 2, 730);
   assertClose(entity.y + entity.height / 2, 280);
+});
+
+test('authored path charges sample actual segment centers for later trail origins', () => {
+  const charge = spawnFixture(ATTACK_PRIMITIVE.CHARGE, {
+    speed: 300,
+    durationMs: 1200,
+    width: 20,
+    trailEveryMs: 250,
+    segments: 3,
+    zigzagOffset: 0,
+    tag: 'segmented-charge'
+  }, { state: { targetSnapshot: { x: 420, y: 280 } } }).entities[0];
+
+  updateHostileAttackEntity(charge, 1000, { x: 0, y: 0, width: 1, height: 1 });
+  const expectedTrail = [645, 570, 495, 420].map((x) => ({
+    x,
+    y: 280,
+    tag: 'segmented-charge'
+  }));
+  assert.deepEqual(charge.trail, expectedTrail);
+  assert.ok(charge.trail.length <= 12);
+
+  const routed = spawnFixture(ATTACK_PRIMITIVE.AIMED, {
+    speed: 100,
+    lifeMs: 1000,
+    size: 8,
+    originRule: 'charge_trail'
+  }, { frame: { projectiles: [charge] } }).entities;
+  assert.deepEqual(routed.map((entity) => entity.sourceSnapshot), expectedTrail.map(({ x, y }) => ({ x, y })));
 });
 
 test('authored world-edge motion bounces at most once', () => {
@@ -1041,6 +1132,45 @@ test('track-until-release refreshes aim without resetting telegraph age', () => 
   frame.deltaMs = 1;
   director.update(frame);
   assert.deepEqual(frame.projectiles[0].targetSnapshot, { x: 510, y: 210 });
+});
+
+test('axisLock resolves release geometry from the frozen telegraph target', () => {
+  const pattern = definePattern({
+    id: 'axis-lock-charge',
+    telegraphMs: 550,
+    recoverMs: 0,
+    threatCost: 1,
+    actions: [primitiveAction(ATTACK_PRIMITIVE.CHARGE, {
+      speed: 300,
+      durationMs: 600,
+      width: 20,
+      trailEveryMs: 0,
+      targetRule: 'axis',
+      axisLock: true
+    })]
+  });
+  const profile = attackProfile({
+    id: 'axis-lock-profile',
+    initialCooldownMs: 0,
+    rotation: [pattern.id],
+    patterns: [pattern]
+  });
+  const source = sourceFor(profile, { x: 250, y: 250, w: 60, h: 60 });
+  const frame = frameFor(source, {
+    player: { x: 90, y: 90, w: 20, h: 20 },
+    deltaMs: 0
+  });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  const frozenTarget = { ...source.attackState.targetSnapshot };
+  frame.player.x = 500;
+  frame.player.y = 270;
+  frame.deltaMs = 550;
+  director.update(frame);
+
+  assert.deepEqual(frozenTarget, { x: 100, y: 100 });
+  assert.deepEqual(frame.projectiles[0].targetSnapshot, { x: 100, y: 280 });
 });
 
 test('telegraph geometry follows the locked circle, cone, wall, path, and lane shapes', () => {

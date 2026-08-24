@@ -24,6 +24,7 @@ const WORLD_WIDTH = 800;
 const WORLD_HEIGHT = 600;
 const MAX_COLLISION_SHAPES = 8;
 const MAX_LIVE_TAGS = 8;
+const AUTHORED_TARGET_ENTITY_ID = Symbol('authoredTargetEntityId');
 const NEAREST_ALLY_ATTACHMENT_KINDS = new Set(['tether', 'spore', 'broadcast']);
 
 export const MAX_HOSTILE_ATTACK_ENTITIES = 160;
@@ -132,6 +133,28 @@ function finiteCenter(entity, fallback = { x: 0, y: 0 }) {
   } catch {
     return finitePoint(fallback);
   }
+}
+
+function targetPointForEntity(entity, fallback) {
+  const point = finiteCenter(entity, fallback);
+  if (typeof entity?.id === 'string') {
+    Object.defineProperty(point, AUTHORED_TARGET_ENTITY_ID, { value: entity.id });
+  }
+  return point;
+}
+
+function copyAuthoredTarget(point) {
+  const copy = finitePoint(point);
+  const targetEntityId = point?.[AUTHORED_TARGET_ENTITY_ID];
+  if (typeof targetEntityId === 'string') {
+    Object.defineProperty(copy, AUTHORED_TARGET_ENTITY_ID, { value: targetEntityId });
+  }
+  return copy;
+}
+
+function authoredTargetEntityId(point) {
+  const targetEntityId = point?.[AUTHORED_TARGET_ENTITY_ID];
+  return typeof targetEntityId === 'string' ? targetEntityId : null;
 }
 
 function selectorHistory(context) {
@@ -244,10 +267,10 @@ export function resolveAuthoredTarget(rule, context = {}) {
       : { x: source.x, y: player.y };
   }
   if (rule === TARGET_RULE.NEAREST_ALLY) {
-    return finiteCenter(selectNearestAlly(context.sources, context.source), source);
+    return targetPointForEntity(selectNearestAlly(context.sources, context.source), source);
   }
   if (rule === TARGET_RULE.LOWEST_HEALTH_ALLY) {
-    return finiteCenter(selectLowestHealthAlly(context.sources, context.source), source);
+    return targetPointForEntity(selectLowestHealthAlly(context.sources, context.source), source);
   }
   if (rule === TARGET_RULE.EDGE_TOP) return { x: player.x, y: -20 };
   if (rule === TARGET_RULE.EDGE_BOTTOM) return { x: player.x, y: worldHeight + 20 };
@@ -725,10 +748,7 @@ function normalizedPrimitiveParams(action) {
   return normalized;
 }
 
-function estimateActionEntityCount(action, state, params) {
-  const targetCount = params.targetRule === 'history_three_stops' || params.orderFromHistory
-    ? Math.max(1, Math.min(3, state.history?.length ?? 0))
-    : 1;
+function estimateActionEntityCount(action, params, targetCount) {
   const originCount = params.originRule === 'charge_trail'
     ? 8
     : params.originRule === 'charge_turns' ? 3 : 1;
@@ -893,7 +913,7 @@ function isFinitePoint(point) {
 }
 
 function resolveTarget(context) {
-  const targetEntityId = context.params.targetEntityId;
+  const targetEntityId = authoredTargetEntityId(context.targetSnapshot) ?? context.params.targetEntityId;
   const sources = context.frame.sources ?? [];
   const isAttackSource = (entity) => entity === context.source
     || (typeof context.source.id === 'string' && entity?.id === context.source.id);
@@ -922,7 +942,7 @@ function resolveTargetPoint(context) {
 
 function resolveSpatialTargetPoints(context, useHistory = false) {
   if (Array.isArray(context.routedTargets) && context.routedTargets.length > 0) {
-    return context.routedTargets.slice(0, 3).map((point) => ({ ...point }));
+    return context.routedTargets.slice(0, 3).map(copyAuthoredTarget);
   }
   if (useHistory) {
     const history = (context.state.history ?? []).filter(isFinitePoint).slice(-3);
@@ -1099,6 +1119,13 @@ function isValidHostCandidate(candidate, source) {
 }
 
 function resolveAttachmentHost(context, target) {
+  const selectedTargetId = authoredTargetEntityId(target);
+  if (selectedTargetId) {
+    const selected = (context.frame.sources ?? []).find((candidate) => (
+      candidate?.id === selectedTargetId && isValidHostCandidate(candidate, context.source)
+    ));
+    return selected?.id ?? null;
+  }
   if (NEAREST_ALLY_ATTACHMENT_KINDS.has(context.params.attachmentKind)
     || context.params.hostRule === 'nearest_valid_ally') {
     let nearest = null;
@@ -1689,13 +1716,16 @@ export function spawnHostileActionEntities(input) {
   const defaultTargetRule = params.orderFromHistory || params.spawnAtEachHistoryPoint
     ? TARGET_RULE.HISTORY_THREE_STOPS
     : TARGET_RULE.SNAPSHOT;
-  const targets = resolveActionTargets(params.targetRule ?? defaultTargetRule, authoredContext);
+  const targetContext = params.axisLock === true
+    ? { ...authoredContext, player: finitePoint(state.targetSnapshot) }
+    : authoredContext;
+  const targets = resolveActionTargets(params.targetRule ?? defaultTargetRule, targetContext);
   const origins = Number.isInteger(params.spawnFromSplitChild)
     ? resolveSplitChildOrigins(params.spawnFromSplitChild, authoredContext)
     : resolveAuthoredOrigins(params.originRule ?? ORIGIN_RULE.SOURCE, authoredContext);
   if (origins.length === 0 || targets.length === 0) return [];
 
-  const plannedCount = estimateActionEntityCount(action, state, params);
+  const plannedCount = estimateActionEntityCount(action, params, targets.length);
   const domain = resolveHostileCapacityDomain(frame, projectiles);
   const reservation = reserveHostileCapacity(projectiles, domain, frame, plannedCount);
   if (!reservation) return null;
@@ -2005,6 +2035,35 @@ function updateChargeTrail(entity, startAgeMs, endAgeMs) {
       y: entity.chargeOriginY + entity.vy * sampleAge / 1000,
       tag: entity.trailTag
     });
+  }
+  entity.trail = [...entity.trail, ...samples].slice(-12);
+}
+
+function updateChargePathTrail(entity, startAgeMs, endAgeMs, speed, segments, endpoint) {
+  const cadenceMs = entity.trailEveryMs;
+  if (cadenceMs === 0) return;
+  const firstSampleAge = Math.floor(startAgeMs / cadenceMs) * cadenceMs + cadenceMs;
+  if (firstSampleAge > endAgeMs) return;
+  const sampleCount = Math.floor((endAgeMs - firstSampleAge) / cadenceMs) + 1;
+  const firstKeptIndex = Math.max(0, sampleCount - 12);
+  const samples = [];
+  for (let index = firstKeptIndex; index < sampleCount; index += 1) {
+    const sampleAge = firstSampleAge + index * cadenceMs;
+    const sampleDistance = speed * (sampleAge - startAgeMs) / 1000;
+    let traveled = 0;
+    let point = endpoint;
+    for (const segment of segments) {
+      if (sampleDistance <= traveled + segment.distance) {
+        const ratio = (sampleDistance - traveled) / segment.distance;
+        point = {
+          x: segment.start.x + (segment.end.x - segment.start.x) * ratio,
+          y: segment.start.y + (segment.end.y - segment.start.y) * ratio
+        };
+        break;
+      }
+      traveled += segment.distance;
+    }
+    samples.push({ x: point.x, y: point.y, tag: entity.trailTag });
   }
   entity.trail = [...entity.trail, ...samples].slice(-12);
 }
@@ -2683,8 +2742,11 @@ function advanceBoundedPath(entity, durationMs) {
       return true;
     }
     if (entity.segmentIndex >= entity.path.length) return false;
-    let remaining = Math.max(1, Math.hypot(entity.vx, entity.vy)) * durationMs / 1000;
+    const startAgeMs = entity.ageMs;
+    const speed = Math.max(1, Math.hypot(entity.vx, entity.vy));
+    let remaining = speed * durationMs / 1000;
     let center = getCenter(entity);
+    const segments = [];
     while (remaining > 0 && entity.segmentIndex < entity.path.length) {
       const target = entity.path[entity.segmentIndex];
       if (!Object.hasOwn(entity.path, entity.segmentIndex) || !isFinitePoint(target)) {
@@ -2694,6 +2756,7 @@ function advanceBoundedPath(entity, durationMs) {
       const dx = target.x - center.x;
       const dy = target.y - center.y;
       const distance = Math.hypot(dx, dy);
+      const segmentStart = { ...center };
       if (distance <= remaining) {
         center = { x: target.x, y: target.y };
         remaining -= distance;
@@ -2703,10 +2766,16 @@ function advanceBoundedPath(entity, durationMs) {
         center.y += dy / distance * remaining;
         remaining = 0;
       }
+      if (distance > 0) {
+        segments.push({ start: segmentStart, end: { ...center }, distance: Math.hypot(center.x - segmentStart.x, center.y - segmentStart.y) });
+      }
     }
     entity.x = center.x - entity.width / 2;
     entity.y = center.y - entity.height / 2;
     advanceClock(entity, durationMs);
+    if (entity.primitive === ATTACK_PRIMITIVE.CHARGE) {
+      updateChargePathTrail(entity, startAgeMs, entity.ageMs, speed, segments, center);
+    }
     return true;
   } catch {
     expireInvalidMotion(entity);
