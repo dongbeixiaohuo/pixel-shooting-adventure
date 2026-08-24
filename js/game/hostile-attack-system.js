@@ -3122,7 +3122,11 @@ function applyAuthoredPlayerForces(entity, frame) {
   } catch {
     return;
   }
-  const direction = normalize({ x: -(charge?.vx ?? 0), y: -(charge?.vy ?? 0) });
+  const chargeVx = charge?.vx ?? 0;
+  const chargeVy = charge?.vy ?? 0;
+  if (!Number.isFinite(chargeVx) || !Number.isFinite(chargeVy)) return;
+  const direction = normalize({ x: -chargeVx, y: -chargeVy });
+  if (!Number.isFinite(direction.x) || !Number.isFinite(direction.y)) return;
   const magnitude = clamp(authoredPull, 0, 90);
   frame.player.x += direction.x * magnitude * forceMs / 1000;
   frame.player.y += direction.y * magnitude * forceMs / 1000;

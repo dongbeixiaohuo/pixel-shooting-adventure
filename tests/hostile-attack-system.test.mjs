@@ -9180,6 +9180,43 @@ test('chapter 11 axis break locks one axis and applies a finite opposite pull no
   assert.ok(displacement.x * charge.vx + displacement.y * charge.vy < 0);
 });
 
+test('chapter 11 opposite pull ignores a non-finite same-cast charge before it can poison the player', () => {
+  for (const [velocityAxis, invalidVelocity] of [
+    ['vx', Number.NaN],
+    ['vx', Number.POSITIVE_INFINITY],
+    ['vy', Number.NaN],
+    ['vy', Number.NEGATIVE_INFINITY]
+  ]) {
+    const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.null_knight;
+    const source = sourceFor(profile, {
+      id: `null-axis-corrupt-${velocityAxis}-${String(invalidVelocity)}`,
+      attackState: lockedAttackState(0)
+    });
+    const frame = frameFor(source);
+    const director = new HostileAttackDirector({ profileLookup: () => profile });
+    director.update(frame);
+    frame.deltaMs = 720;
+    director.update(frame);
+    frame.deltaMs = 420;
+    director.update(frame);
+    const charge = frame.projectiles.find((entity) => entity.visualKind === 'null_axis_cut');
+    const zone = frame.projectiles.find((entity) => entity.visualKind === 'axis_reverse_pull');
+    assert.ok(charge);
+    assert.ok(zone);
+    charge[velocityAxis] = invalidVelocity;
+    frame.projectiles.splice(0, frame.projectiles.length, zone, charge);
+    const player = { x: zone.centerX - 5, y: zone.centerY - 5, width: 10, height: 10 };
+    const before = { x: player.x, y: player.y };
+
+    updateProjectiles(frame.projectiles, 100, player, {
+      targets: [source], sources: [source], projectiles: frame.projectiles
+    });
+
+    assert.deepEqual({ x: player.x, y: player.y }, before, `${velocityAxis}=${invalidVelocity}`);
+    assert.ok(Number.isFinite(player.x) && Number.isFinite(player.y), `${velocityAxis}=${invalidVelocity}`);
+  }
+});
+
 test('chapter 11 boss phase fades every prior full-screen entity, releases once, and casts at the 700ms boundary', () => {
   const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.null_regent;
   const source = sourceFor(profile, { id: 'null-regent-phase', attackState: lockedAttackState(0) });
