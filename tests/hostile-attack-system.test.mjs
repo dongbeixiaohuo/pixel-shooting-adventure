@@ -16,6 +16,8 @@ import {
   resolvePlayerProjectileHits,
   resolveProjectileParries
 } from '../js/game/combat-system.js';
+import { InputManager } from '../js/game/input-manager.js';
+import { MobileControls } from '../js/game/mobile-controls.js';
 import { updateProjectiles } from '../js/game/motion-system.js';
 import { updateEnemies } from '../js/game/enemy-ai-system.js';
 
@@ -8981,4 +8983,331 @@ test('chapter 10 broadcasts follow exact cadence without changing telegraphs, pr
   updateEnemies({ enemies: [cadenceOnly], player, threat, deltaMs: 100, enemyProjectiles: [] });
   assert.equal(cadenceOnly.x, normal.x);
   assert.equal(cadenceOnly.y, normal.y);
+});
+
+test('chapter 11 final exam reuses every primitive, target, and semantic effect rule from chapters 5 through 8', () => {
+  const teachingProfileIds = [
+    'anchor_skater', 'echo_lancer', 'mooring_warden', 'seventh_anchor',
+    'memory_fry', 'recall_scribe', 'archive_maw', 'mnemosyne',
+    'northstar_raider', 'southstar_dancer', 'binary_shard', 'fallen_star_twins',
+    'fault_ram', 'gate_bastion', 'lattice_marksman', 'atlas_gatekeeper'
+  ];
+  const semanticEffects = (action) => [
+    action.params.direction !== undefined && ['effect.direction', action.params.direction],
+    action.params.shape !== undefined && ['effect.shape', action.params.shape],
+    Number.isFinite(action.params.pullY) && ['effect.pullY', 'signed'],
+    action.params.reverseRecordedPath === true && ['effect.reverseRecordedPath', true],
+    action.params.mirroredPair === true && ['effect.mirroredPair', true]
+  ].filter(Boolean);
+  const rulePairs = (action) => [
+    ['primitive', action.primitive],
+    ['targetRule', action.params.targetRule],
+    ...semanticEffects(action)
+  ];
+  const pairKey = (pair) => JSON.stringify(pair);
+  const taughtPairs = new Map();
+  for (const profileId of teachingProfileIds) {
+    const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES[profileId];
+    for (const pattern of Object.values(profile.patterns)) {
+      for (const action of pattern.actions) {
+        for (const pair of rulePairs(action)) taughtPairs.set(pairKey(pair), `${profileId}.${pattern.id}`);
+      }
+    }
+  }
+
+  const finalProfile = hostileAttackData.HOSTILE_ATTACK_PROFILES.null_regent;
+  const finalActions = finalProfile.rotation.flatMap((patternId) => (
+    finalProfile.patterns[patternId].actions.map((action, actionIndex) => ({ patternId, actionIndex, action }))
+  ));
+  assert.deepEqual(finalActions.map(({ patternId, actionIndex, action }) => ({
+    action: `${patternId}:${actionIndex}`,
+    pairs: rulePairs(action)
+  })), [
+    { action: 'gravity_gate_final:0', pairs: [['primitive', 'wall'], ['targetRule', 'lane'], ['effect.direction', 'left']] },
+    { action: 'gravity_gate_final:1', pairs: [['primitive', 'zone'], ['targetRule', 'edge_top'], ['effect.shape', 'half_field'], ['effect.pullY', 'signed']] },
+    { action: 'anchor_echo_final:0', pairs: [['primitive', 'spread'], ['targetRule', 'snapshot']] },
+    { action: 'anchor_echo_final:1', pairs: [['primitive', 'spread'], ['targetRule', 'history_recent']] },
+    { action: 'memory_tide_final:0', pairs: [['primitive', 'return'], ['targetRule', 'history_oldest'], ['effect.reverseRecordedPath', true]] },
+    { action: 'memory_tide_final:1', pairs: [['primitive', 'curve'], ['targetRule', 'history_recent'], ['effect.mirroredPair', true]] },
+    { action: 'memory_tide_final:2', pairs: [['primitive', 'zone'], ['targetRule', 'history_three_stops'], ['effect.shape', 'ordered_lanes']] }
+  ]);
+  for (const { patternId, actionIndex, action } of finalActions) {
+    for (const pair of rulePairs(action)) {
+      assert.ok(taughtPairs.has(pairKey(pair)), `${patternId}:${actionIndex} lacks a chapter 5-8 witness for ${pairKey(pair)}`);
+    }
+  }
+});
+
+test('chapter 11 silent beats advance at 0/360/720ms without mutating keyboard or live mobile controls', () => {
+  const createEventTarget = () => {
+    const handlers = new Map();
+    return {
+      addEventListener(type, handler) {
+        const list = handlers.get(type) ?? [];
+        list.push(handler);
+        handlers.set(type, list);
+      },
+      removeEventListener(type, handler) {
+        handlers.set(type, (handlers.get(type) ?? []).filter((candidate) => candidate !== handler));
+      },
+      emit(type, event = {}) {
+        for (const handler of handlers.get(type) ?? []) handler(event);
+      }
+    };
+  };
+  const eventTarget = createEventTarget();
+  const element = (dataset = {}, rect = { left: 0, top: 0, width: 120, height: 120 }) => ({
+    ...createEventTarget(),
+    dataset,
+    style: { setProperty() {} },
+    getBoundingClientRect: () => rect,
+    setPointerCapture() {}
+  });
+  const input = new InputManager(eventTarget);
+  const joystick = element();
+  const parryButton = element({ inputCode: 'KeyC' });
+  const attackButton = element({ inputCode: 'Space' });
+  const root = {
+    querySelector(selector) {
+      if (selector === '[data-mobile-joystick]') return joystick;
+      if (selector === '.mobile-stick-knob') return element();
+      return null;
+    },
+    querySelectorAll: () => [parryButton, attackButton]
+  };
+  const controls = new MobileControls(root, input, {
+    eventTarget,
+    documentTarget: { ...createEventTarget(), visibilityState: 'visible' }
+  });
+  eventTarget.emit('keydown', { code: 'KeyD', target: null, preventDefault() {} });
+  joystick.emit('pointerdown', { pointerId: 1, clientX: 108, clientY: 60, preventDefault() {} });
+  parryButton.emit('pointerdown', { pointerId: 2, preventDefault() {} });
+  attackButton.emit('pointerdown', { pointerId: 3, preventDefault() {} });
+  const inputSnapshot = () => ({
+    movement: input.getMovementVector(),
+    shoot: input.getShootSignal(),
+    parryDown: input.isDown('KeyC'),
+    virtualKeys: [...input.virtualKeys].sort(),
+    joystickPointerId: controls.joystickPointerId,
+    buttonPointers: [...controls.buttonPointers].sort(([left], [right]) => left - right)
+  });
+  const before = inputSnapshot();
+  assert.ok(before.movement.x > 0.7);
+  assert.equal(before.shoot.down, true);
+  assert.equal(before.parryDown, true);
+
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.zero_cantor;
+  const source = sourceFor(profile, { id: 'silent-beat-source', attackState: lockedAttackState(0) });
+  const frame = frameFor(source);
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+  const visuals = () => frame.projectiles.map((entity) => entity.visualKind);
+  director.update(frame);
+  assert.equal(source.attackState.phase, 'telegraph');
+  frame.deltaMs = 760;
+  director.update(frame);
+  assert.deepEqual(visuals(), ['silent_ring_one']);
+  assert.deepEqual(inputSnapshot(), before);
+  frame.deltaMs = 359;
+  director.update(frame);
+  assert.deepEqual(visuals(), ['silent_ring_one']);
+  frame.deltaMs = 1;
+  director.update(frame);
+  assert.deepEqual(visuals(), ['silent_ring_one', 'silent_ring_two']);
+  assert.deepEqual(inputSnapshot(), before);
+  frame.deltaMs = 359;
+  director.update(frame);
+  assert.deepEqual(visuals(), ['silent_ring_one', 'silent_ring_two']);
+  frame.deltaMs = 1;
+  director.update(frame);
+  assert.deepEqual(visuals(), ['silent_ring_one', 'silent_ring_two', 'silent_ring_three']);
+  assert.deepEqual(frame.projectiles.map((entity) => entity.beat), [1, 2, 3]);
+  for (const entity of frame.projectiles) {
+    updateHostileAttackEntity(entity, 1, frame.player, [source], {
+      sources: [source], projectiles: frame.projectiles, timeState: {}
+    });
+  }
+  assert.deepEqual(inputSnapshot(), before);
+
+  const parryFixture = spawnFixture(ATTACK_PRIMITIVE.AIMED, {
+    speed: 300, lifeMs: 1800, size: 8, targetRule: 'snapshot'
+  });
+  const [parryable] = parryFixture.entities;
+  parryFixture.frame.projectiles.push(parryable);
+  assert.equal(commitHostileSpawnReservation(parryFixture.entities), true);
+  const parry = resolveProjectileParries({
+    playerProjectiles: [{
+      x: parryable.x, y: parryable.y, width: parryable.width, height: parryable.height,
+      damage: 10, collides: true, parriesProjectiles: true,
+      parryDamageBonus: 0.25, parryDamageCap: 0.75
+    }],
+    enemyProjectiles: parryFixture.frame.projectiles
+  });
+  assert.equal(parry.parriedCount, 1);
+  assert.deepEqual(inputSnapshot(), before);
+  controls.destroy();
+  input.destroy();
+});
+
+test('chapter 11 axis break locks one axis and applies a finite opposite pull no stronger than 82', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.null_knight;
+  const source = sourceFor(profile, { id: 'null-axis-source', attackState: lockedAttackState(0) });
+  const frame = frameFor(source);
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+  director.update(frame);
+  frame.deltaMs = 720;
+  director.update(frame);
+  const charge = frame.projectiles.find((entity) => entity.visualKind === 'null_axis_cut');
+  assert.ok(charge);
+  assert.equal(profile.patterns.axis_break.actions[0].params.axisLock, true);
+  frame.deltaMs = 419;
+  director.update(frame);
+  assert.equal(frame.projectiles.some((entity) => entity.visualKind === 'axis_reverse_pull'), false);
+  frame.deltaMs = 1;
+  director.update(frame);
+  const zone = frame.projectiles.find((entity) => entity.visualKind === 'axis_reverse_pull');
+  assert.ok(zone);
+  assert.equal(zone.params.pullOppositeCharge, 82);
+
+  const player = { x: zone.centerX - 5, y: zone.centerY - 5, width: 10, height: 10 };
+  const before = { x: player.x, y: player.y };
+  updateHostileAttackEntity(zone, 720, player, [source], {
+    sources: [source], projectiles: frame.projectiles, timeState: {}
+  });
+  const displacement = { x: player.x - before.x, y: player.y - before.y };
+  const distance = Math.hypot(displacement.x, displacement.y);
+  assert.ok(Number.isFinite(distance));
+  assert.ok(distance > 0 && distance <= 82);
+  assert.ok(displacement.x * charge.vx + displacement.y * charge.vy < 0);
+});
+
+test('chapter 11 boss phase fades every prior full-screen entity, releases once, and casts at the 700ms boundary', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.null_regent;
+  const source = sourceFor(profile, { id: 'null-regent-phase', attackState: lockedAttackState(0) });
+  const frame = frameFor(source);
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+  director.setBossMode(true);
+  director.update(frame);
+  frame.deltaMs = 940;
+  director.update(frame);
+  const castId = source.attackState.castId;
+  const wall = frame.projectiles.find((entity) => entity.visualKind === 'regent_gravity_gate');
+  assert.ok(wall);
+  const stale = {
+    hostileAttack: true, sourceId: source.id, castId, threatCost: 4, fullScreen: true,
+    collides: true, collisionShapes: [{ type: 'rect', x: 0, y: 0, width: 800, height: 600 }]
+  };
+  frame.projectiles.push(stale);
+  const successfulReleases = [];
+  const release = director.budget.release.bind(director.budget);
+  director.budget.release = (releasedCastId) => {
+    const released = release(releasedCastId);
+    if (released) successfulReleases.push(releasedCastId);
+    return released;
+  };
+
+  source.health = 50;
+  frame.deltaMs = 0;
+  director.update(frame);
+  assert.deepEqual(successfulReleases, [castId]);
+  assert.equal(source.attackState.phase, 'cooldown');
+  assert.equal(source.attackState.phaseTransitionMs, 700);
+  assert.equal(source.attackState.cooldownMs, 700);
+  for (const entity of [wall, stale]) {
+    assert.equal(entity.fadeMs, 200);
+    assert.equal(entity.expiredReason, 'boss-phase-transition');
+    assert.equal(entity.collides, false);
+  }
+  frame.deltaMs = 699;
+  director.update(frame);
+  assert.equal(source.attackState.phase, 'cooldown');
+  assert.equal(source.attackState.phaseTransitionMs, 1);
+  assert.equal(source.attackState.cooldownMs, 1);
+  assert.equal(source.attackState.castId, null);
+  assert.deepEqual(successfulReleases, [castId]);
+
+  frame.deltaMs = 1;
+  director.update(frame);
+  assert.equal(source.attackState.phaseTransitionMs, 0);
+  assert.equal(source.attackState.cooldownMs, 0);
+  assert.equal(source.attackState.phase, 'telegraph');
+  assert.equal(source.attackState.patternId, 'gravity_gate_final');
+  assert.notEqual(source.attackState.castId, castId);
+  assert.equal(director.budget.fullScreenCastId, source.attackState.castId);
+  assert.deepEqual(successfulReleases, [castId]);
+});
+
+test('chapter 11 final full-screen patterns exclude competitors and stay damage- and capacity-bounded', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.null_regent;
+  assert.deepEqual(profile.rotation.map((patternId) => ({
+    patternId,
+    fullScreen: profile.patterns[patternId].fullScreen,
+    threatCost: profile.patterns[patternId].threatCost
+  })), [
+    { patternId: 'gravity_gate_final', fullScreen: true, threatCost: 4 },
+    { patternId: 'anchor_echo_final', fullScreen: true, threatCost: 4 },
+    { patternId: 'memory_tide_final', fullScreen: true, threatCost: 4 }
+  ]);
+
+  const first = sourceFor(profile, {
+    id: 'null-regent-first', health: 30,
+    attackState: { ...lockedAttackState(0), phaseIndex: 2 }
+  });
+  const second = sourceFor(profile, {
+    id: 'null-regent-second', health: 30,
+    attackState: { ...lockedAttackState(0), phaseIndex: 2 }
+  });
+  const exclusionFrame = frameFor(first, { sources: [first, second] });
+  const exclusionDirector = new HostileAttackDirector({ profileLookup: () => profile });
+  exclusionDirector.setBossMode(true);
+  exclusionDirector.update(exclusionFrame);
+  assert.equal(first.attackState.phase, 'telegraph');
+  assert.equal(second.attackState.phase, 'cooldown');
+  assert.equal(second.attackState.castId, null);
+  assert.equal(exclusionDirector.budget.reserved, 4);
+  assert.equal(exclusionDirector.budget.fullScreenCastId, first.attackState.castId);
+
+  const pattern = profile.patterns.memory_tide_final;
+  const source = sourceFor(profile, { id: 'null-regent-capacity', damage: 100 });
+  const history = [
+    { x: 120, y: 140 },
+    { x: 240, y: 260 },
+    { x: 360, y: 380 }
+  ];
+  const projectiles = Array.from({ length: 154 }, (_, index) => ({
+    hostileAttack: true, attackEntityId: `null-fill-${index}`, removed: false
+  }));
+  const state = { castId: 'null-regent-capacity-cast', targetSnapshot: { x: 110, y: 210 }, history };
+  const frame = { player: { x: 100, y: 200, width: 20, height: 20 }, sources: [source], projectiles };
+  let nextId = 0;
+  const spawned = [];
+  for (const [actionIndex, action] of pattern.actions.entries()) {
+    const entities = spawnHostileActionEntities({
+      source, profile, pattern, action, actionIndex, state, frame,
+      allocateEntityId: () => `null-final-${++nextId}`
+    });
+    assert.ok(entities);
+    projectiles.push(...entities);
+    assert.equal(commitHostileSpawnReservation(entities), true);
+    spawned.push(...entities);
+  }
+  assert.equal(projectiles.length, MAX_HOSTILE_ATTACK_ENTITIES);
+  assert.equal(spawned.length, 6);
+  assertClose(spawned.reduce(
+    (sum, entity) => sum + entity.damagePerHit * entity.remainingHits,
+    0
+  ), source.damage);
+  const beforeIds = nextId;
+  const blocked = spawnHostileActionEntities({
+    source,
+    profile,
+    pattern,
+    action: pattern.actions[0],
+    actionIndex: 0,
+    state: { ...state, castId: 'null-regent-blocked-cast' },
+    frame,
+    allocateEntityId: () => `null-blocked-${++nextId}`
+  });
+  assert.equal(blocked, null);
+  assert.equal(nextId, beforeIds);
+  assert.equal(projectiles.length, MAX_HOSTILE_ATTACK_ENTITIES);
 });

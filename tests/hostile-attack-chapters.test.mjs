@@ -231,6 +231,106 @@ test('chapter 10 teaches shield protocols/prediction/broadcasts before the vangu
   ]);
 });
 
+test('chapter 11 teaches axes/beats/fixed echoes before the final three-system exam', () => {
+  assertChapter([
+    ['null_knight', '零轴断行', ['axis_break'], ['dodge', 'reposition']],
+    ['zero_cantor', '静默节拍', ['silent_beats'], ['reposition']],
+    ['whiteout_mimic', '残响拼接', ['thorn_anchor_echo', 'solar_memory_echo'], ['parry', 'dodge', 'reposition']],
+    ['null_regent', '王庭终局', ['gravity_gate_final', 'anchor_echo_final', 'memory_tide_final'], ['parry', 'dodge', 'reposition']]
+  ]);
+});
+
+test('chapter 11 profiles preserve every authored axis, beat, echo, phase, and final-exam parameter', () => {
+  const contract = (profileId) => {
+    const profile = HOSTILE_ATTACK_PROFILES[profileId];
+    assert.ok(profile, profileId);
+    return {
+      boss: profile.boss,
+      initialCooldownMs: profile.initialCooldownMs,
+      rotation: profile.rotation,
+      phases: profile.phases,
+      patterns: profile.rotation.map((patternId) => profile.patterns[patternId])
+    };
+  };
+  const action = (atMs, primitive, counterKind, visualKind, damageShare, params, maxHits = 1) => ({
+    atMs, primitive, counterKind, visualKind, damageShare, maxHits, params
+  });
+  const pattern = (id, telegraphMs, recoverMs, threatCost, telegraph, actions, fullScreen = false) => ({
+    id, telegraphMs, repeatTelegraphScale: 0.75, recoverMs, threatCost, fullScreen,
+    trigger: { type: 'cooldown' }, telegraph, actions
+  });
+
+  assert.deepEqual(contract('null_knight'), {
+    boss: false, initialCooldownMs: 600, rotation: ['axis_break'], phases: [],
+    patterns: [pattern('axis_break', 720, 1120, 3, { kind: 'lane', color: '#ff6b45' }, [
+      action(0, 'charge', 'dodge', 'null_axis_cut', 0.7,
+        { speed: 430, durationMs: 500, width: 32, targetRule: 'axis', axisLock: true }),
+      action(420, 'zone', 'reposition', 'axis_reverse_pull', 0.3,
+        { shape: 'lane', radius: 60, activeMs: 720, pulseMs: 360, targetRule: 'axis', pullOppositeCharge: 82 }, 2)
+    ])]
+  });
+  assert.deepEqual(contract('zero_cantor'), {
+    boss: false, initialCooldownMs: 600, rotation: ['silent_beats'], phases: [],
+    patterns: [pattern('silent_beats', 760, 1380, 3, { kind: 'circle', color: '#b86cff' }, [
+      action(0, 'zone', 'reposition', 'silent_ring_one', 0.34,
+        { shape: 'ring', radius: 54, activeMs: 250, pulseMs: 250, targetRule: 'current', beat: 1 }),
+      action(360, 'zone', 'reposition', 'silent_ring_two', 0.33,
+        { shape: 'ring', radius: 92, activeMs: 250, pulseMs: 250, targetRule: 'current', beat: 2 }),
+      action(720, 'zone', 'reposition', 'silent_ring_three', 0.33,
+        { shape: 'ring', radius: 132, activeMs: 250, pulseMs: 250, targetRule: 'current', beat: 3 })
+    ])]
+  });
+  assert.deepEqual(contract('whiteout_mimic'), {
+    boss: false, initialCooldownMs: 600,
+    rotation: ['thorn_anchor_echo', 'solar_memory_echo'], phases: [],
+    patterns: [
+      pattern('thorn_anchor_echo', 700, 1180, 3, { kind: 'path', color: '#7ffcff' }, [
+        action(0, 'spread', 'parry', 'mimic_thorn_needles', 0.45,
+          { count: 5, spread: 1.12, speed: 310, lifeMs: 2200, size: 8, targetRule: 'snapshot' }),
+        action(300, 'return', 'dodge', 'mimic_anchor_replay', 0.55,
+          { speed: 220, returnAfterMs: 480, returnSpeed: 330, lifeMs: 2600, size: 13, targetRule: 'snapshot' })
+      ]),
+      pattern('solar_memory_echo', 760, 1280, 4, { kind: 'wall', color: '#b86cff', safeGap: 86 }, [
+        action(0, 'beam', 'dodge', 'mimic_sunline', 0.5,
+          { length: 980, width: 13, activeMs: 320, targetRule: 'history_recent' }),
+        action(260, 'zone', 'reposition', 'mimic_memory_lane', 0.5,
+          { shape: 'ordered_lanes', radius: 48, activeMs: 1200, pulseMs: 400, targetRule: 'history_three_stops' }, 3)
+      ], true)
+    ]
+  });
+  assert.deepEqual(contract('null_regent'), {
+    boss: true, initialCooldownMs: 600,
+    rotation: ['gravity_gate_final', 'anchor_echo_final', 'memory_tide_final'],
+    phases: [
+      { minHealthRatio: 0.67, rotation: ['gravity_gate_final'] },
+      { minHealthRatio: 0.34, rotation: ['gravity_gate_final', 'anchor_echo_final'] },
+      { minHealthRatio: 0, rotation: ['gravity_gate_final', 'anchor_echo_final', 'memory_tide_final'] }
+    ],
+    patterns: [
+      pattern('gravity_gate_final', 940, 1200, 4, { kind: 'wall', color: '#b86cff', safeGap: 96 }, [
+        action(0, 'wall', 'reposition', 'regent_gravity_gate', 0.65,
+          { direction: 'left', speed: 88, thickness: 36, gapSize: 96, activeMs: 4800, targetRule: 'lane' }),
+        action(240, 'zone', 'reposition', 'regent_gravity_pull', 0.35,
+          { shape: 'half_field', radius: 280, activeMs: 900, pulseMs: 300, targetRule: 'edge_top', pullY: -72 }, 3)
+      ], true),
+      pattern('anchor_echo_final', 900, 1120, 4, { kind: 'path', color: '#ff6b45' }, [
+        action(0, 'spread', 'parry', 'regent_anchor_first', 0.4,
+          { count: 7, spread: 1.4, speed: 335, lifeMs: 2400, size: 8, targetRule: 'snapshot' }),
+        action(460, 'spread', 'dodge', 'regent_anchor_echo', 0.6,
+          { count: 7, spread: 1.4, speed: 185, lifeMs: 3400, size: 14, targetRule: 'history_recent' })
+      ], true),
+      pattern('memory_tide_final', 960, 1380, 4, { kind: 'wall', color: '#b86cff', safeGap: 92 }, [
+        action(0, 'return', 'dodge', 'regent_reverse_tide', 0.45,
+          { speed: 230, returnAfterMs: 520, returnSpeed: 330, lifeMs: 2800, size: 13, targetRule: 'history_oldest', reverseRecordedPath: true }),
+        action(260, 'curve', 'parry', 'regent_mirror_crown', 0.25,
+          { speed: 275, angularVelocity: 0.76, lifeMs: 2600, size: 9, targetRule: 'history_recent', mirroredPair: true }),
+        action(360, 'zone', 'reposition', 'regent_memory_floor', 0.3,
+          { shape: 'ordered_lanes', radius: 50, activeMs: 1200, pulseMs: 400, targetRule: 'history_three_stops' }, 3)
+      ], true)
+    ]
+  });
+});
+
 test('chapter 10 profiles preserve every protocol timing, dependency, cadence, phase, and budget parameter', () => {
   const contract = (profileId) => {
     const profile = HOSTILE_ATTACK_PROFILES[profileId];

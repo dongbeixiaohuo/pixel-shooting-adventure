@@ -804,6 +804,50 @@ PROFILE_DEFINITIONS.push(
     { minHealthRatio: 0, rotation: ['aim_protocol', 'gate_protocol', 'echo_protocol'] }
   ])
 );
+PROFILE_DEFINITIONS.push(
+  profile('null_knight', '零轴断行', false, ['axis_break'], [
+    pattern('axis_break', 720, 1120, 3, { kind: 'lane', color: '#ff6b45' }, [
+      action('charge', 'dodge', 'null_axis_cut', 0.7, { speed: 430, durationMs: 500, width: 32, targetRule: 'axis', axisLock: true }),
+      action('zone', 'reposition', 'axis_reverse_pull', 0.3, { shape: 'lane', radius: 60, activeMs: 720, pulseMs: 360, targetRule: 'axis', pullOppositeCharge: 82 }, 420, 2)
+    ])
+  ]),
+  profile('zero_cantor', '静默节拍', false, ['silent_beats'], [
+    pattern('silent_beats', 760, 1380, 3, { kind: 'circle', color: '#b86cff' }, [
+      action('zone', 'reposition', 'silent_ring_one', 0.34, { shape: 'ring', radius: 54, activeMs: 250, pulseMs: 250, targetRule: 'current', beat: 1 }),
+      action('zone', 'reposition', 'silent_ring_two', 0.33, { shape: 'ring', radius: 92, activeMs: 250, pulseMs: 250, targetRule: 'current', beat: 2 }, 360),
+      action('zone', 'reposition', 'silent_ring_three', 0.33, { shape: 'ring', radius: 132, activeMs: 250, pulseMs: 250, targetRule: 'current', beat: 3 }, 720)
+    ])
+  ]),
+  profile('whiteout_mimic', '残响拼接', false, ['thorn_anchor_echo', 'solar_memory_echo'], [
+    pattern('thorn_anchor_echo', 700, 1180, 3, { kind: 'path', color: '#7ffcff' }, [
+      action('spread', 'parry', 'mimic_thorn_needles', 0.45, { count: 5, spread: 1.12, speed: 310, lifeMs: 2200, size: 8, targetRule: 'snapshot' }),
+      action('return', 'dodge', 'mimic_anchor_replay', 0.55, { speed: 220, returnAfterMs: 480, returnSpeed: 330, lifeMs: 2600, size: 13, targetRule: 'snapshot' }, 300)
+    ]),
+    pattern('solar_memory_echo', 760, 1280, 4, { kind: 'wall', color: '#b86cff', safeGap: 86 }, [
+      action('beam', 'dodge', 'mimic_sunline', 0.5, { length: 980, width: 13, activeMs: 320, targetRule: 'history_recent' }),
+      action('zone', 'reposition', 'mimic_memory_lane', 0.5, { shape: 'ordered_lanes', radius: 48, activeMs: 1200, pulseMs: 400, targetRule: 'history_three_stops' }, 260, 3)
+    ], { fullScreen: true })
+  ]),
+  profile('null_regent', '王庭终局', true, ['gravity_gate_final', 'anchor_echo_final', 'memory_tide_final'], [
+    pattern('gravity_gate_final', 940, 1200, 4, { kind: 'wall', color: '#b86cff', safeGap: 96 }, [
+      action('wall', 'reposition', 'regent_gravity_gate', 0.65, { direction: 'left', speed: 88, thickness: 36, gapSize: 96, activeMs: 4800, targetRule: 'lane' }),
+      action('zone', 'reposition', 'regent_gravity_pull', 0.35, { shape: 'half_field', radius: 280, activeMs: 900, pulseMs: 300, targetRule: 'edge_top', pullY: -72 }, 240, 3)
+    ], { fullScreen: true }),
+    pattern('anchor_echo_final', 900, 1120, 4, { kind: 'path', color: '#ff6b45' }, [
+      action('spread', 'parry', 'regent_anchor_first', 0.4, { count: 7, spread: 1.4, speed: 335, lifeMs: 2400, size: 8, targetRule: 'snapshot' }),
+      action('spread', 'dodge', 'regent_anchor_echo', 0.6, { count: 7, spread: 1.4, speed: 185, lifeMs: 3400, size: 14, targetRule: 'history_recent' }, 460)
+    ], { fullScreen: true }),
+    pattern('memory_tide_final', 960, 1380, 4, { kind: 'wall', color: '#b86cff', safeGap: 92 }, [
+      action('return', 'dodge', 'regent_reverse_tide', 0.45, { speed: 230, returnAfterMs: 520, returnSpeed: 330, lifeMs: 2800, size: 13, targetRule: 'history_oldest', reverseRecordedPath: true }),
+      action('curve', 'parry', 'regent_mirror_crown', 0.25, { speed: 275, angularVelocity: 0.76, lifeMs: 2600, size: 9, targetRule: 'history_recent', mirroredPair: true }, 260),
+      action('zone', 'reposition', 'regent_memory_floor', 0.3, { shape: 'ordered_lanes', radius: 50, activeMs: 1200, pulseMs: 400, targetRule: 'history_three_stops' }, 360, 3)
+    ], { fullScreen: true })
+  ], [
+    { minHealthRatio: 0.67, rotation: ['gravity_gate_final'] },
+    { minHealthRatio: 0.34, rotation: ['gravity_gate_final', 'anchor_echo_final'] },
+    { minHealthRatio: 0, rotation: ['gravity_gate_final', 'anchor_echo_final', 'memory_tide_final'] }
+  ])
+);
 export const HOSTILE_ATTACK_PROFILES = createHostileAttackRegistry(PROFILE_DEFINITIONS);
 
 export function getHostileAttackProfile(sourceOrId) {
