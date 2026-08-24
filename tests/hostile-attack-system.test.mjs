@@ -1123,6 +1123,29 @@ test('authored zone pull fields clamp displacement to 90 pixels per second', () 
   assertClose(oppositePlayer.y, 200);
 });
 
+test('authored zone pull integrates its active lifetime across frame partitions', () => {
+  const simulate = (parts) => {
+    const zone = spawnFixture(ATTACK_PRIMITIVE.ZONE, {
+      shape: 'circle', radius: 80, activeMs: 900, pulseMs: 300,
+      targetRule: 'snapshot', pullY: -78
+    }).entities[0];
+    const player = { x: 100, y: 200, width: 20, height: 20 };
+    const projectiles = [zone];
+    for (const deltaMs of parts) {
+      updateHostileAttackEntity(zone, deltaMs, player, [], {
+        sources: [], projectiles, timeState: {}
+      });
+    }
+    return player.y - 200;
+  };
+
+  const wholeFrame = simulate([1000]);
+  const tenFrames = simulate(Array.from({ length: 10 }, () => 100));
+
+  assertClose(wholeFrame, -70.2);
+  assertClose(tenFrames, -70.2);
+});
+
 test('authored cardinal and mirrored angle routing stays ID and damage atomic', () => {
   const cardinal = spawnFixture(ATTACK_PRIMITIVE.RADIAL, {
     speed: 100, count: 7, gapRadians: 0, cardinal: true, lifeMs: 1000, size: 8

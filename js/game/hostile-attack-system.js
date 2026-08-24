@@ -2940,12 +2940,26 @@ function updateAuthoredSpatialEffects(entity, frame) {
   }
 }
 
+function activeZoneForceMs(entity, startAgeMs, endAgeMs) {
+  const activeMs = boundedFinite(entity.activeMs, 1, 1, 10000);
+  return Math.max(0,
+    clamp(endAgeMs, 0, activeMs) - clamp(startAgeMs, 0, activeMs));
+}
+
 function applyAuthoredPlayerForces(entity, frame) {
   if (entity.primitive !== ATTACK_PRIMITIVE.ZONE
-    || !entity.collides
-    || !hostileAttackIntersectsRect(entity, frame.player)) return;
+    || entity.damageExhausted === true
+    || entity.remainingHits <= 0) return;
+  const collisionShapes = zoneCollisionShapes(entity).slice(0, MAX_COLLISION_SHAPES);
+  if (!hostileAttackIntersectsRect({ ...entity, collisionShapes }, frame.player)) return;
+  const forceMs = activeZoneForceMs(
+    entity,
+    frame.startAgeMs,
+    frame.startAgeMs + frame.deltaMs
+  );
+  if (forceMs <= 0) return;
   const forceY = clamp(finiteOr(entity.params.pullY, 0), -90, 90);
-  frame.player.y += forceY * frame.deltaMs / 1000;
+  frame.player.y += forceY * forceMs / 1000;
   const authoredPull = finiteOr(entity.params.pullOppositeCharge, 0);
   if (authoredPull <= 0) return;
   let charge = null;
@@ -2962,8 +2976,8 @@ function applyAuthoredPlayerForces(entity, frame) {
   }
   const direction = normalize({ x: -(charge?.vx ?? 0), y: -(charge?.vy ?? 0) });
   const magnitude = clamp(authoredPull, 0, 90);
-  frame.player.x += direction.x * magnitude * frame.deltaMs / 1000;
-  frame.player.y += direction.y * magnitude * frame.deltaMs / 1000;
+  frame.player.x += direction.x * magnitude * forceMs / 1000;
+  frame.player.y += direction.y * magnitude * forceMs / 1000;
 }
 
 function updateSpatialEntity(entity, durationMs, player, targets = [], runtime = {}) {
@@ -3010,6 +3024,7 @@ function updateSpatialEntity(entity, durationMs, player, targets = [], runtime =
     sources: Array.isArray(runtime.sources) ? runtime.sources : targets,
     projectiles: Array.isArray(runtime.projectiles) ? runtime.projectiles : [],
     player,
+    startAgeMs,
     deltaMs: durationMs,
     timeState: isRecord(runtime.timeState) ? runtime.timeState : {}
   };
