@@ -22,3 +22,12 @@ test('chapter 1 teaches charge/leaf/spore before the three-beat boss exam', () =
   ]);
   assert.deepEqual(HOSTILE_ATTACK_PROFILES.rhythm_gatekeeper.phases.map((phase) => phase.rotation.length), [1, 2, 3]);
 });
+
+test('chapter 2 teaches rings/pods/tethers before the afterimage boss exam', () => {
+  assertChapter([
+    ['bark_colossus', '年轮震荡', ['growth_rings'], ['reposition']],
+    ['rebirth_pod', '根爆遗蜕', ['death_pod'], ['parry', 'reposition']],
+    ['sap_caretaker', '树液牵引', ['sap_tether'], ['dodge']],
+    ['forest_guardian', '生命残像', ['present_crown', 'past_crown'], ['parry', 'dodge']]
+  ]);
+});

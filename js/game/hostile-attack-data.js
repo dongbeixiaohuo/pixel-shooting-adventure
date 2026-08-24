@@ -487,6 +487,37 @@ PROFILE_DEFINITIONS.push(
     { minHealthRatio: 0, rotation: ['needle_rain', 'vine_cross', 'thorn_wall'] }
   ])
 );
+PROFILE_DEFINITIONS.push(
+  profile('bark_colossus', '年轮震荡', false, ['growth_rings'], [
+    pattern('growth_rings', 760, 1350, 3, { kind: 'circle', color: '#b86cff' }, [
+      action('zone', 'reposition', 'growth_ring', 1, { shape: 'ring', radius: 46, radiusStep: 54, activeMs: 1350, pulseMs: 450, targetRule: 'current' }, 0, 3)
+    ])
+  ]),
+  profile('rebirth_pod', '根爆遗蜕', false, ['death_pod'], [
+    pattern('death_pod', 720, 300, 3, { kind: 'circle', color: '#a8ff70' }, [
+      action('attachment', 'parry', 'rebirth_seed', 0.2, { attachmentKind: 'pod', health: 18, armMs: 900, activeMs: 2200, radius: 18, targetRule: 'current', tag: 'rebirth_pod' }),
+      action('radial', 'reposition', 'root_cross', 0.8, { count: 4, gapRadians: 0, speed: 0, lifeMs: 700, size: 20, requiresAliveTag: 'rebirth_pod', targetRule: 'current', cardinal: true }, 900)
+    ], { trigger: { type: 'source_death' } })
+  ]),
+  profile('sap_caretaker', '树液牵引', false, ['sap_tether'], [
+    pattern('sap_tether', 700, 1200, 3, { kind: 'line', color: '#ff6b45' }, [
+      action('attachment', 'dodge', 'sap_tether_node', 0.25, { attachmentKind: 'tether', health: 16, armMs: 0, activeMs: 2600, radius: 13, targetRule: 'lowest_health_ally', tag: 'sap_tether' }),
+      action('beam', 'dodge', 'sap_damage_line', 0.75, { width: 14, activeMs: 2200, targetRule: 'lowest_health_ally', healPulseMs: 500, requiresAliveTag: 'sap_tether' })
+    ])
+  ]),
+  profile('forest_guardian', '生命残像', true, ['present_crown', 'past_crown'], [
+    pattern('present_crown', 820, 900, 3, { kind: 'cone', color: '#7ffcff' }, [
+      action('spread', 'parry', 'present_leaf_crown', 1, { count: 5, spread: 1.05, speed: 300, lifeMs: 2400, size: 9, targetRule: 'snapshot' })
+    ]),
+    pattern('past_crown', 900, 1180, 4, { kind: 'path', color: '#ff6b45' }, [
+      action('spread', 'parry', 'present_leaf_crown', 0.5, { count: 4, spread: 0.9, speed: 310, lifeMs: 2400, size: 9, targetRule: 'snapshot' }),
+      action('spread', 'dodge', 'afterimage_crown', 0.5, { count: 4, spread: 0.72, speed: 245, lifeMs: 2700, size: 12, targetRule: 'history_oldest', originRule: 'history_recent' }, 280)
+    ], { fullScreen: true })
+  ], [
+    { minHealthRatio: 0.5, rotation: ['present_crown'] },
+    { minHealthRatio: 0, rotation: ['present_crown', 'past_crown'] }
+  ])
+);
 export const HOSTILE_ATTACK_PROFILES = createHostileAttackRegistry(PROFILE_DEFINITIONS);
 
 export function getHostileAttackProfile(sourceOrId) {

@@ -3074,6 +3074,132 @@ test('source defeat cleans up its cast and schedules a deterministic detached de
   assert.equal(frame.projectiles.length, projectileCount);
 });
 
+test('chapter 2 source defeat starts death_pod and a pod destroyed before 900ms suppresses root_cross', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.rebirth_pod;
+  const source = sourceFor(profile, { id: 'chapter-two-rebirth-source' });
+  const frame = frameFor(source, { deltaMs: 0 });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  assert.equal(director.onSourceDefeated({
+    source,
+    projectiles: frame.projectiles,
+    sources: frame.sources
+  }), true);
+  assert.equal(director.detachedCasts.size, 1);
+  const detached = director.detachedCasts.get(source.id);
+  assert.equal(detached.detachedPatternId, 'death_pod');
+
+  frame.sources = [];
+  director.update(frame);
+  assert.equal(detached.attackState.phase, 'telegraph');
+  assert.equal(detached.attackState.patternId, 'death_pod');
+
+  frame.deltaMs = 720;
+  director.update(frame);
+  const pod = frame.projectiles.find((entity) => entity.visualKind === 'rebirth_seed');
+  assert.ok(pod);
+  assert.equal(pod.armMs, 900);
+  assert.equal(frame.projectiles.some((entity) => entity.visualKind === 'root_cross'), false);
+
+  updateHostileAttackEntity(pod, 899, frame.player, frame.sources, {
+    sources: frame.sources,
+    projectiles: frame.projectiles
+  });
+  frame.deltaMs = 899;
+  director.update(frame);
+  assert.equal(pod.armMs, 1);
+  assert.equal(pod.lifeMs, 1301);
+  assert.notEqual(pod.expired, true);
+  assert.equal(frame.projectiles.some((entity) => entity.visualKind === 'root_cross'), false);
+
+  pod.remainingHealth = 0;
+  updateHostileAttackEntity(pod, 0, frame.player, frame.sources, {
+    sources: frame.sources,
+    projectiles: frame.projectiles
+  });
+  director.onEntityRemoved(pod);
+  assert.equal(pod.expiredReason, 'attachment-destroyed');
+
+  frame.deltaMs = 1;
+  director.update(frame);
+  assert.deepEqual(detached.attackState.firedActionIndexes, [0, 1]);
+  assert.equal(frame.projectiles.some((entity) => entity.visualKind === 'root_cross'), false);
+});
+
+test('chapter 2 destroying sap_tether immediately stops its bound healing and beam collision', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.sap_caretaker;
+  const source = sourceFor(profile, { id: 'chapter-two-sap-source', damage: 20 });
+  const ally = {
+    id: 'chapter-two-sap-ally',
+    x: 500,
+    y: 300,
+    width: 20,
+    height: 20,
+    health: 20,
+    maxHealth: 100
+  };
+  const frame = frameFor(source, { deltaMs: 600, sources: [source, ally] });
+  const director = new HostileAttackDirector({
+    profileLookup: (candidate) => candidate === source ? profile : null,
+    logger: { warn() {} }
+  });
+
+  director.update(frame);
+  frame.deltaMs = 700;
+  director.update(frame);
+  const tether = frame.projectiles.find((entity) => entity.visualKind === 'sap_tether_node');
+  const beam = frame.projectiles.find((entity) => entity.visualKind === 'sap_damage_line');
+  assert.ok(tether);
+  assert.ok(beam);
+  assert.equal(tether.hostId, ally.id);
+  assert.equal(beam.targetEntityId, ally.id);
+  assert.equal(beam.castId, tether.castId);
+  const updateEncounterProjectiles = (deltaMs) => updateProjectiles(
+    frame.projectiles,
+    deltaMs,
+    frame.player,
+    {
+      targets: frame.sources,
+      timeState: {},
+      onExpire: (entity) => director.onEntityRemoved(entity)
+    }
+  );
+
+  ally.x += 40;
+  ally.y += 20;
+  updateEncounterProjectiles(500);
+  assert.deepEqual(
+    { x: tether.x + tether.width / 2, y: tether.y + tether.height / 2 },
+    { x: ally.x + ally.width / 2, y: ally.y + ally.height / 2 }
+  );
+  assert.deepEqual(
+    { x: beam.lineX2, y: beam.lineY2 },
+    { x: ally.x + ally.width / 2, y: ally.y + ally.height / 2 }
+  );
+  assert.equal(ally.health, 23);
+  assert.ok(beam.lifeMs > 500);
+  assert.ok(tether.lifeMs > 0);
+
+  tether.remainingHealth = 0;
+  updateEncounterProjectiles(0);
+  assert.equal(tether.expiredReason, 'attachment-destroyed');
+  const collisionImmediatelyAfterDestroy = beam.collides;
+  const collisionShapeCountImmediatelyAfterDestroy = beam.collisionShapes.length;
+
+  updateEncounterProjectiles(500);
+  assert.deepEqual({
+    collisionImmediatelyAfterDestroy,
+    collisionShapeCountImmediatelyAfterDestroy,
+    healthAfterNextPulse: ally.health,
+    collidesAfterNextPulse: beam.collides
+  }, {
+    collisionImmediatelyAfterDestroy: false,
+    collisionShapeCountImmediatelyAfterDestroy: 0,
+    healthAfterNextPulse: 23,
+    collidesAfterNextPulse: false
+  });
+});
+
 function changingIdDeathProfile(id) {
   const normal = definePattern({
     id: `${id}-normal`, telegraphMs: 550, recoverMs: 0, threatCost: 1, actions: [aimedAction()]
