@@ -18,6 +18,7 @@
     "build": "vite build",
     "dev": "vite",
     "qa:mobile": "node scripts/mobile-viewport-audit.mjs",
+    "qa:hostile-attacks": "node scripts/hostile-attack-browser-audit.mjs",
     "test": "node --test tests/*.test.mjs",
     "serve": "node server.mjs"
   },
