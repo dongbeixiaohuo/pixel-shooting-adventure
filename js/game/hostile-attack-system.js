@@ -3655,7 +3655,9 @@ export class HostileAttackDirector {
             || candidate.removed
             || candidate.expired
             || candidate.params?.requiresAliveTag !== tag) continue;
-          expireMissingRequiredTag(candidate);
+          if (!hasLiveRequiredTag(candidate, { projectiles })) {
+            expireMissingRequiredTag(candidate);
+          }
         }
       } catch {
         return;

@@ -4866,7 +4866,7 @@ test('live attachment tags permit actions, disappear on removal, cap at eight, a
   assert.deepEqual(source.attackState.liveTags, []);
 });
 
-test('tag removal synchronously fail-closes every same-cast dependent without splicing unrelated entities', () => {
+function createTagDependencyEncounter() {
   const projectiles = [];
   const spawnIntoEncounter = (primitive, params, state = {}) => {
     const fixture = spawnFixture(primitive, params, {
@@ -4877,7 +4877,17 @@ test('tag removal synchronously fail-closes every same-cast dependent without sp
     assert.equal(commitHostileSpawnReservation(fixture.entities), true);
     return fixture.entities[0];
   };
-  const anchor = spawnIntoEncounter(ATTACK_PRIMITIVE.ATTACHMENT, {
+
+  return { projectiles, spawnIntoEncounter };
+}
+
+test('tag removal keeps dependents until the last same-cast live provider is removed', () => {
+  const { projectiles, spawnIntoEncounter } = createTagDependencyEncounter();
+  const firstAnchor = spawnIntoEncounter(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'mine', health: 10, armMs: 0, activeMs: 1000, radius: 10,
+    tag: 'shared-anchor'
+  });
+  const secondAnchor = spawnIntoEncounter(ATTACK_PRIMITIVE.ATTACHMENT, {
     attachmentKind: 'mine', health: 10, armMs: 0, activeMs: 1000, radius: 10,
     tag: 'shared-anchor'
   });
@@ -4886,10 +4896,6 @@ test('tag removal synchronously fail-closes every same-cast dependent without sp
   }, { liveTags: ['shared-anchor'] });
   const dependentShot = spawnIntoEncounter(ATTACK_PRIMITIVE.AIMED, {
     speed: 300, lifeMs: 1000, size: 8, requiresAliveTag: 'shared-anchor'
-  }, { liveTags: ['shared-anchor'] });
-  const selfTaggedDependent = spawnIntoEncounter(ATTACK_PRIMITIVE.ATTACHMENT, {
-    attachmentKind: 'mine', health: 10, armMs: 0, activeMs: 1000, radius: 10,
-    tag: 'shared-anchor', requiresAliveTag: 'shared-anchor'
   }, { liveTags: ['shared-anchor'] });
   const foreignDependent = spawnIntoEncounter(ATTACK_PRIMITIVE.BEAM, {
     width: 12, activeMs: 1000, requiresAliveTag: 'shared-anchor'
@@ -4901,11 +4907,21 @@ test('tag removal synchronously fail-closes every same-cast dependent without sp
   const director = new HostileAttackDirector({ profileLookup: () => null, logger: { warn() {} } });
   const projectileCount = projectiles.length;
 
-  director.onEntityRemoved(anchor);
+  director.onEntityRemoved(firstAnchor);
 
   assert.equal(projectiles.length, projectileCount);
-  assert.equal(anchor.removed, true);
-  for (const dependent of [dependentBeam, dependentShot, selfTaggedDependent]) {
+  assert.equal(firstAnchor.removed, true);
+  for (const dependent of [dependentBeam, dependentShot]) {
+    assert.notEqual(dependent.expired, true);
+    assert.equal(dependent.collides, true);
+  }
+  assert.notDeepEqual(dependentBeam.collisionShapes, []);
+
+  director.onEntityRemoved(secondAnchor);
+
+  assert.equal(projectiles.length, projectileCount);
+  assert.equal(secondAnchor.removed, true);
+  for (const dependent of [dependentBeam, dependentShot]) {
     assert.equal(dependent.expired, true);
     assert.equal(dependent.expiredReason, 'required-alive-tag-missing');
     assert.equal(dependent.collides, false);
@@ -4916,8 +4932,90 @@ test('tag removal synchronously fail-closes every same-cast dependent without sp
   assert.notEqual(independent.expired, true);
   assert.equal(independent.collides, true);
 
-  director.onEntityRemoved(anchor);
+  director.onEntityRemoved(secondAnchor);
   assert.equal(projectiles.length, projectileCount);
+});
+
+test('expired, removed, zero-health, and foreign-cast providers cannot rescue a dependency', () => {
+  const invalidProviders = [
+    ['expired', (provider) => { provider.expired = true; }],
+    ['removed', (provider) => { provider.removed = true; }],
+    ['zero-health', (provider) => { provider.remainingHealth = 0; }],
+    ['foreign-cast', (provider) => { provider.castId = 'foreign-cast'; }]
+  ];
+
+  for (const [caseName, invalidateProvider] of invalidProviders) {
+    const { spawnIntoEncounter } = createTagDependencyEncounter();
+    const removedAnchor = spawnIntoEncounter(ATTACK_PRIMITIVE.ATTACHMENT, {
+      attachmentKind: 'mine', health: 10, armMs: 0, activeMs: 1000, radius: 10,
+      tag: 'shared-anchor'
+    });
+    const invalidProvider = spawnIntoEncounter(ATTACK_PRIMITIVE.ATTACHMENT, {
+      attachmentKind: 'mine', health: 10, armMs: 0, activeMs: 1000, radius: 10,
+      tag: 'shared-anchor'
+    });
+    const dependent = spawnIntoEncounter(ATTACK_PRIMITIVE.BEAM, {
+      width: 12, activeMs: 1000, requiresAliveTag: 'shared-anchor'
+    }, { liveTags: ['shared-anchor'] });
+    invalidateProvider(invalidProvider);
+
+    new HostileAttackDirector().onEntityRemoved(removedAnchor);
+
+    assert.equal(dependent.expired, true, caseName);
+    assert.equal(dependent.collides, false, caseName);
+    assert.deepEqual(dependent.collisionShapes, [], caseName);
+  }
+});
+
+test('tag removal fail-closes only dependents requiring the tag that lost its last provider', () => {
+  const { projectiles, spawnIntoEncounter } = createTagDependencyEncounter();
+  const firstAnchor = spawnIntoEncounter(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'mine', health: 10, armMs: 0, activeMs: 1000, radius: 10,
+    tag: 'first-anchor'
+  });
+  const secondAnchor = spawnIntoEncounter(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'mine', health: 10, armMs: 0, activeMs: 1000, radius: 10,
+    tag: 'second-anchor'
+  });
+  const firstDependent = spawnIntoEncounter(ATTACK_PRIMITIVE.BEAM, {
+    width: 12, activeMs: 1000, requiresAliveTag: 'first-anchor'
+  }, { liveTags: ['first-anchor', 'second-anchor'] });
+  const secondDependent = spawnIntoEncounter(ATTACK_PRIMITIVE.BEAM, {
+    width: 12, activeMs: 1000, requiresAliveTag: 'second-anchor'
+  }, { liveTags: ['first-anchor', 'second-anchor'] });
+  const director = new HostileAttackDirector();
+  const projectileCount = projectiles.length;
+
+  director.onEntityRemoved(firstAnchor);
+
+  assert.equal(firstDependent.expired, true);
+  assert.notEqual(secondDependent.expired, true);
+  assert.equal(secondDependent.collides, true);
+
+  director.onEntityRemoved(secondAnchor);
+
+  assert.equal(secondDependent.expired, true);
+  assert.equal(secondDependent.collides, false);
+  assert.deepEqual(secondDependent.collisionShapes, []);
+  assert.equal(projectiles.length, projectileCount);
+});
+
+test('a tagged dependent attachment cannot satisfy its own alive-tag requirement', () => {
+  const { spawnIntoEncounter } = createTagDependencyEncounter();
+  const anchor = spawnIntoEncounter(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'mine', health: 10, armMs: 0, activeMs: 1000, radius: 10,
+    tag: 'shared-anchor'
+  });
+  const selfTaggedDependent = spawnIntoEncounter(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'mine', health: 10, armMs: 0, activeMs: 1000, radius: 10,
+    tag: 'shared-anchor', requiresAliveTag: 'shared-anchor'
+  }, { liveTags: ['shared-anchor'] });
+
+  new HostileAttackDirector().onEntityRemoved(anchor);
+
+  assert.equal(selfTaggedDependent.expired, true);
+  assert.equal(selfTaggedDependent.collides, false);
+  assert.deepEqual(selfTaggedDependent.collisionShapes, []);
 });
 
 test('moving walls always expose the exact two rectangles around a safe gap', () => {
