@@ -24,6 +24,7 @@ const {
   HostileAttackDirector,
   HostileThreatBudget,
   MAX_HOSTILE_ATTACK_ENTITIES,
+  hostileAttackIntersectsRect,
   isFiniteHostileEntity,
   resolveAuthoredTarget,
   spawnHostileActionEntities,
@@ -6891,6 +6892,186 @@ test('task 5 walls expose the planned repeat-hit cadence', () => {
   assert.equal(wall.consumeOnHit, false);
   assert.equal(wall.remainingHits, 5);
   assert.equal(wall.hitCooldownMs, 620);
+});
+
+test('chapter 8 walls keep every player-sized gap safe until crossing either edge by one pixel', () => {
+  const priorGap = 214;
+  const wallCases = [
+    ['fault_ram', 'ram_wall'],
+    ['gate_bastion', 'three_gates'],
+    ['atlas_gatekeeper', 'advancing_gate'],
+    ['atlas_gatekeeper', 'return_gate']
+  ];
+
+  for (const [profileId, patternId] of wallCases) {
+    const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES[profileId];
+    const pattern = profile.patterns[patternId];
+    const action = pattern.actions.find((candidate) => candidate.primitive === ATTACK_PRIMITIVE.WALL);
+    const source = sourceFor(profile, { id: `${profileId}-source` });
+    const projectiles = patternId === 'return_gate' ? [{
+      hostileAttack: true,
+      primitive: ATTACK_PRIMITIVE.WALL,
+      sourceId: source.id,
+      castId: 'prior-gate',
+      direction: 'left',
+      gapCenter: priorGap,
+      removed: false,
+      expired: false
+    }] : [];
+    const entities = spawnHostileActionEntities({
+      source,
+      profile,
+      pattern,
+      action,
+      actionIndex: pattern.actions.indexOf(action),
+      state: { castId: `${profileId}-${patternId}`, targetSnapshot: { x: 310, y: 270 }, history: [] },
+      frame: { player: { x: 300, y: 260, width: 20, height: 20 }, sources: [source], projectiles },
+      targetResolution: patternId === 'three_gates' ? {
+        rawSnapshot: { x: priorGap, y: 270 },
+        lockedTargets: [{ x: priorGap, y: 270 }]
+      } : undefined,
+      allocateEntityId: (() => {
+        let id = 0;
+        return () => `${profileId}-${patternId}-${++id}`;
+      })()
+    });
+
+    assert.equal(entities.length, action.params.wallCount ?? 1, `${profileId}.${patternId} count`);
+    for (const wall of entities) {
+      assert.ok(wall.gapSize >= 64, `${profileId}.${patternId} gapSize`);
+      const horizontalMotion = wall.direction === 'left' || wall.direction === 'right';
+      const gapStart = wall.gapCenter - wall.gapSize / 2;
+      const gapEnd = wall.gapCenter + wall.gapSize / 2;
+      const [beforeGap, afterGap] = wall.collisionShapes;
+      const collisionGap = horizontalMotion
+        ? afterGap.y - (beforeGap.y + beforeGap.height)
+        : afterGap.x - (beforeGap.x + beforeGap.width);
+      assert.equal(collisionGap, wall.gapSize, `${profileId}.${patternId} collision gap`);
+
+      const playerSize = 20;
+      const centered = horizontalMotion
+        ? { x: wall.x, y: wall.gapCenter - playerSize / 2, width: playerSize, height: playerSize }
+        : { x: wall.gapCenter - playerSize / 2, y: wall.y, width: playerSize, height: playerSize };
+      const beforeBoundary = horizontalMotion
+        ? { ...centered, y: gapStart }
+        : { ...centered, x: gapStart };
+      const beforeEdge = horizontalMotion
+        ? { ...centered, y: gapStart - 1 }
+        : { ...centered, x: gapStart - 1 };
+      const afterBoundary = horizontalMotion
+        ? { ...centered, y: gapEnd - playerSize }
+        : { ...centered, x: gapEnd - playerSize };
+      const afterEdge = horizontalMotion
+        ? { ...centered, y: gapEnd - playerSize + 1 }
+        : { ...centered, x: gapEnd - playerSize + 1 };
+      assert.equal(hostileAttackIntersectsRect(wall, centered), false, `${profileId}.${patternId} centered`);
+      assert.equal(hostileAttackIntersectsRect(wall, beforeBoundary), false, `${profileId}.${patternId} before boundary`);
+      assert.equal(hostileAttackIntersectsRect(wall, beforeEdge), true, `${profileId}.${patternId} before edge`);
+      assert.equal(hostileAttackIntersectsRect(wall, afterBoundary), false, `${profileId}.${patternId} after boundary`);
+      assert.equal(hostileAttackIntersectsRect(wall, afterEdge), true, `${profileId}.${patternId} after edge`);
+    }
+    if (patternId === 'three_gates') {
+      assert.deepEqual(
+        entities.map((wall) => wall.gapCenter),
+        Array(3).fill(priorGap),
+        'fixedOpenLane shares the prior gap'
+      );
+    }
+    if (patternId === 'return_gate') {
+      assert.equal(entities[0].gapCenter, 600 - priorGap, 'invertPreviousGap uses the newest prior gap');
+    }
+    cancelHostileSpawnReservation(entities);
+  }
+});
+
+test('chapter 8 gap shots and lasers use the same live wall gap selected for the cast', () => {
+  const priorGap = 214;
+  const openWall = {
+    hostileAttack: true,
+    primitive: ATTACK_PRIMITIVE.WALL,
+    sourceId: 'prior-source',
+    castId: 'prior-cast',
+    gapCenter: priorGap,
+    removed: false,
+    expired: false
+  };
+  const cases = [
+    ['lattice_marksman', 'gap_shot'],
+    ['atlas_gatekeeper', 'gap_laser']
+  ];
+
+  for (const [profileId, patternId] of cases) {
+    const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES[profileId];
+    const pattern = profile.patterns[patternId];
+    const source = sourceFor(profile, { id: `${profileId}-source` });
+    for (const [actionIndex, action] of pattern.actions.entries()) {
+      const projectiles = [openWall];
+      const entities = spawnHostileActionEntities({
+        source,
+        profile,
+        pattern,
+        action,
+        actionIndex,
+        state: { castId: `${profileId}-${actionIndex}`, targetSnapshot: { x: 110, y: 210 }, history: [] },
+        frame: { player: { x: 100, y: 200, width: 20, height: 20 }, sources: [source], projectiles },
+        allocateEntityId: () => `${profileId}-${actionIndex}`
+      });
+      assert.ok(entities.length > 0, `${profileId}.${patternId}.${actionIndex}`);
+      assert.ok(entities.every((entity) => entity.targetSnapshot.y === priorGap), `${profileId}.${patternId}.${actionIndex}`);
+      cancelHostileSpawnReservation(entities);
+    }
+  }
+});
+
+test('chapter 8 full-screen wall reservation makes a second source wait atomically and cast after release', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.fault_ram;
+  const first = sourceFor(profile, { id: 'fault-first' });
+  const second = sourceFor(profile, { id: 'fault-second' });
+  const frame = frameFor(first, { deltaMs: 600, sources: [first, second], projectiles: [] });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  assert.equal(first.attackState.phase, 'telegraph');
+  assert.equal(second.attackState.phase, 'cooldown');
+  assert.equal(second.attackState.castId, null);
+  assert.deepEqual(second.attackTelegraphs, []);
+  assert.equal(frame.projectiles.length, 0);
+  assert.equal(director.budget.reservations.size, 1);
+  assert.deepEqual([...director.budget.reservations.keys()], [first.attackState.castId]);
+  assert.equal(director.budget.fullScreenCastId, first.attackState.castId);
+
+  frame.deltaMs = 740;
+  director.update(frame);
+  const activeWall = frame.projectiles.find((entity) => entity.sourceId === first.id && entity.primitive === ATTACK_PRIMITIVE.WALL);
+  assert.ok(activeWall);
+  assert.equal(second.attackState.phase, 'cooldown');
+  assert.equal(second.attackState.castId, null);
+  assert.deepEqual(second.attackTelegraphs, []);
+  assert.equal(frame.projectiles.some((entity) => entity.sourceId === second.id), false);
+  assert.equal(director.budget.reservations.size, 1);
+
+  activeWall.removed = true;
+  director.onEntityRemoved(activeWall);
+  frame.projectiles.splice(frame.projectiles.indexOf(activeWall), 1);
+  frame.deltaMs = 240;
+  director.update(frame);
+  assert.equal(first.attackState.phase, 'recover');
+  assert.equal(second.attackState.phase, 'cooldown');
+  assert.deepEqual(second.attackTelegraphs, []);
+
+  frame.deltaMs = 1250;
+  director.update(frame);
+  assert.equal(first.attackState.phase, 'cooldown');
+  assert.equal(second.attackState.phase, 'cooldown');
+  assert.equal(director.budget.reservations.size, 0);
+
+  frame.deltaMs = 0;
+  director.update(frame);
+  assert.equal(second.attackState.phase, 'telegraph');
+  assert.equal(second.attackTelegraphs.length, 1);
+  assert.equal(director.budget.reservations.size, 1);
+  assert.deepEqual([...director.budget.reservations.keys()], [second.attackState.castId]);
+  assert.equal(director.budget.fullScreenCastId, second.attackState.castId);
 });
 
 test('task 5 charge rejects non-array trails without throwing', () => {

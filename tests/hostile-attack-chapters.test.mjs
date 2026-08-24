@@ -203,3 +203,99 @@ test('chapter 7 teaches north pull/south return/polar split before the twin-star
     }
   ]);
 });
+
+test('chapter 8 teaches push walls/gates/gap shots before Atlas moves the whole gate', () => {
+  assertChapter([
+    ['fault_ram', '推墙冲城', ['ram_wall'], ['dodge', 'reposition']],
+    ['gate_bastion', '三轨落闸', ['three_gates'], ['reposition']],
+    ['lattice_marksman', '穿隙测距', ['gap_shot'], ['parry']],
+    ['atlas_gatekeeper', '移动城门', ['advancing_gate', 'gap_laser', 'return_gate'], ['parry', 'dodge', 'reposition']]
+  ]);
+});
+
+test('chapter 8 profiles preserve every authored timing, phase, gap, follow, and inversion parameter', () => {
+  const profileContract = (profileId) => {
+    const profile = HOSTILE_ATTACK_PROFILES[profileId];
+    assert.ok(profile, profileId);
+    return {
+      boss: profile.boss,
+      initialCooldownMs: profile.initialCooldownMs,
+      phases: profile.phases,
+      patterns: profile.rotation.map((patternId) => {
+        const pattern = profile.patterns[patternId];
+        return {
+          id: pattern.id,
+          telegraphMs: pattern.telegraphMs,
+          repeatTelegraphScale: pattern.repeatTelegraphScale,
+          recoverMs: pattern.recoverMs,
+          threatCost: pattern.threatCost,
+          fullScreen: pattern.fullScreen,
+          trigger: pattern.trigger,
+          telegraph: pattern.telegraph,
+          actions: pattern.actions
+        };
+      })
+    };
+  };
+  const authoredAction = (primitive, counterKind, visualKind, damageShare, params, atMs = 0) => ({
+    atMs, primitive, counterKind, visualKind, damageShare, maxHits: 1, params
+  });
+  const authoredPattern = (id, telegraphMs, recoverMs, threatCost, fullScreen, telegraph, actions) => ({
+    id, telegraphMs, repeatTelegraphScale: 0.75, recoverMs, threatCost, fullScreen,
+    trigger: { type: 'cooldown' }, telegraph, actions
+  });
+
+  assert.deepEqual(profileContract('fault_ram'), {
+    boss: false, initialCooldownMs: 600, phases: [],
+    patterns: [authoredPattern('ram_wall', 740, 1250, 4, true,
+      { kind: 'wall', color: '#b86cff', safeGap: 72 }, [
+        authoredAction('wall', 'reposition', 'short_fault_wall', 0.35,
+          { direction: 'left', speed: 105, thickness: 30, gapSize: 72, activeMs: 3600, targetRule: 'lane', attachedToSource: true }),
+        authoredAction('charge', 'dodge', 'fault_ram_body', 0.65,
+          { speed: 350, durationMs: 720, width: 34, targetRule: 'snapshot', followWall: true }, 240)
+      ])]
+  });
+  assert.deepEqual(profileContract('gate_bastion'), {
+    boss: false, initialCooldownMs: 600, phases: [],
+    patterns: [authoredPattern('three_gates', 760, 1460, 4, true,
+      { kind: 'wall', color: '#b86cff', safeGap: 76 }, [
+        authoredAction('wall', 'reposition', 'three_lane_gates', 1,
+          { direction: 'down', speed: 88, thickness: 28, gapSize: 76, activeMs: 4200, targetRule: 'lane', wallCount: 3, fixedOpenLane: true })
+      ])]
+  });
+  assert.deepEqual(profileContract('lattice_marksman'), {
+    boss: false, initialCooldownMs: 600, phases: [],
+    patterns: [authoredPattern('gap_shot', 560, 900, 1, false,
+      { kind: 'line', color: '#7ffcff' }, [
+        authoredAction('aimed', 'parry', 'hollow_lattice_piercer', 1,
+          { speed: 410, lifeMs: 2200, size: 8, targetRule: 'lane', requireOpenWallGap: true, pierce: 2 })
+      ])]
+  });
+  assert.deepEqual(profileContract('atlas_gatekeeper'), {
+    boss: true, initialCooldownMs: 600,
+    phases: [
+      { minHealthRatio: 0.67, rotation: ['advancing_gate'] },
+      { minHealthRatio: 0.34, rotation: ['advancing_gate', 'gap_laser'] },
+      { minHealthRatio: 0, rotation: ['advancing_gate', 'gap_laser', 'return_gate'] }
+    ],
+    patterns: [
+      authoredPattern('advancing_gate', 900, 1120, 4, true,
+        { kind: 'wall', color: '#b86cff', safeGap: 86 }, [
+          authoredAction('wall', 'reposition', 'atlas_advancing_gate', 1,
+            { direction: 'left', speed: 82, thickness: 38, gapSize: 86, activeMs: 5200, targetRule: 'lane' })
+        ]),
+      authoredPattern('gap_laser', 820, 900, 3, false,
+        { kind: 'line', color: '#ff6b45' }, [
+          authoredAction('aimed', 'parry', 'atlas_gap_marker', 0.25,
+            { speed: 360, lifeMs: 1800, size: 8, targetRule: 'lane', requireOpenWallGap: true }),
+          authoredAction('beam', 'dodge', 'atlas_gap_laser', 0.75,
+            { length: 980, width: 15, activeMs: 360, targetRule: 'lane', requireOpenWallGap: true }, 280)
+        ]),
+      authoredPattern('return_gate', 940, 1320, 4, true,
+        { kind: 'wall', color: '#b86cff', safeGap: 92 }, [
+          authoredAction('wall', 'reposition', 'atlas_return_gate', 1,
+            { direction: 'right', speed: 112, thickness: 34, gapSize: 92, activeMs: 4300, targetRule: 'lane', invertPreviousGap: true })
+        ])
+    ]
+  });
+});

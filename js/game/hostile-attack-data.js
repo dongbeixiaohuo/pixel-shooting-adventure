@@ -690,6 +690,40 @@ PROFILE_DEFINITIONS.push(
     { minHealthRatio: 0, rotation: ['north_tide', 'south_tide', 'crossing_stars'] }
   ])
 );
+PROFILE_DEFINITIONS.push(
+  profile('fault_ram', '推墙冲城', false, ['ram_wall'], [
+    pattern('ram_wall', 740, 1250, 4, { kind: 'wall', color: '#b86cff', safeGap: 72 }, [
+      action('wall', 'reposition', 'short_fault_wall', 0.35, { direction: 'left', speed: 105, thickness: 30, gapSize: 72, activeMs: 3600, targetRule: 'lane', attachedToSource: true }),
+      action('charge', 'dodge', 'fault_ram_body', 0.65, { speed: 350, durationMs: 720, width: 34, targetRule: 'snapshot', followWall: true }, 240)
+    ], { fullScreen: true })
+  ]),
+  profile('gate_bastion', '三轨落闸', false, ['three_gates'], [
+    pattern('three_gates', 760, 1460, 4, { kind: 'wall', color: '#b86cff', safeGap: 76 }, [
+      action('wall', 'reposition', 'three_lane_gates', 1, { direction: 'down', speed: 88, thickness: 28, gapSize: 76, activeMs: 4200, targetRule: 'lane', wallCount: 3, fixedOpenLane: true })
+    ], { fullScreen: true })
+  ]),
+  profile('lattice_marksman', '穿隙测距', false, ['gap_shot'], [
+    pattern('gap_shot', 560, 900, 1, { kind: 'line', color: '#7ffcff' }, [
+      action('aimed', 'parry', 'hollow_lattice_piercer', 1, { speed: 410, lifeMs: 2200, size: 8, targetRule: 'lane', requireOpenWallGap: true, pierce: 2 })
+    ])
+  ]),
+  profile('atlas_gatekeeper', '移动城门', true, ['advancing_gate', 'gap_laser', 'return_gate'], [
+    pattern('advancing_gate', 900, 1120, 4, { kind: 'wall', color: '#b86cff', safeGap: 86 }, [
+      action('wall', 'reposition', 'atlas_advancing_gate', 1, { direction: 'left', speed: 82, thickness: 38, gapSize: 86, activeMs: 5200, targetRule: 'lane' })
+    ], { fullScreen: true }),
+    pattern('gap_laser', 820, 900, 3, { kind: 'line', color: '#ff6b45' }, [
+      action('aimed', 'parry', 'atlas_gap_marker', 0.25, { speed: 360, lifeMs: 1800, size: 8, targetRule: 'lane', requireOpenWallGap: true }),
+      action('beam', 'dodge', 'atlas_gap_laser', 0.75, { length: 980, width: 15, activeMs: 360, targetRule: 'lane', requireOpenWallGap: true }, 280)
+    ]),
+    pattern('return_gate', 940, 1320, 4, { kind: 'wall', color: '#b86cff', safeGap: 92 }, [
+      action('wall', 'reposition', 'atlas_return_gate', 1, { direction: 'right', speed: 112, thickness: 34, gapSize: 92, activeMs: 4300, targetRule: 'lane', invertPreviousGap: true })
+    ], { fullScreen: true })
+  ], [
+    { minHealthRatio: 0.67, rotation: ['advancing_gate'] },
+    { minHealthRatio: 0.34, rotation: ['advancing_gate', 'gap_laser'] },
+    { minHealthRatio: 0, rotation: ['advancing_gate', 'gap_laser', 'return_gate'] }
+  ])
+);
 export const HOSTILE_ATTACK_PROFILES = createHostileAttackRegistry(PROFILE_DEFINITIONS);
 
 export function getHostileAttackProfile(sourceOrId) {

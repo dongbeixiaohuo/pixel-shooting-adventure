@@ -6,6 +6,11 @@ import {
   COUNTER_VISUALS,
   HostileProjectileRenderer
 } from '../js/game/hostile-projectile-renderer.js';
+import { HOSTILE_ATTACK_PROFILES } from '../js/game/hostile-attack-data.js';
+import {
+  cancelHostileSpawnReservation,
+  spawnHostileActionEntities
+} from '../js/game/hostile-attack-system.js';
 
 const BASE_ATTACK = Object.freeze({
   hostileAttack: true,
@@ -237,6 +242,62 @@ test('beam, zone, wall, attachment and ordinary projectile render from collision
     ...BASE_ATTACK, primitive: 'attachment', centerX: 130, centerY: 150, radius: 18
   }), true);
   assert.ok(attachment.paths.some((path) => path.closed && path.points.length === 4), 'attachment is a diamond');
+});
+
+test('chapter 8 renders every wall from the exact two collision rectangles around its authored gap', () => {
+  const wallCases = [
+    ['fault_ram', 'ram_wall'],
+    ['gate_bastion', 'three_gates'],
+    ['atlas_gatekeeper', 'advancing_gate'],
+    ['atlas_gatekeeper', 'return_gate']
+  ];
+
+  for (const [profileId, patternId] of wallCases) {
+    const profile = HOSTILE_ATTACK_PROFILES[profileId];
+    const pattern = profile.patterns[patternId];
+    const action = pattern.actions.find((candidate) => candidate.primitive === 'wall');
+    const source = { id: `${profileId}-source`, x: 700, y: 260, width: 40, height: 40, damage: 20 };
+    const projectiles = patternId === 'return_gate' ? [{
+      hostileAttack: true,
+      primitive: 'wall',
+      sourceId: source.id,
+      gapCenter: 214,
+      removed: false,
+      expired: false
+    }] : [];
+    let nextId = 0;
+    const walls = spawnHostileActionEntities({
+      source,
+      profile,
+      pattern,
+      action,
+      actionIndex: pattern.actions.indexOf(action),
+      state: { castId: `${profileId}-${patternId}`, targetSnapshot: { x: 310, y: 270 }, history: [] },
+      frame: {
+        player: { x: 300, y: 260, width: 20, height: 20 },
+        sources: [source],
+        projectiles
+      },
+      allocateEntityId: () => `${profileId}-${patternId}-${++nextId}`
+    });
+
+    for (const wall of walls) {
+      const recorder = createRecordingContext();
+      assert.equal(new HostileProjectileRenderer(recorder.ctx).drawAttack(wall), true, `${profileId}.${patternId}`);
+      assert.deepEqual(
+        recorder.fillRects.map(({ x, y, width, height }) => ({ x, y, width, height })),
+        wall.collisionShapes.map(({ x, y, width, height }) => ({ x, y, width, height })),
+        `${profileId}.${patternId} visible wall geometry`
+      );
+      const horizontalMotion = wall.direction === 'left' || wall.direction === 'right';
+      const [beforeGap, afterGap] = recorder.fillRects;
+      const visibleGap = horizontalMotion
+        ? afterGap.y - (beforeGap.y + beforeGap.height)
+        : afterGap.x - (beforeGap.x + beforeGap.width);
+      assert.equal(visibleGap, wall.gapSize, `${profileId}.${patternId} visible gap`);
+    }
+    cancelHostileSpawnReservation(walls);
+  }
 });
 
 test('all eight visual hash variants remain inside the projectile rectangle', () => {
