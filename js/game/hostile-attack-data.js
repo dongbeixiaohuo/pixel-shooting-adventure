@@ -617,6 +617,42 @@ PROFILE_DEFINITIONS.push(
     { minHealthRatio: 0, rotation: ['seven_lines', 'delayed_replay'] }
   ])
 );
+PROFILE_DEFINITIONS.push(
+  profile('memory_fry', '迟影追游', false, ['delayed_swim'], [
+    pattern('delayed_swim', 620, 1150, 2, { kind: 'path', color: '#ff6b45' }, [
+      action('charge', 'dodge', 'memory_route_charge', 1, { speed: 320, durationMs: 760, width: 24, targetRule: 'history_oldest', pathRule: 'recorded_player_segment' })
+    ])
+  ]),
+  profile('recall_scribe', '三刻回忆弹', false, ['three_stops'], [
+    pattern('three_stops', 580, 1080, 2, { kind: 'line', color: '#7ffcff' }, [
+      action('aimed', 'parry', 'oldest_memory_bolt', 0.34, { speed: 265, lifeMs: 2600, size: 9, targetRule: 'history_three_stops', historyIndex: 0 }),
+      action('aimed', 'parry', 'middle_memory_bolt', 0.33, { speed: 285, lifeMs: 2400, size: 9, targetRule: 'history_three_stops', historyIndex: 1 }, 180),
+      action('aimed', 'parry', 'recent_memory_bolt', 0.33, { speed: 305, lifeMs: 2200, size: 9, targetRule: 'history_three_stops', historyIndex: 2 }, 360)
+    ])
+  ]),
+  profile('archive_maw', '路径封存', false, ['archive_route'], [
+    pattern('archive_route', 740, 1480, 3, { kind: 'path', color: '#b86cff' }, [
+      action('attachment', 'reposition', 'memory_route_mines', 0.25, { attachmentKind: 'mine', health: 10, armMs: 450, activeMs: 2800, radius: 14, targetRule: 'history_three_stops', spawnAtEachHistoryPoint: true, tag: 'archive_route' }),
+      action('zone', 'reposition', 'ordered_memory_blast', 0.75, { shape: 'circle', radius: 42, activeMs: 1200, pulseMs: 400, orderFromHistory: true, requiresAliveTag: 'archive_route', targetRule: 'history_three_stops' }, 450, 3)
+    ])
+  ]),
+  profile('mnemosyne', '潮汐回卷', true, ['record_tide', 'reverse_tide', 'mirror_tide'], [
+    pattern('record_tide', 800, 820, 3, { kind: 'path', color: '#7ffcff' }, [
+      action('spread', 'parry', 'recording_wave', 1, { count: 5, spread: 1.12, speed: 235, lifeMs: 2800, size: 9, targetRule: 'history_recent', recordPath: true })
+    ]),
+    pattern('reverse_tide', 880, 1040, 3, { kind: 'path', color: '#ff6b45' }, [
+      action('return', 'dodge', 'reverse_memory_wave', 1, { speed: 220, returnAfterMs: 520, returnSpeed: 310, lifeMs: 2600, size: 13, targetRule: 'history_oldest', reverseRecordedPath: true })
+    ]),
+    pattern('mirror_tide', 940, 1320, 4, { kind: 'wall', color: '#b86cff', safeGap: 88 }, [
+      action('spread', 'parry', 'memory_mirror_wave', 0.45, { count: 6, spread: 1.35, speed: 250, lifeMs: 2800, size: 9, targetRule: 'history_recent', mirrorX: true }),
+      action('zone', 'reposition', 'tidal_memory_floor', 0.55, { shape: 'ordered_lanes', radius: 54, activeMs: 1500, pulseMs: 500, targetRule: 'history_three_stops' }, 260, 3)
+    ], { fullScreen: true })
+  ], [
+    { minHealthRatio: 0.67, rotation: ['record_tide'] },
+    { minHealthRatio: 0.34, rotation: ['record_tide', 'reverse_tide'] },
+    { minHealthRatio: 0, rotation: ['record_tide', 'reverse_tide', 'mirror_tide'] }
+  ])
+);
 export const HOSTILE_ATTACK_PROFILES = createHostileAttackRegistry(PROFILE_DEFINITIONS);
 
 export function getHostileAttackProfile(sourceOrId) {

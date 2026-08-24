@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ATTACK_PRIMITIVE, COUNTER_KIND, defineAction } from '../js/game/hostile-attack-data.js';
+import { ATTACK_PRIMITIVE, COUNTER_KIND, HOSTILE_ATTACK_PROFILES, defineAction } from '../js/game/hostile-attack-data.js';
 import * as hostileAttackSystem from '../js/game/hostile-attack-system.js';
 import { updateGems, updateProjectiles } from '../js/game/motion-system.js';
 
@@ -390,4 +390,45 @@ test('boss transition fade neither moves nor collides and expires at zero', () =
   assert.equal(reasons.length, 1);
   assert.equal(reasons[0][0], entity);
   assert.equal(reasons[0][1], 'boss-phase-transition');
+});
+
+test('chapter 6 recorded and reverse tide paths are independent point-for-point copies', () => {
+  const history = Array.from({ length: 8 }, (_, index) => ({ x: 40 + index * 30, y: 60 + index * 20 }));
+  const before = structuredClone(history);
+  const profile = HOSTILE_ATTACK_PROFILES.mnemosyne;
+  const state = { castId: 'memory-tide-cast', targetSnapshot: { x: 110, y: 210 }, history };
+  const frame = { projectiles: [] };
+  let nextEntityId = 1;
+  const spawn = (patternId) => {
+    const pattern = profile.patterns[patternId];
+    return hostileAttackSystem.spawnHostileActionEntities({
+      source: { id: 'mnemosyne-source', x: 700, y: 260, w: 40, h: 40, damage: 100 },
+      profile,
+      pattern,
+      action: pattern.actions[0],
+      actionIndex: 0,
+      state,
+      frame,
+      allocateEntityId: () => nextEntityId++
+    });
+  };
+
+  const recorded = spawn('record_tide');
+  const reversed = spawn('reverse_tide');
+  assert.deepEqual(recorded[0].path, before);
+  assert.deepEqual(reversed[0].path, before.toReversed());
+  assert.deepEqual(history, before);
+  assert.notEqual(recorded[0].path, history);
+  assert.notEqual(reversed[0].path, recorded[0].path);
+  for (let index = 0; index < history.length; index += 1) {
+    assert.notEqual(recorded[0].path[index], history[index]);
+    assert.notEqual(reversed[0].path[index], history[history.length - 1 - index]);
+  }
+  for (let entityIndex = 0; entityIndex < recorded.length; entityIndex += 1) {
+    if (entityIndex > 0) assert.notEqual(recorded[entityIndex].path, recorded[0].path);
+    for (let pointIndex = 0; pointIndex < history.length; pointIndex += 1) {
+      assert.notEqual(recorded[entityIndex].path[pointIndex], history[pointIndex]);
+      if (entityIndex > 0) assert.notEqual(recorded[entityIndex].path[pointIndex], recorded[0].path[pointIndex]);
+    }
+  }
 });

@@ -62,3 +62,49 @@ test('chapter 5 teaches tracks/double-speed spears/tethers before the seven-anch
     { minHealthRatio: 0, rotation: ['seven_lines', 'delayed_replay'] }
   ]);
 });
+
+test('chapter 6 teaches recorded movement/stops/routes before the reverse-tide boss exam', () => {
+  assertChapter([
+    ['memory_fry', '迟影追游', ['delayed_swim'], ['dodge']],
+    ['recall_scribe', '三刻回忆弹', ['three_stops'], ['parry']],
+    ['archive_maw', '路径封存', ['archive_route'], ['reposition']],
+    ['mnemosyne', '潮汐回卷', ['record_tide', 'reverse_tide', 'mirror_tide'], ['parry', 'dodge', 'reposition']]
+  ]);
+  assert.deepEqual(HOSTILE_ATTACK_PROFILES.mnemosyne.phases, [
+    { minHealthRatio: 0.67, rotation: ['record_tide'] },
+    { minHealthRatio: 0.34, rotation: ['record_tide', 'reverse_tide'] },
+    { minHealthRatio: 0, rotation: ['record_tide', 'reverse_tide', 'mirror_tide'] }
+  ]);
+  assert.deepEqual(HOSTILE_ATTACK_PROFILES.memory_fry.patterns.delayed_swim.actions[0].params, {
+    speed: 320, durationMs: 760, width: 24,
+    targetRule: 'history_oldest', pathRule: 'recorded_player_segment'
+  });
+  assert.deepEqual(
+    HOSTILE_ATTACK_PROFILES.recall_scribe.patterns.three_stops.actions.map((action) => ({
+      atMs: action.atMs,
+      historyIndex: action.params.historyIndex,
+      speed: action.params.speed,
+      lifeMs: action.params.lifeMs,
+      size: action.params.size,
+      targetRule: action.params.targetRule
+    })),
+    [
+      { atMs: 0, historyIndex: 0, speed: 265, lifeMs: 2600, size: 9, targetRule: 'history_three_stops' },
+      { atMs: 180, historyIndex: 1, speed: 285, lifeMs: 2400, size: 9, targetRule: 'history_three_stops' },
+      { atMs: 360, historyIndex: 2, speed: 305, lifeMs: 2200, size: 9, targetRule: 'history_three_stops' }
+    ]
+  );
+  assert.deepEqual(
+    HOSTILE_ATTACK_PROFILES.archive_maw.patterns.archive_route.actions.map((action) => action.params),
+    [
+      {
+        attachmentKind: 'mine', health: 10, armMs: 450, activeMs: 2800, radius: 14,
+        targetRule: 'history_three_stops', spawnAtEachHistoryPoint: true, tag: 'archive_route'
+      },
+      {
+        shape: 'circle', radius: 42, activeMs: 1200, pulseMs: 400,
+        orderFromHistory: true, requiresAliveTag: 'archive_route', targetRule: 'history_three_stops'
+      }
+    ]
+  );
+});

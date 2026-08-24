@@ -5686,6 +5686,109 @@ test('history-ordered dependents bind same-cast tag providers by entity ID inste
   assert.equal(zones[1].expiredReason, 'required-alive-tag-missing');
 });
 
+test('chapter 6 caps all source histories at the last eight of twenty player samples', () => {
+  const profileIds = ['memory_fry', 'recall_scribe', 'archive_maw', 'mnemosyne'];
+  const sources = profileIds.map((profileId) => {
+    const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES[profileId];
+    const source = sourceFor(profile, { attackProfileId: profileId });
+    source.attackState = lockedAttackState(999999);
+    return source;
+  });
+  const frame = frameFor(sources[0], { deltaMs: 250, sources });
+  const director = new HostileAttackDirector();
+  const samples = [];
+
+  for (let index = 0; index < 20; index += 1) {
+    const sample = { x: index * 11, y: index * 7, w: 20, h: 20 };
+    samples.push({ ...sample });
+    frame.player = sample;
+    director.update(frame);
+    assert.deepEqual(sample, samples[index]);
+  }
+
+  const expected = Array.from({ length: 8 }, (_, offset) => ({
+    x: (offset + 12) * 11 + 10,
+    y: (offset + 12) * 7 + 10
+  }));
+  for (const source of sources) {
+    assert.equal(source.attackState.history.length, 8, source.attackProfileId);
+    assert.deepEqual(source.attackState.history, expected, source.attackProfileId);
+    assert.ok(source.attackState.history.every(Object.isFrozen), source.attackProfileId);
+  }
+});
+
+test('chapter 6 history routing has deterministic zero, one, and two point fallbacks', () => {
+  for (const history of [[], [{ x: 20, y: 30 }], [{ x: 20, y: 30 }, { x: 50, y: 60 }]]) {
+    const expected = history.length > 0 ? history : [{ x: 110, y: 210 }];
+    const mines = spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+      attachmentKind: 'mine', health: 10, armMs: 0, activeMs: 1000, radius: 12,
+      spawnAtEachHistoryPoint: true
+    }, { state: { history } }).entities;
+    const zones = spawnFixture(ATTACK_PRIMITIVE.ZONE, {
+      shape: 'circle', radius: 20, activeMs: 1200, pulseMs: 400,
+      orderFromHistory: true
+    }, { state: { history } }).entities;
+
+    assert.deepEqual(mines.map((entity) => entity.targetSnapshot), expected);
+    assert.deepEqual(zones.map((entity) => entity.targetSnapshot), expected);
+    assert.deepEqual(zones.map((entity) => entity.order), expected.map((_, index) => index));
+  }
+});
+
+test('chapter 6 archive route skips only the destroyed middle mine pulse and releases capacity', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.archive_maw;
+  const source = sourceFor(profile, { attackProfileId: profile.id });
+  source.attackState = lockedAttackState(0);
+  source.attackState.history = [{ x: 40, y: 50 }, { x: 40, y: 50 }, { x: 80, y: 90 }];
+  source.attackState.historySampleMs = 250;
+  const frame = frameFor(source, { deltaMs: 0 });
+  const director = new HostileAttackDirector();
+
+  director.update(frame);
+  frame.deltaMs = 740;
+  director.update(frame);
+  const mines = frame.projectiles.filter((entity) => entity.attachmentKind === 'mine');
+  assert.equal(mines.length, 3);
+  frame.deltaMs = 450;
+  director.update(frame);
+  const zones = frame.projectiles.filter((entity) => entity.primitive === ATTACK_PRIMITIVE.ZONE);
+
+  assert.deepEqual(zones.map((zone) => zone.targetEntityId), mines.map((mine) => mine.attackEntityId));
+  assert.deepEqual(zones.map((zone) => zone.nextPulseMs), [400, 800, 1200]);
+  assert.deepEqual(zones.map((zone) => zone.order), [0, 1, 2]);
+  assertClose(zones.reduce((sum, zone) => sum + zone.damagePerHit * zone.remainingHits, 0), 15);
+
+  mines[1].remainingHealth = 0;
+  director.onEntityRemoved(mines[1]);
+  assert.deepEqual(zones.map((zone) => zone.expired === true), [false, true, false]);
+  assertClose(zones.filter((zone) => !zone.expired).reduce(
+    (sum, zone) => sum + zone.damagePerHit * zone.remainingHits,
+    0
+  ), 10);
+
+  updateProjectiles(frame.projectiles, 0, frame.player, {
+    onExpire: (entity) => director.onEntityRemoved(entity)
+  });
+  assert.equal(frame.projectiles.length, 4);
+  assert.deepEqual(frame.projectiles.filter((entity) => entity.primitive === ATTACK_PRIMITIVE.ZONE)
+    .map((zone) => zone.order), [0, 2]);
+
+  const fill = primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+    lineCount: 156, safeLane: 0, length: 900, width: 18, activeMs: 420
+  });
+  const refill = spawnCapacityAction(frame, fill, () => 'archive-refill');
+  assert.equal(refill.length, 156);
+  assert.equal(cancelHostileSpawnReservation(refill), true);
+
+  const onExpire = (entity) => director.onEntityRemoved(entity);
+  updateProjectiles(frame.projectiles, 400, frame.player, { onExpire });
+  assert.deepEqual([zones[0].pulseCount, zones[2].pulseCount], [1, 0]);
+  updateProjectiles(frame.projectiles, 400, frame.player, { onExpire });
+  assert.deepEqual([zones[0].pulseCount, zones[2].pulseCount], [2, 0]);
+  updateProjectiles(frame.projectiles, 400, frame.player, { onExpire });
+  assert.deepEqual([zones[0].pulseCount, zones[2].pulseCount], [3, 1]);
+});
+
 test('spatial action damage stays inside one budget and expiration notifies once', () => {
   const fixtures = [
     spawnFixture(ATTACK_PRIMITIVE.BEAM, { lineCount: 3, activeMs: 420 }, { action: { maxHits: 2 } }),
