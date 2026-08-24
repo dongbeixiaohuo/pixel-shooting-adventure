@@ -5018,6 +5018,32 @@ test('a tagged dependent attachment cannot satisfy its own alive-tag requirement
   assert.deepEqual(selfTaggedDependent.collisionShapes, []);
 });
 
+test('tag removal fail-closes a three-level dependency chain in the same frame', () => {
+  const { spawnIntoEncounter } = createTagDependencyEncounter();
+  const root = spawnIntoEncounter(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'mine', health: 10, armMs: 0, activeMs: 1000, radius: 10,
+    tag: 'root-anchor'
+  });
+  const middle = spawnIntoEncounter(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'mine', health: 10, armMs: 0, activeMs: 1000, radius: 10,
+    tag: 'middle-anchor', requiresAliveTag: 'root-anchor'
+  }, { liveTags: ['root-anchor', 'middle-anchor'] });
+  const leaf = spawnIntoEncounter(ATTACK_PRIMITIVE.BEAM, {
+    width: 12, activeMs: 1000, requiresAliveTag: 'middle-anchor'
+  }, { liveTags: ['root-anchor', 'middle-anchor'] });
+
+  assert.equal(leaf.collides, true);
+
+  new HostileAttackDirector().onEntityRemoved(root);
+
+  for (const dependent of [middle, leaf]) {
+    assert.equal(dependent.expired, true);
+    assert.equal(dependent.expiredReason, 'required-alive-tag-missing');
+    assert.equal(dependent.collides, false);
+    assert.deepEqual(dependent.collisionShapes, []);
+  }
+});
+
 test('moving walls always expose the exact two rectangles around a safe gap', () => {
   const fixture = spawnFixture(ATTACK_PRIMITIVE.WALL, {
     direction: 'left',

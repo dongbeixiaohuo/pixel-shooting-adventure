@@ -3648,15 +3648,36 @@ export class HostileAttackDirector {
       }
       if (typeof tag !== 'string') return;
       try {
-        for (const candidate of projectiles) {
-          if (candidate === entity
-            || !candidate?.hostileAttack
-            || candidate.castId !== castId
-            || candidate.removed
-            || candidate.expired
-            || candidate.params?.requiresAliveTag !== tag) continue;
-          if (!hasLiveRequiredTag(candidate, { projectiles })) {
-            expireMissingRequiredTag(candidate);
+        const pendingTags = [{ castId, tag, projectiles }];
+        const visitedTagsByCast = new Map();
+        for (let index = 0; index < pendingTags.length; index += 1) {
+          const pending = pendingTags[index];
+          let visitedTags = visitedTagsByCast.get(pending.castId);
+          if (!visitedTags) {
+            visitedTags = new Set();
+            visitedTagsByCast.set(pending.castId, visitedTags);
+          }
+          if (visitedTags.has(pending.tag)) continue;
+          visitedTags.add(pending.tag);
+
+          for (const candidate of pending.projectiles) {
+            if (candidate === entity
+              || !candidate?.hostileAttack
+              || candidate.castId !== pending.castId
+              || candidate.removed
+              || candidate.expired
+              || candidate.params?.requiresAliveTag !== pending.tag) continue;
+            if (!hasLiveRequiredTag(candidate, { projectiles: pending.projectiles })) {
+              expireMissingRequiredTag(candidate);
+              const candidateProjectiles = relatedProjectilesByHostileEntity.get(candidate);
+              if (typeof candidate.tag === 'string' && Array.isArray(candidateProjectiles)) {
+                pendingTags.push({
+                  castId: candidate.castId,
+                  tag: candidate.tag,
+                  projectiles: candidateProjectiles
+                });
+              }
+            }
           }
         }
       } catch {
