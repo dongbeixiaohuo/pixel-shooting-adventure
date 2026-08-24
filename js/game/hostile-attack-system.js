@@ -1787,6 +1787,10 @@ function hasLiveRequiredTag(entity, runtime) {
   }
   if (!Array.isArray(projectiles)) return false;
   try {
+    const requiredProviderId = entity.params?.orderFromHistory === true
+      && typeof entity.targetEntityId === 'string'
+      ? entity.targetEntityId
+      : null;
     return projectiles.some((candidate) => {
       if (candidate === entity) return false;
       const center = getCenter(candidate);
@@ -1794,6 +1798,7 @@ function hasLiveRequiredTag(entity, runtime) {
         && candidate.primitive === ATTACK_PRIMITIVE.ATTACHMENT
         && candidate.castId === entity.castId
         && candidate.tag === tag
+        && (requiredProviderId === null || candidate.attackEntityId === requiredProviderId)
         && !candidate.removed
         && !candidate.expired
         && Number.isFinite(candidate.lifeMs)
@@ -1805,6 +1810,24 @@ function hasLiveRequiredTag(entity, runtime) {
     });
   } catch {
     return false;
+  }
+}
+
+function bindOrderedTagProviders(entities, params, context) {
+  if (params.orderFromHistory !== true || typeof params.requiresAliveTag !== 'string') return;
+  const providers = context.projectiles.filter((candidate) => (
+    candidate?.hostileAttack
+    && candidate.primitive === ATTACK_PRIMITIVE.ATTACHMENT
+    && candidate.castId === context.state.castId
+    && candidate.tag === params.requiresAliveTag
+    && !candidate.removed
+    && !candidate.expired
+    && candidate.lifeMs > 0
+    && candidate.remainingHealth > 0
+  ));
+  for (const entity of entities) {
+    const provider = providers[entity.order];
+    if (typeof provider?.attackEntityId === 'string') entity.targetEntityId = provider.attackEntityId;
   }
 }
 
@@ -2055,6 +2078,7 @@ export function spawnHostileActionEntities(input) {
       return routedTargets.flatMap((target) => handler({ ...spawnContext, targetSnapshot: target }));
     });
     expandMirroredPair(entities, params, context.allocateEntityId);
+    bindOrderedTagProviders(entities, params, authoredContext);
     applySharedModifiers(entities, params, authoredContext);
     const futureChildCount = entities.reduce((sum, entity) => (
       sum + (entity.primitive === ATTACK_PRIMITIVE.SPLIT ? entity.childCount : 0)

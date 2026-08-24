@@ -5657,6 +5657,35 @@ test('history-ordered zones stagger their first pulse and zero-width pulses neve
   assert.deepEqual(zones[2].collisionShapes, []);
 });
 
+test('history-ordered dependents bind same-cast tag providers by entity ID instead of coordinates', () => {
+  const history = [{ x: 40, y: 50 }, { x: 40, y: 50 }, { x: 80, y: 90 }];
+  const state = {
+    castId: 'direct-cast', targetSnapshot: { x: 110, y: 210 }, history, liveTags: []
+  };
+  const projectiles = [];
+  const mines = spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'mine', health: 10, armMs: 0, activeMs: 2800, radius: 14,
+    targetRule: 'history_three_stops', spawnAtEachHistoryPoint: true, tag: 'history-provider'
+  }, { state, frame: { projectiles } }).entities;
+  projectiles.push(...mines);
+  assert.equal(commitHostileSpawnReservation(mines), true);
+
+  const zones = spawnFixture(ATTACK_PRIMITIVE.ZONE, {
+    shape: 'circle', radius: 42, activeMs: 1200, pulseMs: 400,
+    orderFromHistory: true, requiresAliveTag: 'history-provider',
+    targetRule: 'history_three_stops'
+  }, { state, frame: { projectiles } }).entities;
+  projectiles.push(...zones);
+  assert.equal(commitHostileSpawnReservation(zones), true);
+
+  assert.deepEqual(zones.map((zone) => zone.targetEntityId), mines.map((mine) => mine.attackEntityId));
+  const director = new HostileAttackDirector({ profileLookup: () => null, logger: { warn() {} } });
+  director.onEntityRemoved(mines[1]);
+
+  assert.deepEqual(zones.map((zone) => zone.expired === true), [false, true, false]);
+  assert.equal(zones[1].expiredReason, 'required-alive-tag-missing');
+});
+
 test('spatial action damage stays inside one budget and expiration notifies once', () => {
   const fixtures = [
     spawnFixture(ATTACK_PRIMITIVE.BEAM, { lineCount: 3, activeMs: 420 }, { action: { maxHits: 2 } }),
