@@ -25,6 +25,8 @@ const WORLD_HEIGHT = 600;
 const MAX_COLLISION_SHAPES = 8;
 const MAX_LIVE_TAGS = 8;
 const AUTHORED_TARGET_ENTITY_ID = Symbol('authoredTargetEntityId');
+const authoredTargetSelectionByPoint = new WeakMap();
+const boundTargetByHostileEntity = new WeakMap();
 const NEAREST_ALLY_ATTACHMENT_KINDS = new Set(['tether', 'spore', 'broadcast']);
 
 export const MAX_HOSTILE_ATTACK_ENTITIES = 160;
@@ -135,13 +137,20 @@ function finiteCenter(entity, fallback = { x: 0, y: 0 }) {
   }
 }
 
+function readEntityId(entity) {
+  try {
+    const entityId = entity?.id;
+    return typeof entityId === 'string' ? entityId : null;
+  } catch {
+    return null;
+  }
+}
+
 function targetPointForEntity(entity, fallback) {
   const point = finiteCenter(entity, fallback);
-  let entityId;
-  try {
-    entityId = entity?.id;
-  } catch {
-    return point;
+  const entityId = readEntityId(entity);
+  if (entity !== null && (typeof entity === 'object' || typeof entity === 'function')) {
+    authoredTargetSelectionByPoint.set(point, Object.freeze({ entity, entityId }));
   }
   if (typeof entityId === 'string') {
     Object.defineProperty(point, AUTHORED_TARGET_ENTITY_ID, { value: entityId });
@@ -151,16 +160,51 @@ function targetPointForEntity(entity, fallback) {
 
 function copyAuthoredTarget(point) {
   const copy = finitePoint(point);
-  const targetEntityId = point?.[AUTHORED_TARGET_ENTITY_ID];
+  let targetEntityId = null;
+  try {
+    targetEntityId = point?.[AUTHORED_TARGET_ENTITY_ID];
+  } catch {
+    targetEntityId = null;
+  }
   if (typeof targetEntityId === 'string') {
     Object.defineProperty(copy, AUTHORED_TARGET_ENTITY_ID, { value: targetEntityId });
   }
+  const selection = authoredTargetSelectionByPoint.get(point);
+  if (selection) authoredTargetSelectionByPoint.set(copy, selection);
   return copy;
 }
 
 function authoredTargetEntityId(point) {
-  const targetEntityId = point?.[AUTHORED_TARGET_ENTITY_ID];
-  return typeof targetEntityId === 'string' ? targetEntityId : null;
+  try {
+    const targetEntityId = point?.[AUTHORED_TARGET_ENTITY_ID];
+    return typeof targetEntityId === 'string' ? targetEntityId : null;
+  } catch {
+    return null;
+  }
+}
+
+function authoredTargetSelection(point) {
+  try {
+    return authoredTargetSelectionByPoint.get(point) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function collectionHasReference(collection, reference) {
+  if (!Array.isArray(collection) || !reference) return false;
+  try {
+    for (const candidate of collection) {
+      if (candidate === reference) return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function bindHostileEntityTarget(entity, target) {
+  if (entity && target) boundTargetByHostileEntity.set(entity, target);
 }
 
 function selectorHistory(context) {
@@ -457,18 +501,23 @@ function buildTelegraphs(source, pattern, targetSnapshot, chargeMs = pattern.tel
   return [common];
 }
 
-function resolveInitialCastTarget(source, pattern, frame, playerCenter, state) {
-  const params = pattern.actions[0]?.params ?? {};
-  if (params.axisLock !== true) return { ...playerCenter };
-  return resolveAuthoredTarget(params.targetRule ?? TARGET_RULE.SNAPSHOT, {
+function resolveTelegraphTarget(source, pattern, frame, state) {
+  const action = pattern.actions[0] ?? { params: {} };
+  const params = action.params ?? {};
+  const rawSnapshot = copyAuthoredTarget(state.targetSnapshot);
+  const defaultTargetRule = params.orderFromHistory || params.spawnAtEachHistoryPoint
+    ? TARGET_RULE.HISTORY_THREE_STOPS
+    : TARGET_RULE.SNAPSHOT;
+  const targets = resolveActionTargets(params.targetRule ?? defaultTargetRule, {
     source,
-    player: playerCenter,
-    state: { targetSnapshot: playerCenter, history: state.history },
+    player: rawSnapshot,
+    state,
     params,
     sources: frame.sources ?? [],
     projectiles: frame.projectiles ?? [],
     world: { width: WORLD_WIDTH, height: WORLD_HEIGHT }
   });
+  return copyAuthoredTarget(targets[0] ?? rawSnapshot);
 }
 
 function validateTelegraphGeometry(value) {
@@ -932,27 +981,72 @@ function isFinitePoint(point) {
   return Number.isFinite(point?.x) && Number.isFinite(point?.y);
 }
 
+function readFiniteEntityCenter(entity) {
+  try {
+    const center = getCenter(entity ?? {});
+    return isFinitePoint(center) ? center : null;
+  } catch {
+    return null;
+  }
+}
+
 function resolveTarget(context) {
   const targetEntityId = authoredTargetEntityId(context.targetSnapshot) ?? context.params.targetEntityId;
   const sources = context.frame.sources ?? [];
-  const isAttackSource = (entity) => entity === context.source
-    || (typeof context.source.id === 'string' && entity?.id === context.source.id);
-  let matched = typeof targetEntityId === 'string'
-    ? sources.find((entity) => !isAttackSource(entity) && entity?.id === targetEntityId)
-    : null;
-  if (!matched) {
-    matched = sources.find((entity) => {
-      if (isAttackSource(entity)) return false;
-      const center = getCenter(entity ?? {});
-      return isFinitePoint(center)
-        && Math.abs(center.x - context.targetSnapshot.x) <= 1e-6
-        && Math.abs(center.y - context.targetSnapshot.y) <= 1e-6;
-    });
+  const attackSource = context.attackSource ?? context.source;
+  const attackSourceId = readEntityId(attackSource);
+  const isAttackSource = (entity, entityId = null) => entity === attackSource
+    || (attackSourceId !== null && entityId !== null && entityId === attackSourceId);
+  const selection = authoredTargetSelection(context.targetSnapshot);
+  if (selection) {
+    const center = readFiniteEntityCenter(selection.entity);
+    const selectedId = typeof selection.entityId === 'string' ? selection.entityId : null;
+    if (!isAttackSource(selection.entity, selectedId)
+      && collectionHasReference(sources, selection.entity)
+      && center) {
+      return {
+        point: center,
+        targetEntityId: selectedId,
+        targetEntity: selectedId === null ? null : selection.entity
+      };
+    }
+    return { point: copyAuthoredTarget(context.targetSnapshot), targetEntityId: null, targetEntity: null };
   }
-  const center = matched ? getCenter(matched) : null;
+
+  let matched = null;
+  let matchedId = null;
+  try {
+    if (typeof targetEntityId === 'string') {
+      for (const candidate of sources) {
+        const candidateId = readEntityId(candidate);
+        if (isAttackSource(candidate, candidateId)) continue;
+        if (candidateId !== targetEntityId) continue;
+        matched = candidate;
+        matchedId = candidateId;
+        break;
+      }
+    } else {
+      for (const candidate of sources) {
+        const candidateId = readEntityId(candidate);
+        if (isAttackSource(candidate, candidateId)) continue;
+        const center = readFiniteEntityCenter(candidate);
+        if (!center
+          || Math.abs(center.x - context.targetSnapshot.x) > 1e-6
+          || Math.abs(center.y - context.targetSnapshot.y) > 1e-6) continue;
+        matched = candidate;
+        matchedId = candidateId;
+        break;
+      }
+    }
+  } catch {
+    matched = null;
+    matchedId = null;
+  }
+  const center = readFiniteEntityCenter(matched);
   return {
     point: isFinitePoint(center) ? center : { ...context.targetSnapshot },
-    targetEntityId: isFinitePoint(center) && typeof matched?.id === 'string' ? matched.id : null
+    targetEntityId: isFinitePoint(center) ? matchedId : null,
+    targetEntity: isFinitePoint(center) && matchedId !== null ? matched : null
   };
 }
 
@@ -972,6 +1066,7 @@ function resolveSpatialTargetPoints(context, useHistory = false) {
 }
 
 function configureBeamEntity(entity, context, line, extra = {}) {
+  const { targetEntity = null, ...entityFields } = extra;
   entity.lifeMs = context.params.activeMs;
   entity.vx = 0;
   entity.vy = 0;
@@ -986,7 +1081,8 @@ function configureBeamEntity(entity, context, line, extra = {}) {
   entity.lineY2 = line.y2;
   entity.beamWidth = context.params.width;
   entity.sourceDamage = context.source.damage;
-  Object.assign(entity, extra);
+  Object.assign(entity, entityFields);
+  if (targetEntity) bindHostileEntityTarget(entity, targetEntity);
   refreshSpatialCollisionShapes(entity);
   return entity;
 }
@@ -1021,7 +1117,13 @@ function spawnBeamEntities(context) {
         createBaseEntity(context, 0),
         context,
         line,
-        { laneIndex, laneTotal, safeLane, targetEntityId: resolvedTarget.targetEntityId }
+        {
+          laneIndex,
+          laneTotal,
+          safeLane,
+          targetEntityId: resolvedTarget.targetEntityId,
+          targetEntity: resolvedTarget.targetEntity
+        }
       ));
     }
     return entities;
@@ -1039,7 +1141,11 @@ function spawnBeamEntities(context) {
         y2: target.y + Math.sin(angle) * halfLength,
         target
       },
-      { crossIndex, targetEntityId: resolvedTarget.targetEntityId }
+      {
+        crossIndex,
+        targetEntityId: resolvedTarget.targetEntityId,
+        targetEntity: resolvedTarget.targetEntity
+      }
     ));
   }
 
@@ -1054,7 +1160,7 @@ function spawnBeamEntities(context) {
       y2: origin.y + Math.sin(angle) * context.params.length,
       target
     },
-    { targetEntityId: resolvedTarget.targetEntityId }
+    { targetEntityId: resolvedTarget.targetEntityId, targetEntity: resolvedTarget.targetEntity }
   )];
 }
 
@@ -1132,38 +1238,65 @@ function spawnChargeEntities(context) {
   ));
 }
 
-function isValidHostCandidate(candidate, source) {
-  if (!candidate || candidate === source || candidate.id === source?.id || candidate.removed || candidate.expired) return false;
+function isLiveHostCandidate(candidate, source) {
+  if (!candidate || candidate === source || candidate.removed || candidate.expired) return false;
   if (!Number.isFinite(candidate.health) || candidate.health <= 0) return false;
-  return isFinitePoint(getCenter(candidate));
+  return readFiniteEntityCenter(candidate) !== null;
 }
 
 function resolveAttachmentHost(context, target) {
+  const attackSource = context.attackSource ?? context.source;
+  const selection = authoredTargetSelection(target);
+  if (selection) {
+    const selectedId = typeof selection.entityId === 'string' ? selection.entityId : null;
+    if (selectedId !== null
+      && collectionHasReference(context.frame.sources ?? [], selection.entity)
+      && isLiveHostCandidate(selection.entity, attackSource)) {
+      return { id: selectedId, entity: selection.entity };
+    }
+    return { id: null, entity: null };
+  }
+
   const selectedTargetId = authoredTargetEntityId(target);
   if (selectedTargetId) {
-    const selected = (context.frame.sources ?? []).find((candidate) => (
-      candidate?.id === selectedTargetId && isValidHostCandidate(candidate, context.source)
-    ));
-    return selected?.id ?? null;
+    try {
+      for (const candidate of context.frame.sources ?? []) {
+        if (!isLiveHostCandidate(candidate, attackSource)) continue;
+        const candidateId = readEntityId(candidate);
+        if (candidateId === selectedTargetId) return { id: candidateId, entity: candidate };
+      }
+    } catch {
+      return { id: null, entity: null };
+    }
+    return { id: null, entity: null };
   }
   if (NEAREST_ALLY_ATTACHMENT_KINDS.has(context.params.attachmentKind)
     || context.params.hostRule === 'nearest_valid_ally') {
     let nearest = null;
+    let nearestId = null;
     let nearestDistance = Infinity;
-    for (const candidate of context.frame.sources ?? []) {
-      if (!isValidHostCandidate(candidate, context.source)) continue;
-      const center = getCenter(candidate);
-      const candidateDistance = Math.hypot(center.x - target.x, center.y - target.y);
-      if (candidateDistance < nearestDistance) {
-        nearest = candidate;
-        nearestDistance = candidateDistance;
+    const attackSourceId = readEntityId(attackSource);
+    try {
+      for (const candidate of context.frame.sources ?? []) {
+        if (!isLiveHostCandidate(candidate, attackSource)) continue;
+        const candidateId = readEntityId(candidate);
+        if (candidateId === null || (attackSourceId !== null && candidateId === attackSourceId)) continue;
+        const center = readFiniteEntityCenter(candidate);
+        const candidateDistance = Math.hypot(center.x - target.x, center.y - target.y);
+        if (candidateDistance < nearestDistance) {
+          nearest = candidate;
+          nearestId = candidateId;
+          nearestDistance = candidateDistance;
+        }
       }
+    } catch {
+      return { id: null, entity: null };
     }
-    if (nearest) return nearest.id;
-    return null;
+    if (nearest) return { id: nearestId, entity: nearest };
+    return { id: null, entity: null };
   }
-  if (typeof context.params.hostId === 'string') return context.params.hostId;
-  return context.source.id;
+  if (typeof context.params.hostId === 'string') return { id: context.params.hostId, entity: null };
+  return { id: readEntityId(attackSource), entity: attackSource };
 }
 
 function registerLiveTag(state, tag) {
@@ -1180,6 +1313,7 @@ function spawnAttachmentEntities(context) {
   );
   return targets.map((target) => {
     const entity = createBaseEntity(context, 0);
+    const host = resolveAttachmentHost(context, target);
     entity.x = target.x - context.params.radius;
     entity.y = target.y - context.params.radius;
     entity.width = context.params.radius * 2;
@@ -1192,7 +1326,8 @@ function spawnAttachmentEntities(context) {
     entity.attachmentKind = context.params.attachmentKind;
     entity.remainingHealth = context.params.health;
     entity.armMs = context.params.armMs;
-    entity.hostId = resolveAttachmentHost(context, target);
+    entity.hostId = host.id;
+    if (host.entity && host.id !== null) bindHostileEntityTarget(entity, host.entity);
     entity.tag = context.params.tag;
     entity.radius = context.params.radius;
     entity.centerX = target.x;
@@ -1638,13 +1773,18 @@ function buildBoundedPath(params, context) {
 
 function expandMirroredPair(entities, params, allocateEntityId) {
   if (!params.mirroredPair) return;
-  const mirrors = entities.map((entity) => ({
-    ...entity,
-    attackEntityId: `hae-${allocateEntityId()}`,
-    angularVelocity: -(entity.angularVelocity ?? 0),
-    trail: [],
-    collisionShapes: []
-  }));
+  const mirrors = entities.map((entity) => {
+    const mirror = {
+      ...entity,
+      attackEntityId: `hae-${allocateEntityId()}`,
+      angularVelocity: -(entity.angularVelocity ?? 0),
+      trail: [],
+      collisionShapes: []
+    };
+    const target = boundTargetByHostileEntity.get(entity);
+    if (target) bindHostileEntityTarget(mirror, target);
+    return mirror;
+  });
   entities.push(...mirrors);
 }
 
@@ -1705,12 +1845,13 @@ export function spawnHostileActionEntities(input) {
   }
   const params = normalizedPrimitiveParams(action);
   const origin = getCenter(source);
-  const targetSnapshot = { ...state.targetSnapshot };
+  const targetSnapshot = copyAuthoredTarget(state.targetSnapshot);
   if (![source.damage, origin.x, origin.y, targetSnapshot.x, targetSnapshot.y].every(Number.isFinite)) {
     throw new TypeError('Non-finite hostile attack entity input');
   }
   const context = {
     source,
+    attackSource: source,
     profile,
     pattern,
     action,
@@ -1737,9 +1878,11 @@ export function spawnHostileActionEntities(input) {
   const defaultTargetRule = params.orderFromHistory || params.spawnAtEachHistoryPoint
     ? TARGET_RULE.HISTORY_THREE_STOPS
     : TARGET_RULE.SNAPSHOT;
-  const targets = params.axisLock === true
-    ? [finitePoint(state.targetSnapshot)]
-    : resolveActionTargets(params.targetRule ?? defaultTargetRule, authoredContext);
+  const targetContext = params.axisLock === true || params.lockAfterTelegraph === true
+    ? { ...authoredContext, player: copyAuthoredTarget(state.targetSnapshot) }
+    : authoredContext;
+  const targets = resolveActionTargets(params.targetRule ?? defaultTargetRule, targetContext)
+    .map(copyAuthoredTarget);
   const origins = Number.isInteger(params.spawnFromSplitChild)
     ? resolveSplitChildOrigins(params.spawnFromSplitChild, authoredContext)
     : resolveAuthoredOrigins(params.originRule ?? ORIGIN_RULE.SOURCE, authoredContext);
@@ -2323,15 +2466,16 @@ function hasFiniteSpatialState(entity) {
 }
 
 function findRuntimeSource(sourceId, targets, runtime) {
+  if (typeof sourceId !== 'string') return null;
   for (const candidate of targets) {
-    if (candidate?.id === sourceId) return candidate;
+    if (readEntityId(candidate) === sourceId) return candidate;
   }
   if (Array.isArray(runtime.sources)) {
     for (const candidate of runtime.sources) {
-      if (candidate?.id === sourceId) return candidate;
+      if (readEntityId(candidate) === sourceId) return candidate;
     }
   }
-  return runtime.source?.id === sourceId ? runtime.source : null;
+  return readEntityId(runtime.source) === sourceId ? runtime.source : null;
 }
 
 function hasValidCollisionShapes(shapes) {
@@ -2432,12 +2576,18 @@ function findSourceById(sources, id) {
   if (typeof id !== 'string' || !Array.isArray(sources)) return null;
   try {
     for (const source of sources) {
-      if (source?.id === id) return source;
+      if (readEntityId(source) === id) return source;
     }
   } catch {
     return null;
   }
   return null;
+}
+
+function findBoundOrIdSource(entity, sources, id) {
+  const boundTarget = boundTargetByHostileEntity.get(entity);
+  if (boundTarget) return collectionHasReference(sources, boundTarget) ? boundTarget : null;
+  return findSourceById(sources, id);
 }
 
 function followHost(entity, host) {
@@ -2506,7 +2656,7 @@ function updateTetherEndpointsAndHeal(entity, host, deltaMs) {
 }
 
 function updateAttachmentEffect(entity, frame) {
-  const host = findSourceById(frame.sources, entity.hostId);
+  const host = findBoundOrIdSource(entity, frame.sources, entity.hostId);
   entity.armMs = Math.max(0, entity.armMs - frame.deltaMs);
   if (entity.attachmentKind === 'spore') {
     entity.collides = false;
@@ -2558,7 +2708,7 @@ function updateAuthoredSpatialEffects(entity, frame) {
     entity.lineY2 = endpoint.y;
   }
   if (entity.primitive === ATTACK_PRIMITIVE.BEAM && entity.params.healPulseMs && entity.targetEntityId) {
-    const host = findSourceById(frame.sources, entity.targetEntityId);
+    const host = findBoundOrIdSource(entity, frame.sources, entity.targetEntityId);
     if (host) updateTetherEndpointsAndHeal(entity, host, frame.deltaMs);
   }
   if (entity.primitive === ATTACK_PRIMITIVE.ZONE
@@ -3101,10 +3251,11 @@ export class HostileAttackDirector {
       state.patternId = pattern.id;
       state.castId = castId;
       state.reservationCost = pattern.threatCost;
-      state.targetSnapshot = Object.freeze(resolveInitialCastTarget(source, pattern, frame, playerCenter, state));
+      state.targetSnapshot = Object.freeze({ ...playerCenter });
       state.firedActionIndexes = [];
       state.liveTags = [];
-      const attackTelegraphs = buildTelegraphs(source, pattern, state.targetSnapshot);
+      const telegraphTarget = resolveTelegraphTarget(source, pattern, frame, state);
+      const attackTelegraphs = buildTelegraphs(source, pattern, telegraphTarget);
       validateTelegraphGeometry(attackTelegraphs);
       source.attackTelegraphs = attackTelegraphs;
       frame.onCue?.({ stage: 'telegraph', counterKind: primaryCounter(pattern), profileId: profile.id });
@@ -3118,7 +3269,8 @@ export class HostileAttackDirector {
       if (pattern.actions.some((action) => action.params.trackUntilRelease)) {
         const ages = (source.attackTelegraphs ?? []).map((telegraph) => telegraph.ageMs ?? 0);
         state.targetSnapshot = Object.freeze({ ...playerCenter });
-        const attackTelegraphs = buildTelegraphs(source, pattern, state.targetSnapshot);
+        const telegraphTarget = resolveTelegraphTarget(source, pattern, frame, state);
+        const attackTelegraphs = buildTelegraphs(source, pattern, telegraphTarget);
         attackTelegraphs.forEach((telegraph, index) => {
           telegraph.ageMs = ages[index] ?? ages[0] ?? 0;
         });

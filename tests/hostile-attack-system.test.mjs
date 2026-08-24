@@ -706,6 +706,174 @@ test('lowest-health selection reads an unstable entity id once and freezes that 
   assert.equal(Object.isFrozen(sources), true);
 });
 
+function proxiedIdAlly(readId) {
+  const backing = {
+    x: 110,
+    y: 200,
+    width: 20,
+    height: 20,
+    health: 10,
+    maxHealth: 100
+  };
+  const ally = new Proxy(backing, {
+    get(target, property, receiver) {
+      if (property === 'id') return readId();
+      return Reflect.get(target, property, receiver);
+    }
+  });
+  const sources = [];
+  sources[2] = ally;
+  Object.freeze(sources);
+  return { ally, backing, sources };
+}
+
+test('a throwing ally id cannot abort beam binding or its later support update', () => {
+  let idReads = 0;
+  const { backing, sources } = proxiedIdAlly(() => {
+    idReads += 1;
+    throw new Error('throwing beam id');
+  });
+  const before = { ...backing };
+  let fixture;
+
+  assert.doesNotThrow(() => {
+    fixture = spawnFixture(ATTACK_PRIMITIVE.BEAM, {
+      length: 900,
+      width: 14,
+      activeMs: 1000,
+      targetRule: 'lowest_health_ally',
+      healPulseMs: 100,
+      speedBuff: 0.12
+    }, { frame: { projectiles: [], sources } });
+  });
+
+  const beam = fixture.entities[0];
+  assert.equal(idReads, 1);
+  assert.equal(beam.targetEntityId, null);
+  assert.deepEqual(beam.targetSnapshot, { x: 120, y: 210 });
+  assert.doesNotThrow(() => updateHostileAttackEntity(
+    beam,
+    100,
+    { x: 0, y: 0, width: 10, height: 10 },
+    sources,
+    { source: fixture.source, sources, projectiles: [beam], timeState: {} }
+  ));
+  assert.equal(idReads, 1);
+  assert.deepEqual(backing, before);
+  assert.equal(Object.hasOwn(sources, 0), false);
+  assert.equal(Object.isFrozen(sources), true);
+});
+
+test('a throwing ally id cannot abort attachment binding or its later lifecycle update', () => {
+  let idReads = 0;
+  const { backing, sources } = proxiedIdAlly(() => {
+    idReads += 1;
+    throw new Error('throwing attachment id');
+  });
+  const before = { ...backing };
+  let fixture;
+
+  assert.doesNotThrow(() => {
+    fixture = spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+      attachmentKind: 'tether',
+      health: 10,
+      armMs: 0,
+      activeMs: 1000,
+      radius: 12,
+      targetRule: 'lowest_health_ally'
+    }, { frame: { projectiles: [], sources } });
+  });
+
+  const attachment = fixture.entities[0];
+  assert.equal(idReads, 1);
+  assert.equal(attachment.hostId, null);
+  assert.deepEqual(attachment.targetSnapshot, { x: 120, y: 210 });
+  assert.doesNotThrow(() => updateHostileAttackEntity(
+    attachment,
+    100,
+    { x: 0, y: 0, width: 10, height: 10 },
+    sources,
+    { source: fixture.source, sources, projectiles: [attachment], timeState: {} }
+  ));
+  assert.equal(idReads, 1);
+  assert.equal(attachment.expired, true);
+  assert.deepEqual(backing, before);
+  assert.equal(Object.hasOwn(sources, 1), false);
+  assert.equal(Object.isFrozen(sources), true);
+});
+
+test('beam binding reads a changing ally id once and reuses its captured identity and reference', () => {
+  let idReads = 0;
+  const { backing, sources } = proxiedIdAlly(() => `changing-beam-${++idReads}`);
+  const geometryBefore = { x: backing.x, y: backing.y, width: backing.width, height: backing.height };
+  const fixture = spawnFixture(ATTACK_PRIMITIVE.BEAM, {
+    length: 900,
+    width: 14,
+    activeMs: 1000,
+    targetRule: 'lowest_health_ally',
+    healPulseMs: 100,
+    speedBuff: 0.12
+  }, { frame: { projectiles: [], sources } });
+  const beam = fixture.entities[0];
+
+  assert.equal(idReads, 1);
+  assert.equal(beam.targetEntityId, 'changing-beam-1');
+  assert.deepEqual(beam.targetSnapshot, { x: 120, y: 210 });
+  updateHostileAttackEntity(
+    beam,
+    100,
+    { x: 0, y: 0, width: 10, height: 10 },
+    sources,
+    { source: fixture.source, sources, projectiles: [beam], timeState: {} }
+  );
+  assert.equal(idReads, 1);
+  assert.equal(backing.health, 25);
+  assert.deepEqual(
+    { x: backing.x, y: backing.y, width: backing.width, height: backing.height },
+    geometryBefore
+  );
+  assert.equal(Object.hasOwn(sources, 0), false);
+  assert.equal(Object.isFrozen(sources), true);
+});
+
+test('attachment binding reads a changing ally id once and follows its captured reference', () => {
+  let idReads = 0;
+  const { backing, sources } = proxiedIdAlly(() => `changing-attachment-${++idReads}`);
+  const before = { ...backing };
+  const fixture = spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'tether',
+    health: 10,
+    armMs: 0,
+    activeMs: 1000,
+    radius: 12,
+    targetRule: 'lowest_health_ally'
+  }, { frame: { projectiles: [], sources } });
+  const attachment = fixture.entities[0];
+
+  assert.equal(idReads, 1);
+  assert.equal(attachment.hostId, 'changing-attachment-1');
+  assert.deepEqual(attachment.targetSnapshot, { x: 120, y: 210 });
+  assert.deepEqual(backing, before);
+  backing.x = 210;
+  backing.y = 300;
+  updateHostileAttackEntity(
+    attachment,
+    100,
+    { x: 0, y: 0, width: 10, height: 10 },
+    sources,
+    { source: fixture.source, sources, projectiles: [attachment], timeState: {} }
+  );
+
+  assert.equal(idReads, 1);
+  assert.notEqual(attachment.expired, true);
+  assert.deepEqual(
+    { x: attachment.x + attachment.width / 2, y: attachment.y + attachment.height / 2 },
+    { x: 220, y: 310 }
+  );
+  assert.equal(Object.hasOwn(sources, 1), false);
+  assert.equal(Object.isFrozen(sources), true);
+});
+
 test('broadcast cadence scales never stack below 0.72 and reset after 150ms', () => {
   const profile = attackProfile({ id: 'broadcast-host-profile', initialCooldownMs: 5000 });
   const ally = sourceFor(profile, { id: 'broadcast-host' });
@@ -1289,7 +1457,7 @@ test('axisLock resolves release geometry from the frozen telegraph target', () =
   const director = new HostileAttackDirector({ profileLookup: () => profile });
 
   director.update(frame);
-  const frozenTarget = { ...source.attackState.targetSnapshot };
+  const rawSnapshot = { ...source.attackState.targetSnapshot };
   const telegraphTarget = {
     x: source.attackTelegraphs[0].x2,
     y: source.attackTelegraphs[0].y2
@@ -1299,9 +1467,149 @@ test('axisLock resolves release geometry from the frozen telegraph target', () =
   frame.deltaMs = 550;
   director.update(frame);
 
-  assert.deepEqual(frozenTarget, { x: 100, y: 280 });
-  assert.deepEqual(telegraphTarget, frozenTarget);
-  assert.deepEqual(frame.projectiles[0].targetSnapshot, frozenTarget);
+  assert.deepEqual(rawSnapshot, { x: 100, y: 100 });
+  assert.deepEqual(telegraphTarget, { x: 100, y: 280 });
+  assert.deepEqual(frame.projectiles[0].targetSnapshot, telegraphTarget);
+});
+
+test('axisLock preserves overlapping lowest-health ally identity from telegraph through beam release', () => {
+  const pattern = definePattern({
+    id: 'axis-lock-lowest-health',
+    telegraphMs: 550,
+    recoverMs: 0,
+    threatCost: 1,
+    actions: [primitiveAction(ATTACK_PRIMITIVE.BEAM, {
+      length: 900,
+      width: 14,
+      activeMs: 500,
+      targetRule: 'lowest_health_ally',
+      axisLock: true
+    })]
+  });
+  const profile = attackProfile({
+    id: 'axis-lock-lowest-health-profile',
+    initialCooldownMs: 0,
+    rotation: [pattern.id],
+    patterns: [pattern]
+  });
+  const source = sourceFor(profile, { x: 250, y: 250, w: 60, h: 60 });
+  const overlap = { x: 110, y: 200, width: 20, height: 20 };
+  const healthy = { id: 'axis-overlap-healthy', ...overlap, health: 90, maxHealth: 100 };
+  const lowest = { id: 'axis-overlap-lowest', ...overlap, health: 10, maxHealth: 100 };
+  const frame = frameFor(source, {
+    deltaMs: 0,
+    player: { x: 90, y: 90, w: 20, h: 20 },
+    sources: [source, healthy, lowest]
+  });
+  const director = new HostileAttackDirector({
+    profileLookup: (candidate) => candidate === source ? profile : null,
+    logger: { warn() {} }
+  });
+
+  director.update(frame);
+  assert.deepEqual(source.attackState.targetSnapshot, { x: 100, y: 100 });
+  assert.deepEqual(
+    { x: source.attackTelegraphs[0].x2, y: source.attackTelegraphs[0].y2 },
+    { x: 120, y: 210 }
+  );
+
+  frame.deltaMs = 550;
+  director.update(frame);
+  assert.equal(frame.projectiles[0].targetEntityId, lowest.id);
+  assert.deepEqual(frame.projectiles[0].targetSnapshot, { x: 120, y: 210 });
+});
+
+test('axisLock on a later action resolves independently from the first action telegraph rule', () => {
+  const pattern = definePattern({
+    id: 'later-axis-lock',
+    telegraphMs: 550,
+    recoverMs: 0,
+    threatCost: 1,
+    actions: [
+      primitiveAction(ATTACK_PRIMITIVE.AIMED, {
+        speed: 200, lifeMs: 1000, size: 8, targetRule: 'snapshot'
+      }, { damageShare: 0.5 }),
+      primitiveAction(ATTACK_PRIMITIVE.CHARGE, {
+        speed: 300, durationMs: 600, width: 20, trailEveryMs: 0,
+        targetRule: 'axis', axisLock: true
+      }, { damageShare: 0.5 })
+    ]
+  });
+  const profile = attackProfile({
+    id: 'later-axis-lock-profile',
+    initialCooldownMs: 0,
+    rotation: [pattern.id],
+    patterns: [pattern]
+  });
+  const source = sourceFor(profile, { x: 250, y: 250, w: 60, h: 60 });
+  const frame = frameFor(source, {
+    deltaMs: 0,
+    player: { x: 90, y: 90, w: 20, h: 20 }
+  });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  assert.deepEqual(source.attackState.targetSnapshot, { x: 100, y: 100 });
+  assert.deepEqual(
+    { x: source.attackTelegraphs[0].x2, y: source.attackTelegraphs[0].y2 },
+    { x: 100, y: 100 }
+  );
+  frame.player.x = 500;
+  frame.player.y = 390;
+  frame.deltaMs = 550;
+  director.update(frame);
+
+  const aimed = frame.projectiles.find((entity) => entity.primitive === ATTACK_PRIMITIVE.AIMED);
+  const charge = frame.projectiles.find((entity) => entity.primitive === ATTACK_PRIMITIVE.CHARGE);
+  assert.deepEqual(aimed.targetSnapshot, { x: 100, y: 100 });
+  assert.deepEqual(charge.targetSnapshot, { x: 100, y: 280 });
+});
+
+test('axisLock with trackUntilRelease resolves telegraph and release from the latest raw snapshot', () => {
+  const pattern = definePattern({
+    id: 'tracked-axis-lock',
+    telegraphMs: 550,
+    recoverMs: 0,
+    threatCost: 1,
+    actions: [primitiveAction(ATTACK_PRIMITIVE.CHARGE, {
+      speed: 300,
+      durationMs: 600,
+      width: 20,
+      trailEveryMs: 0,
+      targetRule: 'axis',
+      axisLock: true,
+      trackUntilRelease: true
+    })]
+  });
+  const profile = attackProfile({
+    id: 'tracked-axis-lock-profile',
+    initialCooldownMs: 0,
+    rotation: [pattern.id],
+    patterns: [pattern]
+  });
+  const source = sourceFor(profile, { x: 250, y: 250, w: 60, h: 60 });
+  const frame = frameFor(source, {
+    deltaMs: 0,
+    player: { x: 90, y: 90, w: 20, h: 20 }
+  });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  frame.player.x = 500;
+  frame.player.y = 390;
+  frame.deltaMs = 549;
+  director.update(frame);
+
+  assert.deepEqual(source.attackState.targetSnapshot, { x: 510, y: 400 });
+  assert.deepEqual(
+    { x: source.attackTelegraphs[0].x2, y: source.attackTelegraphs[0].y2 },
+    { x: 510, y: 280 }
+  );
+  assert.equal(source.attackTelegraphs[0].ageMs, 549);
+
+  frame.deltaMs = 1;
+  director.update(frame);
+  assert.deepEqual(frame.projectiles[0].targetSnapshot, { x: 510, y: 280 });
 });
 
 test('telegraph geometry follows the locked circle, cone, wall, path, and lane shapes', () => {
