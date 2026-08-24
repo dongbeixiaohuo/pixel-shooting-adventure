@@ -1757,6 +1757,121 @@ test('predicted telegraph and release share the frozen velocity-aware target', (
   assert.deepEqual(frame.projectiles[0].targetSnapshot, telegraphTarget);
 });
 
+test('predicted targeting keeps its initial player position and velocity through release', () => {
+  const pattern = definePattern({
+    id: 'predicted-initial-raw-snapshot',
+    telegraphMs: 550,
+    recoverMs: 0,
+    threatCost: 1,
+    actions: [primitiveAction(ATTACK_PRIMITIVE.AIMED, {
+      speed: 200,
+      lifeMs: 1000,
+      size: 8,
+      targetRule: 'predicted',
+      leadMs: 500
+    })]
+  });
+  const profile = attackProfile({
+    id: 'predicted-initial-raw-profile', initialCooldownMs: 0, rotation: [pattern.id], patterns: [pattern]
+  });
+  const source = sourceFor(profile, { x: 250, y: 250, w: 60, h: 60 });
+  const frame = frameFor(source, {
+    deltaMs: 0,
+    player: { x: 90, y: 90, w: 20, h: 20, vx: 120, vy: -40 }
+  });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  const telegraphTarget = {
+    x: source.attackTelegraphs[0].x2,
+    y: source.attackTelegraphs[0].y2
+  };
+  Object.assign(frame.player, { x: 500, y: 390, vx: -200, vy: 100 });
+  frame.deltaMs = 550;
+  director.update(frame);
+
+  assert.deepEqual(telegraphTarget, { x: 160, y: 80 });
+  assert.deepEqual(frame.projectiles[0].targetSnapshot, telegraphTarget);
+});
+
+test('a later tracking action cannot replace an earlier predicted raw snapshot', () => {
+  const pattern = definePattern({
+    id: 'mixed-predicted-tracking',
+    telegraphMs: 550,
+    recoverMs: 0,
+    threatCost: 1,
+    actions: [
+      primitiveAction(ATTACK_PRIMITIVE.AIMED, {
+        speed: 200, lifeMs: 1000, size: 8, targetRule: 'predicted', leadMs: 1000
+      }, { damageShare: 0.5 }),
+      primitiveAction(ATTACK_PRIMITIVE.AIMED, {
+        speed: 200, lifeMs: 1000, size: 8, targetRule: 'current', trackUntilRelease: true
+      }, { damageShare: 0.5 })
+    ]
+  });
+  const profile = attackProfile({
+    id: 'mixed-predicted-tracking-profile', initialCooldownMs: 0, rotation: [pattern.id], patterns: [pattern]
+  });
+  const source = sourceFor(profile, { x: 250, y: 250, w: 60, h: 60 });
+  const frame = frameFor(source, {
+    deltaMs: 0,
+    player: { x: 90, y: 90, w: 20, h: 20, vx: 100, vy: -20 }
+  });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  Object.assign(frame.player, { x: 500, y: 390, vx: -200, vy: 100 });
+  frame.deltaMs = 550;
+  director.update(frame);
+
+  const predicted = frame.projectiles.find((entity) => entity.actionIndex === 0);
+  const tracked = frame.projectiles.find((entity) => entity.actionIndex === 1);
+  assert.deepEqual(predicted.targetSnapshot, { x: 200, y: 80 });
+  assert.deepEqual(tracked.targetSnapshot, { x: 510, y: 400 });
+});
+
+test('historyIndex and lateralStep resolve from their initial cast snapshots', () => {
+  const pattern = definePattern({
+    id: 'frozen-authored-parameter-targets',
+    telegraphMs: 550,
+    recoverMs: 0,
+    threatCost: 1,
+    actions: [
+      primitiveAction(ATTACK_PRIMITIVE.AIMED, {
+        speed: 200, lifeMs: 1000, size: 8, targetRule: 'history_three_stops', historyIndex: 0
+      }, { damageShare: 0.5 }),
+      primitiveAction(ATTACK_PRIMITIVE.AIMED, {
+        speed: 200, lifeMs: 1000, size: 8, targetRule: 'current', lateralStep: 30
+      }, { damageShare: 0.5 })
+    ]
+  });
+  const profile = attackProfile({
+    id: 'frozen-authored-parameter-profile', initialCooldownMs: 0, rotation: [pattern.id], patterns: [pattern]
+  });
+  const source = sourceFor(profile, { x: 250, y: 250, w: 60, h: 60 });
+  source.attackState = lockedAttackState(0);
+  source.attackState.history = [
+    { x: 20, y: 30 }, { x: 50, y: 60 }, { x: 80, y: 90 }
+  ];
+  source.attackState.historySampleMs = 250;
+  const frame = frameFor(source, {
+    deltaMs: 0,
+    player: { x: 90, y: 90, w: 20, h: 20 }
+  });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  frame.player.x = 500;
+  frame.player.y = 390;
+  frame.deltaMs = 550;
+  director.update(frame);
+
+  const indexed = frame.projectiles.find((entity) => entity.actionIndex === 0);
+  const lateral = frame.projectiles.find((entity) => entity.actionIndex === 1);
+  assert.deepEqual(indexed.targetSnapshot, { x: 20, y: 30 });
+  assert.deepEqual(lateral.targetSnapshot, { x: 100, y: 100 });
+});
+
 test('axis-locked ally geometry stays at its telegraphed point when the ally moves', () => {
   const pattern = definePattern({
     id: 'axis-lock-moving-ally',
@@ -3022,6 +3137,101 @@ test('death-pattern detachment survives a source id getter that throws on its se
   assert.equal(idReads, 1);
   assert.equal(mapKey, 'single-read-death-source');
   assert.equal(detached.id, mapKey);
+});
+
+test('a death profile reuses an exact bound spore id without rereading its host getter', () => {
+  const profile = changingIdDeathProfile('bound-spore-death-profile');
+  const host = sourceFor(profile, {
+    x: 110, y: 200, w: 20, h: 20, health: 10, maxHealth: 100
+  });
+  let idReads = 0;
+  Object.defineProperty(host, 'id', {
+    configurable: true,
+    enumerable: true,
+    get() {
+      idReads += 1;
+      if (idReads > 1) throw new Error('bound host id read twice');
+      return 'captured-bound-death-host';
+    }
+  });
+  const spore = spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'spore',
+    health: 10,
+    armMs: 0,
+    activeMs: 1000,
+    radius: 12,
+    tag: 'captured-death-spore',
+    targetRule: 'lowest_health_ally'
+  }, { frame: { projectiles: [], sources: [host] } }).entities[0];
+  const director = new HostileAttackDirector({
+    profileLookup: (candidate) => candidate === host ? profile : null,
+    logger: { warn() {} }
+  });
+
+  assert.equal(spore.hostId, 'captured-bound-death-host');
+  assert.equal(idReads, 1);
+  host.health = 0;
+  let handled = false;
+  assert.doesNotThrow(() => {
+    handled = director.onSourceDefeated({ source: host, projectiles: [spore], sources: [host] });
+  });
+
+  assert.equal(handled, true);
+  assert.equal(idReads, 1);
+  assert.equal(director.tagEvents.has('direct-cast:captured-death-spore:host_lost'), true);
+  assert.equal(director.detachedCasts.size, 1);
+  const [[mapKey, detached]] = [...director.detachedCasts];
+  assert.equal(mapKey, spore.hostId);
+  assert.equal(detached.id, mapKey);
+});
+
+test('multiple exact bound spore ids choose the same canonical death id after array reordering', () => {
+  const run = (reverse) => {
+    const profile = changingIdDeathProfile(`multi-bound-death-${reverse}`);
+    const host = sourceFor(profile, {
+      x: 110, y: 200, w: 20, h: 20, health: 10, maxHealth: 100
+    });
+    const capturedIds = ['z-bound-death-id', 'a-bound-death-id'];
+    let idReads = 0;
+    Object.defineProperty(host, 'id', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        const captured = capturedIds[idReads];
+        idReads += 1;
+        if (captured === undefined) throw new Error('multi-bound host id read again');
+        return captured;
+      }
+    });
+    const spawnSpore = (tag) => spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+      attachmentKind: 'spore',
+      health: 10,
+      armMs: 0,
+      activeMs: 1000,
+      radius: 12,
+      tag,
+      targetRule: 'lowest_health_ally'
+    }, { frame: { projectiles: [], sources: [host] } }).entities[0];
+    const spores = [spawnSpore('canonical-spore-z'), spawnSpore('canonical-spore-a')];
+    const director = new HostileAttackDirector({ profileLookup: () => profile, logger: { warn() {} } });
+    host.health = 0;
+
+    director.onSourceDefeated({
+      source: host,
+      projectiles: reverse ? spores.toReversed() : spores,
+      sources: [host]
+    });
+    return { director, idReads };
+  };
+
+  for (const reverse of [false, true]) {
+    const { director, idReads } = run(reverse);
+    assert.equal(idReads, 2);
+    assert.deepEqual([...director.detachedCasts.keys()], ['a-bound-death-id']);
+    assert.equal(director.detachedCasts.get('a-bound-death-id').id, 'a-bound-death-id');
+    assert.equal(director.tagEvents.has('direct-cast:canonical-spore-z:host_lost'), true);
+    assert.equal(director.tagEvents.has('direct-cast:canonical-spore-a:host_lost'), true);
+  }
 });
 
 test('source defeat resolves hosted spores, heals nearby living allies, and releases owned casts', () => {

@@ -542,14 +542,20 @@ function resolveTargetsForAction(source, action, frame, state, rawSnapshot) {
   }).map(copyAuthoredTarget);
 }
 
-function locksResolvedTarget(action) {
-  return action.params?.axisLock === true || action.params?.lockAfterTelegraph === true;
+function requiresFrozenTargetResolution(action) {
+  const params = action.params ?? {};
+  return params.targetRule === TARGET_RULE.PREDICTED
+    || params.historyIndex !== undefined
+    || params.leadMs !== undefined
+    || params.axisLock === true
+    || params.lockAfterTelegraph === true
+    || params.lateralStep !== undefined;
 }
 
 function createCastActionTargetState(source, pattern, frame, state, rawSnapshot) {
   const actionTargets = pattern.actions.map((action) => ({
     trackedRawSnapshot: action.params?.trackUntilRelease === true ? rawSnapshot : null,
-    lockedTargets: locksResolvedTarget(action)
+    lockedTargets: requiresFrozenTargetResolution(action)
       ? resolveTargetsForAction(source, action, frame, state, rawSnapshot)
       : null
   }));
@@ -565,7 +571,7 @@ function refreshTrackedActionTargets(source, pattern, frame, state, rawSnapshot)
     if (action.params?.trackUntilRelease !== true) return;
     const actionTarget = castTargets.actionTargets[index];
     actionTarget.trackedRawSnapshot = rawSnapshot;
-    if (locksResolvedTarget(action)) {
+    if (requiresFrozenTargetResolution(action) && action.params?.historyIndex === undefined) {
       actionTarget.lockedTargets = resolveTargetsForAction(source, action, frame, state, rawSnapshot);
     }
   });
@@ -3216,6 +3222,15 @@ export function updateHostileAttackEntity(entity, deltaMs, player, targets = [],
   return [];
 }
 
+function canonicalEntityId(entityIds) {
+  let canonical = null;
+  for (const entityId of entityIds) {
+    if (typeof entityId !== 'string') continue;
+    if (canonical === null || entityId < canonical) canonical = entityId;
+  }
+  return canonical;
+}
+
 function createDetachedAttackSource(source, sourceId, deathPatternId) {
   const overriddenKeys = [
     'id', 'detached', 'detachedPatternId', 'attackSignals', 'attackState', 'attackTelegraphs'
@@ -3592,7 +3607,7 @@ export class HostileAttackDirector {
       }
       return defeatedSourceId;
     };
-    const defeatedSourceIds = new Set();
+    const exactBoundSourceIds = new Set();
     let needsLegacySourceId = false;
     for (const entity of projectiles) {
       const binding = boundTargetByHostileEntity.get(entity);
@@ -3602,10 +3617,11 @@ export class HostileAttackDirector {
         && !entity.expired;
       if (!liveSpore) continue;
       if (binding?.target === source && typeof binding.targetId === 'string') {
-        defeatedSourceIds.add(binding.targetId);
+        exactBoundSourceIds.add(binding.targetId);
       }
       if (!binding) needsLegacySourceId = true;
     }
+    const defeatedSourceIds = new Set(exactBoundSourceIds);
     if (needsLegacySourceId || (defeatedSourceIds.size === 0 && projectiles.length > 0)) {
       const sourceId = getDefeatedSourceId();
       if (sourceId !== null) defeatedSourceIds.add(sourceId);
@@ -3647,7 +3663,7 @@ export class HostileAttackDirector {
     const deathPattern = Object.values(profile?.patterns ?? {}).find((pattern) => pattern.trigger?.type === 'source_death');
     if (!deathPattern) return handled;
 
-    const sourceId = getDefeatedSourceId();
+    const sourceId = canonicalEntityId(exactBoundSourceIds) ?? getDefeatedSourceId();
     if (sourceId === null) return handled;
     const detached = createDetachedAttackSource(source, sourceId, deathPattern.id);
     this.detachedCasts.set(sourceId, detached);
