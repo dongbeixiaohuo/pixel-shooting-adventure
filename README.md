@@ -194,6 +194,14 @@ npm run assets:signatures
 
 `npm run assets:signatures` 会生成 `docs/assets/weapon-attack-signatures.png`，以 15 个三阶段格子展示蓄势、弹道和命中签名。
 
+### 敌对攻击反制语言
+
+- 亮青/空心：可由战斗刀等既有弹反能力消除。
+- 橙红/实心：重弹、激光与冲锋，只能闪避。
+- 紫色/网格：地面区、锚点与移动墙，需要换位或穿过至少 64px 的安全缺口。
+
+44 套敌人攻击覆盖 11 章、55 关。生成验收画廊：`npm run assets:hostile-attacks`；运行重点关卡浏览器验收：先启动 Vite preview，再执行 `npm run qa:hostile-attacks -- http://127.0.0.1:4178`。
+
 平衡审计可单独运行：
 
 ```powershell

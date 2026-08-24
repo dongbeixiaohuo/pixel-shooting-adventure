@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { createProjectiles } from '../js/core/weapon-system.js';
 import { BattlefieldBackgroundRenderer } from '../js/game/battlefield-background-renderer.js';
+import { HostileProjectileRenderer } from '../js/game/hostile-projectile-renderer.js';
 import { Renderer } from '../js/game/renderer.js';
 
 test('fallback background gradients are reused while theme and canvas stay unchanged', () => {
@@ -92,6 +93,63 @@ test('crowded combat switches repeated entity drawing to reduced effects', () =>
   assert.equal(renderer.reducedEffects, true);
 });
 
+test('48 hostile attacks render with bounded frame-loop effects', () => {
+  const recorder = createContextRecorder();
+  const renderer = Object.create(Renderer.prototype);
+  renderer.ctx = recorder.ctx;
+  renderer.width = 800;
+  renderer.height = 600;
+  const hostileRenderer = new HostileProjectileRenderer(recorder.ctx);
+  let hostileDraws = 0;
+  renderer.hostileProjectileRenderer = {
+    drawAttack(entity, options) {
+      hostileDraws += 1;
+      return hostileRenderer.drawAttack(entity, options);
+    }
+  };
+  renderer.drawBackground = () => {};
+  renderer.drawFocusField = () => {};
+  renderer.drawTelegraphs = () => {};
+  renderer.drawGems = () => {};
+  renderer.drawEnemies = () => {};
+  renderer.drawDeathVisuals = () => {};
+  renderer.drawPlayer = () => {};
+  renderer.drawParticles = () => {};
+  renderer.drawHostileEdgeIndicators = () => {};
+  renderer.drawScreenImpact = () => {};
+  const hostileAttacks = Array.from({ length: 48 }, (_, index) => ({
+    owner: 'enemy',
+    hostileAttack: true,
+    primitive: 'aimed',
+    counterKind: 'dodge',
+    visualKind: `crowded-${index}`,
+    x: 100 + index,
+    y: 200,
+    width: 12,
+    height: 12,
+    trail: Array.from({ length: 20 }, (_, trailIndex) => ({ x: -trailIndex - 1, y: index }))
+  }));
+
+  renderer.render({
+    ...createRenderState(),
+    enemyProjectiles: hostileAttacks,
+    playerProjectiles: [],
+    enemies: [],
+    gemsOnMap: [],
+    weaponEffects: [],
+    deathVisuals: [],
+    particles: [],
+    floaters: [],
+    rings: []
+  });
+
+  assert.equal(renderer.reducedEffects, true);
+  assert.equal(hostileDraws, 48);
+  assert.deepEqual(recorder.positiveShadowBlurs, []);
+  assert.ok(recorder.maxNegativeLineTos > 0 && recorder.maxNegativeLineTos <= 4);
+  assert.equal(recorder.linearGradients + recorder.radialGradients, 0);
+});
+
 test('reduced effects remove per-entity blur from projectiles and gems', () => {
   const recorder = createContextRecorder();
   const renderer = Object.create(Renderer.prototype);
@@ -129,6 +187,158 @@ test('reduced effects remove per-entity blur from projectiles and gems', () => {
   assert.deepEqual(recorder.positiveShadowBlurs, []);
 });
 
+test('renderer constructs one hostile renderer and delegates hostile attacks before the legacy enemy projectile path', () => {
+  const recorder = createContextRecorder();
+  const renderer = new Renderer({
+    width: 800,
+    height: 600,
+    getContext: () => recorder.ctx
+  });
+  const instance = renderer.hostileProjectileRenderer;
+  assert.ok(instance instanceof HostileProjectileRenderer);
+
+  renderer.reducedEffects = true;
+  renderer.drawEnemyProjectile({
+    owner: 'enemy', hostileAttack: true, primitive: 'aimed', counterKind: 'parry',
+    visualKind: 'integration-hostile', x: 10, y: 20, width: 12, height: 12,
+    vx: 100, vy: 0, trail: [], collisionShapes: []
+  });
+  assert.equal(renderer.hostileProjectileRenderer, instance);
+  assert.equal(recorder.fillStyles.includes('#21040a'), false, 'hostile attack must return before generic enemy projectile styling');
+  assert.deepEqual(recorder.positiveShadowBlurs, []);
+
+  renderer.drawEnemyProjectile({ x: 10, y: 20, width: 12, height: 12, vx: 100, vy: 0 });
+  assert.equal(recorder.fillStyles.includes('#21040a'), true, 'legacy projectile output remains intact');
+});
+
+test('renderer dispatches hostile telegraphs without duplicating legacy entries', () => {
+  const recorder = createContextRecorder();
+  const renderer = Object.create(Renderer.prototype);
+  renderer.ctx = recorder.ctx;
+  renderer.reducedEffects = false;
+  const hostileCalls = [];
+  renderer.hostileProjectileRenderer = {
+    drawTelegraph: (telegraph, options) => hostileCalls.push({ telegraph, options })
+  };
+  const enemyHostile = { kind: 'circle', x: 100, y: 100, radius: 20 };
+  const bossHostile = { kind: 'cone', x1: 20, y1: 20, leftX: 80, leftY: 10, rightX: 70, rightY: 80 };
+  const legacyShared = {
+    type: 'line', kind: 'line', ageMs: 10, chargeMs: 100, color: '#abc', width: 2,
+    x1: 0, y1: 0, x2: 20, y2: 20
+  };
+
+  renderer.drawTelegraphs({
+    enemies: [{
+      telegraph: legacyShared,
+      familyTelegraphs: [],
+      attackTelegraphs: [legacyShared, enemyHostile, bossHostile]
+    }],
+    boss: {
+      telegraphs: [{ type: 'line', ageMs: 10, chargeMs: 100, color: '#def', width: 2, x1: 0, y1: 20, x2: 20, y2: 0 }],
+      attackTelegraphs: [bossHostile, enemyHostile, bossHostile]
+    }
+  });
+
+  assert.deepEqual(hostileCalls, [
+    { telegraph: enemyHostile, options: { reducedEffects: false } },
+    { telegraph: bossHostile, options: { reducedEffects: false } }
+  ]);
+  assert.equal(recorder.strokeCount, 2, 'the two legacy line telegraphs still draw exactly once');
+});
+
+test('renderer hostile integration treats missing snapshot arrays as empty collections', () => {
+  const recorder = createContextRecorder();
+  const renderer = Object.create(Renderer.prototype);
+  renderer.ctx = recorder.ctx;
+  renderer.width = 800;
+  renderer.height = 600;
+  renderer.reducedEffects = false;
+  renderer.hostileProjectileRenderer = { drawTelegraph() {}, drawEdgeIndicator() {} };
+
+  assert.doesNotThrow(() => renderer.drawTelegraphs({}));
+  assert.doesNotThrow(() => renderer.drawProjectiles());
+  assert.doesNotThrow(() => renderer.drawHostileEdgeIndicators());
+
+  const received = [];
+  renderer.drawBackground = () => {};
+  renderer.drawFocusField = () => {};
+  renderer.drawGems = (items) => received.push(['gems', items]);
+  renderer.drawProjectiles = (items) => received.push(['projectiles', items]);
+  renderer.drawEnemies = (items) => received.push(['enemies', items]);
+  renderer.drawDeathVisuals = (items) => received.push(['deaths', items]);
+  renderer.drawPlayer = () => {};
+  renderer.drawParticles = (...items) => received.push(['particles', ...items]);
+  renderer.drawHostileEdgeIndicators = (items) => received.push(['edges', items]);
+  renderer.drawScreenImpact = () => {};
+
+  const state = {
+    ...createRenderState(),
+    enemyProjectiles: undefined,
+    playerProjectiles: undefined,
+    enemies: undefined,
+    gemsOnMap: undefined,
+    weaponEffects: undefined,
+    deathVisuals: undefined,
+    particles: undefined,
+    floaters: undefined,
+    rings: undefined
+  };
+  assert.doesNotThrow(() => renderer.render(state));
+  assert.deepEqual(received, [
+    ['gems', []],
+    ['projectiles', []],
+    ['enemies', []],
+    ['deaths', []],
+    ['projectiles', []],
+    ['particles', [], [], []],
+    ['edges', []]
+  ]);
+});
+
+test('renderer draws hostile edge indicators after enemy and boss world entities', () => {
+  const recorder = createContextRecorder();
+  const renderer = Object.create(Renderer.prototype);
+  renderer.ctx = recorder.ctx;
+  renderer.width = 800;
+  renderer.height = 600;
+  renderer.reducedEffects = false;
+  const order = [];
+  renderer.drawBackground = () => {};
+  renderer.drawFocusField = () => {};
+  renderer.drawTelegraphs = () => {};
+  renderer.drawGems = () => {};
+  renderer.drawProjectiles = () => {};
+  renderer.drawEnemies = () => order.push('enemies');
+  renderer.drawBoss = () => order.push('boss');
+  renderer.drawDeathVisuals = () => order.push('death');
+  renderer.drawPlayer = () => order.push('player');
+  renderer.drawParticles = () => order.push('particles');
+  renderer.drawScreenImpact = () => {};
+  renderer.hostileProjectileRenderer = {
+    drawEdgeIndicator(entity, viewport) {
+      order.push(`edge:${entity.attackEntityId}`);
+      assert.deepEqual(viewport, { x: 0, y: 0, width: 800, height: 600 });
+      return true;
+    }
+  };
+
+  renderer.render({
+    ...createRenderState(),
+    boss: { attackTelegraphs: [] },
+    enemyProjectiles: [{ hostileAttack: true, attackEntityId: 'outside' }],
+    playerProjectiles: [],
+    enemies: [],
+    gemsOnMap: [],
+    weaponEffects: [],
+    deathVisuals: [],
+    particles: [],
+    floaters: [],
+    rings: []
+  });
+
+  assert.deepEqual(order, ['enemies', 'boss', 'death', 'player', 'particles', 'edge:outside']);
+});
+
 function createRenderState() {
   return {
     level: 1,
@@ -156,7 +366,11 @@ function createContextRecorder() {
   const state = {
     linearGradients: 0,
     radialGradients: 0,
-    positiveShadowBlurs: []
+    positiveShadowBlurs: [],
+    fillStyles: [],
+    strokeCount: 0,
+    currentNegativeLineTos: 0,
+    maxNegativeLineTos: 0
   };
   const gradient = () => ({ addColorStop() {} });
   const target = {
@@ -173,6 +387,14 @@ function createContextRecorder() {
     createRadialGradient() {
       state.radialGradients += 1;
       return gradient();
+    },
+    beginPath() { state.currentNegativeLineTos = 0; },
+    stroke() {
+      state.strokeCount += 1;
+      state.maxNegativeLineTos = Math.max(state.maxNegativeLineTos, state.currentNegativeLineTos);
+    },
+    lineTo(x) {
+      if (x < 0) state.currentNegativeLineTos += 1;
     }
   };
   const ctx = new Proxy(target, {
@@ -182,6 +404,7 @@ function createContextRecorder() {
     },
     set(object, name, value) {
       if (name === 'shadowBlur' && value > 0) state.positiveShadowBlurs.push(value);
+      if (name === 'fillStyle') state.fillStyles.push(value);
       object[name] = value;
       return true;
     }
@@ -190,6 +413,9 @@ function createContextRecorder() {
     ctx,
     get linearGradients() { return state.linearGradients; },
     get radialGradients() { return state.radialGradients; },
-    get positiveShadowBlurs() { return state.positiveShadowBlurs; }
+    get positiveShadowBlurs() { return state.positiveShadowBlurs; },
+    get fillStyles() { return state.fillStyles; },
+    get strokeCount() { return state.strokeCount; },
+    get maxNegativeLineTos() { return state.maxNegativeLineTos; }
   };
 }

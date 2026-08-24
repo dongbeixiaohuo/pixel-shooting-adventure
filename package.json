@@ -10,6 +10,7 @@
     "assets:character-sheet": "node scripts/render-character-contact-sheet.mjs",
     "assets:ecosystem-sheet": "node scripts/render-boss-ecosystem-sheet.mjs",
     "assets:signatures": "node scripts/render-weapon-signatures.mjs",
+    "assets:hostile-attacks": "node scripts/render-hostile-attack-gallery.mjs",
     "assets:audio": "node scripts/generate-audio-assets.mjs",
     "assets:verify": "node scripts/verify-asset-pack.mjs",
     "balance": "node scripts/balance-audit.mjs",
@@ -17,6 +18,7 @@
     "build": "vite build",
     "dev": "vite",
     "qa:mobile": "node scripts/mobile-viewport-audit.mjs",
+    "qa:hostile-attacks": "node scripts/hostile-attack-browser-audit.mjs",
     "test": "node --test tests/*.test.mjs",
     "serve": "node server.mjs"
   },

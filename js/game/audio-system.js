@@ -26,6 +26,12 @@ const REVEAL_FREQUENCIES = {
   curse: 250
 };
 const AUDIO_HISTORY_LIMIT = 200;
+const HOSTILE_CUE_COOLDOWN_MS = 120;
+const HOSTILE_CUE_FREQUENCIES = Object.freeze({
+  parry: Object.freeze({ telegraph: 880, release: 1040 }),
+  dodge: Object.freeze({ telegraph: 150, release: 96 }),
+  reposition: Object.freeze({ telegraph: 240, release: 190 })
+});
 
 export class AudioFeedback {
   constructor(options = {}) {
@@ -129,6 +135,36 @@ export class AudioFeedback {
     const status = this.playAsset('combat:enemy-hit', 38, { bus: 'impact' });
     if (status !== 'missing') return status === 'played';
     return this.playCue(`impact:${kind}`, IMPACT_FREQUENCIES[kind] ?? 280, 0.055, 0.07);
+  }
+
+  playHostileCue(counterKind, stage = 'telegraph') {
+    const counterFrequencies = typeof counterKind === 'string'
+      && Object.hasOwn(HOSTILE_CUE_FREQUENCIES, counterKind)
+      ? HOSTILE_CUE_FREQUENCIES[counterKind]
+      : null;
+    const hasAuthoredCue = counterFrequencies
+      && typeof stage === 'string'
+      && Object.hasOwn(counterFrequencies, stage);
+    const key = hasAuthoredCue
+      ? `hostile:${counterKind}:${stage}`
+      : 'hostile:fallback:fallback';
+    let now;
+    try {
+      now = this.clock();
+    } catch {
+      now = Number.NaN;
+    }
+    const lastPlayedAt = this.lastPlayedAt.get(key);
+    if (!Number.isFinite(now)) now = lastPlayedAt ?? 0;
+    if (lastPlayedAt !== undefined
+      && (now < lastPlayedAt || now - lastPlayedAt < HOSTILE_CUE_COOLDOWN_MS)) {
+      return false;
+    }
+    this.lastPlayedAt.set(key, now);
+
+    const frequency = hasAuthoredCue ? counterFrequencies[stage] : 260;
+    const durationSeconds = stage === 'telegraph' ? 0.1 : 0.07;
+    return this.playCue(key, frequency, durationSeconds, 0.045);
   }
 
   playHighlight() {

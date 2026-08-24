@@ -26,14 +26,21 @@ export function updateEnemies(options) {
   const aggression = threat.modifiers.enemyAggression;
 
   for (const enemy of enemies) {
+    const usesProfile = Boolean(options.hasHostileAttackProfile?.(enemy));
     applyStatusEffects(enemy, deltaMs, { onStatusTick, onCurseExpire });
     enemy.phase += deltaMs / 450;
     const enemyCenter = getEntityCenter(enemy);
     const distanceToPlayer = distance(enemyCenter, playerCenter);
     const behaviorType = enemy.behaviorType ?? enemy.type;
+    const hostileSpeedBuffMs = Math.max(0, Number.isFinite(enemy.hostileSpeedBuffMs) ? enemy.hostileSpeedBuffMs : 0);
+    const activeBuffFraction = deltaMs > 0 ? Math.min(1, hostileSpeedBuffMs / deltaMs) : Number(hostileSpeedBuffMs > 0);
+    const hostileSpeedMultiplier = 1 + clamp(enemy.hostileSpeedBuff ?? 0, 0, 0.2) * activeBuffFraction;
+    enemy.hostileSpeedBuffMs = Math.max(0, hostileSpeedBuffMs - deltaMs);
+    if (enemy.hostileSpeedBuffMs === 0) enemy.hostileSpeedBuff = 0;
     const speed = enemy.speed
       * getSlowFactor(enemy, deltaMs)
-      * getFamilySpeedMultiplier(enemy, timeState);
+      * getFamilySpeedMultiplier(enemy, timeState)
+      * hostileSpeedMultiplier;
     const toPlayer = normalize({
       x: playerCenter.x - enemyCenter.x,
       y: playerCenter.y - enemyCenter.y
@@ -46,12 +53,12 @@ export function updateEnemies(options) {
     if (behaviorType === 'sniper') {
       enemy.x -= speed * 0.35 * aggression * deltaMs / 1000;
       enemy.y += Math.sin(enemy.phase) * 35 * deltaMs / 1000;
-      if (advanceTelegraph(enemy, deltaMs * aggression)) {
+      if (!usesProfile && advanceTelegraph(enemy, deltaMs * aggression)) {
         setHostileVisualState(enemy, 'attack');
         enemyProjectiles.push(createEnemyShot(enemy, player, 360, enemy.damage, enemy.familyAccent ?? '#ffcd54'));
         enemy.telegraph = null;
         enemy.fireCooldownMs = randomBetween(1300, 2200);
-      } else if (!enemy.telegraph) {
+      } else if (!usesProfile && !enemy.telegraph) {
         enemy.fireCooldownMs -= deltaMs * aggression;
         if (enemy.fireCooldownMs <= 0) {
           enemy.telegraph = createAimedTelegraph(enemy, player, {
@@ -87,7 +94,7 @@ export function updateEnemies(options) {
     } else if (behaviorType === 'time_warper') {
       enemy.x += toPlayer.x * speed * 0.24 * aggression * deltaMs / 1000;
       enemy.y += Math.sin(enemy.phase) * 54 * deltaMs / 1000;
-      if (advanceTelegraph(enemy, deltaMs * aggression)) {
+      if (!usesProfile && advanceTelegraph(enemy, deltaMs * aggression)) {
         setHostileVisualState(enemy, 'attack');
         const shot = createEnemyShot(enemy, player, 150, enemy.damage, enemy.familyAccent ?? '#ffd166', 18);
         shot.timeWarp = true;
@@ -95,7 +102,7 @@ export function updateEnemies(options) {
         enemyProjectiles.push(shot);
         enemy.telegraph = null;
         enemy.fireCooldownMs = randomBetween(1800, 2800);
-      } else if (!enemy.telegraph) {
+      } else if (!usesProfile && !enemy.telegraph) {
         enemy.fireCooldownMs -= deltaMs * aggression;
         if (enemy.fireCooldownMs <= 0) {
           enemy.telegraph = createAimedTelegraph(enemy, player, {
@@ -110,11 +117,13 @@ export function updateEnemies(options) {
     } else if (behaviorType === 'hazard') {
       enemy.x += toPlayer.x * speed * 0.2 * aggression * deltaMs / 1000;
       enemy.y += Math.cos(enemy.phase) * 50 * deltaMs / 1000;
-      enemy.fireCooldownMs -= deltaMs * aggression;
-      if (enemy.fireCooldownMs <= 0) {
-        setHostileVisualState(enemy, 'attack');
-        enemyProjectiles.push(createEnemyShot(enemy, player, 180, enemy.damage, enemy.familyAccent ?? '#ff58d2', 36));
-        enemy.fireCooldownMs = 1700;
+      if (!usesProfile) {
+        enemy.fireCooldownMs -= deltaMs * aggression;
+        if (enemy.fireCooldownMs <= 0) {
+          setHostileVisualState(enemy, 'attack');
+          enemyProjectiles.push(createEnemyShot(enemy, player, 180, enemy.damage, enemy.familyAccent ?? '#ff58d2', 36));
+          enemy.fireCooldownMs = 1700;
+        }
       }
     } else {
       enemy.x += toPlayer.x * speed * aggression * deltaMs / 1000;
@@ -127,7 +136,8 @@ export function updateEnemies(options) {
       threat,
       deltaMs,
       enemyProjectiles,
-      timeState
+      timeState,
+      usesProfile
     });
 
     enemy.x = clamp(enemy.x, -80, WORLD.width + 360);
@@ -174,6 +184,7 @@ export function updateBoss(options) {
   });
   updateBossPose(boss, deltaMs, worldTimeMs);
   boss.activeTimeRule = boss.timeRule ?? boss.archetype ?? 'phase_barrage';
+  if (options.hasHostileAttackProfile?.(boss)) return;
 
   if (['pressure_vines', 'solar_sniper_lines', 'entropy_overload'].includes(boss.timeRule) || boss.archetype === 'rhythm_gatekeeper') {
     updateRhythmGatekeeper(options);
@@ -355,13 +366,13 @@ const FAMILY_ATTACK_RULES = Object.freeze({
   null_regent: Object.freeze({ chargeMs: 620, cooldownMs: 3100, speed: 305, mode: 'null', count: 7 })
 });
 
-function updateBossEcosystemMinion({ enemy, player, threat, deltaMs, enemyProjectiles, timeState }) {
+function updateBossEcosystemMinion({ enemy, player, threat, deltaMs, enemyProjectiles, timeState, usesProfile }) {
   const rule = FAMILY_ATTACK_RULES[enemy.familyMechanic];
   if (!rule) return;
 
   updateFamilyPositionRule(enemy, deltaMs);
   sampleFamilyMemory(enemy, player, deltaMs);
-  if (!enemy.familyAbilityEnabled) return;
+  if (usesProfile || !enemy.familyAbilityEnabled) return;
 
   const aggression = threat.modifiers.enemyAggression;
   if (enemy.familyTelegraphs.length > 0) {

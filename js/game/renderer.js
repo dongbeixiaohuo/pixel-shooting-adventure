@@ -1,6 +1,7 @@
 import { clamp } from '../core/math.js';
 import { BattlefieldBackgroundRenderer } from './battlefield-background-renderer.js';
 import { CharacterSpriteRenderer } from './character-sprite-renderer.js';
+import { HostileProjectileRenderer } from './hostile-projectile-renderer.js';
 import { getBossSprite, getEnemySprite, getPlayerSprite } from './sprite-assets.js';
 import { drawWeaponEffects, drawWeaponProjectile, drawWeaponProjectileLinks } from './weapon-effect-renderer.js';
 import { resolvePlayerWeaponFrame, resolveWeaponIconFrame } from './weapon-presentation-data.js';
@@ -16,6 +17,7 @@ export class Renderer {
     this.height = canvas.height;
     this.battlefieldBackgrounds = new BattlefieldBackgroundRenderer();
     this.characterSprites = new CharacterSpriteRenderer();
+    this.hostileProjectileRenderer = new HostileProjectileRenderer(this.ctx);
     this.playerWeaponAtlas = createImage('assets/sprites/player-weapons.png');
     this.weaponIconAtlas = createImage('assets/sprites/weapon-icons.png');
     this.backgroundGradients = new Map();
@@ -25,11 +27,20 @@ export class Renderer {
 
   render(state) {
     const { ctx } = this;
+    const enemyProjectiles = Array.isArray(state.enemyProjectiles) ? state.enemyProjectiles : [];
+    const playerProjectiles = Array.isArray(state.playerProjectiles) ? state.playerProjectiles : [];
+    const enemies = Array.isArray(state.enemies) ? state.enemies : [];
+    const gemsOnMap = Array.isArray(state.gemsOnMap) ? state.gemsOnMap : [];
+    const weaponEffects = Array.isArray(state.weaponEffects) ? state.weaponEffects : [];
+    const deathVisuals = Array.isArray(state.deathVisuals) ? state.deathVisuals : [];
+    const particles = Array.isArray(state.particles) ? state.particles : [];
+    const floaters = Array.isArray(state.floaters) ? state.floaters : [];
+    const rings = Array.isArray(state.rings) ? state.rings : [];
     this.reducedEffects = (
-      state.enemyProjectiles.length
-      + state.playerProjectiles.length
-      + state.enemies.length
-      + state.gemsOnMap.length
+      enemyProjectiles.length
+      + playerProjectiles.length
+      + enemies.length
+      + gemsOnMap.length
     ) >= REDUCED_EFFECT_ENTITY_THRESHOLD;
     const impactRatio = state.impact?.remainingMs > 0
       ? clamp(state.impact.remainingMs / Math.max(1, state.impact.durationMs), 0, 1)
@@ -42,19 +53,20 @@ export class Renderer {
     ctx.translate(offsetX, offsetY);
     this.drawBackground(state);
     this.drawFocusField(state);
-    drawWeaponEffects(ctx, state.weaponEffects ?? [], 'ground');
+    drawWeaponEffects(ctx, weaponEffects, 'ground');
     this.drawTelegraphs(state);
-    this.drawGems(state.gemsOnMap);
-    this.drawProjectiles(state.enemyProjectiles);
-    this.drawEnemies(state.enemies);
+    this.drawGems(gemsOnMap);
+    this.drawProjectiles(enemyProjectiles);
+    this.drawEnemies(enemies);
     if (state.boss) this.drawBoss(state.boss);
-    this.drawDeathVisuals(state.deathVisuals ?? []);
-    drawWeaponProjectileLinks(ctx, state.playerProjectiles);
-    this.drawProjectiles(state.playerProjectiles);
-    drawWeaponEffects(ctx, state.weaponEffects ?? [], 'combat');
+    this.drawDeathVisuals(deathVisuals);
+    drawWeaponProjectileLinks(ctx, playerProjectiles);
+    this.drawProjectiles(playerProjectiles);
+    drawWeaponEffects(ctx, weaponEffects, 'combat');
     this.drawPlayer(state.player);
-    drawWeaponEffects(ctx, state.weaponEffects ?? [], 'player');
-    this.drawParticles(state.particles, state.floaters, state.rings);
+    drawWeaponEffects(ctx, weaponEffects, 'player');
+    this.drawParticles(particles, floaters, rings);
+    this.drawHostileEdgeIndicators(enemyProjectiles);
     ctx.restore();
     this.drawScreenImpact(state.impact);
   }
@@ -244,12 +256,22 @@ export class Renderer {
     ctx.restore();
   }
 
-  drawTelegraphs(state) {
+  drawTelegraphs(state = {}) {
+    const enemies = Array.isArray(state?.enemies) ? state.enemies : [];
+    const bossTelegraphs = Array.isArray(state?.boss?.telegraphs) ? state.boss.telegraphs : [];
+    const bossAttackTelegraphs = Array.isArray(state?.boss?.attackTelegraphs)
+      ? state.boss.attackTelegraphs
+      : [];
     const telegraphs = [
-      ...state.enemies.map((enemy) => enemy.telegraph).filter(Boolean),
-      ...state.enemies.flatMap((enemy) => enemy.familyTelegraphs ?? []),
-      ...(state.boss?.telegraphs ?? [])
+      ...enemies.map((enemy) => enemy?.telegraph).filter(Boolean),
+      ...enemies.flatMap((enemy) => Array.isArray(enemy?.familyTelegraphs) ? enemy.familyTelegraphs : []),
+      ...bossTelegraphs
     ];
+    const legacyTelegraphs = new Set(telegraphs);
+    const hostileTelegraphs = [...new Set([
+      ...enemies.flatMap((enemy) => Array.isArray(enemy?.attackTelegraphs) ? enemy.attackTelegraphs : []),
+      ...bossAttackTelegraphs
+    ])].filter((telegraph) => telegraph && !legacyTelegraphs.has(telegraph));
 
     for (const telegraph of telegraphs) {
       if (telegraph.type !== 'line') continue;
@@ -271,9 +293,16 @@ export class Renderer {
       this.ctx.fill();
       this.ctx.restore();
     }
+
+    for (const telegraph of hostileTelegraphs) {
+      this.hostileProjectileRenderer.drawTelegraph(telegraph, {
+        reducedEffects: this.reducedEffects
+      });
+    }
   }
 
-  drawProjectiles(projectiles) {
+  drawProjectiles(projectiles = []) {
+    if (!Array.isArray(projectiles)) return;
     for (const projectile of projectiles) {
       if (projectile.owner === 'enemy') {
         this.drawEnemyProjectile(projectile);
@@ -288,6 +317,12 @@ export class Renderer {
   }
 
   drawEnemyProjectile(projectile) {
+    if (projectile.hostileAttack === true) {
+      return this.hostileProjectileRenderer.drawAttack(projectile, {
+        reducedEffects: this.reducedEffects
+      });
+    }
+
     const { ctx } = this;
     const radius = Math.max(projectile.width, projectile.height) / 2 + 4;
     const angle = Math.atan2(projectile.vy, projectile.vx);
@@ -319,6 +354,15 @@ export class Renderer {
     ctx.fillStyle = '#21040a';
     ctx.fillRect(-radius - 2, -1, radius * 2 + 4, 2);
     ctx.restore();
+  }
+
+  drawHostileEdgeIndicators(projectiles = []) {
+    if (!Array.isArray(projectiles)) return;
+    const viewport = { x: 0, y: 0, width: this.width, height: this.height };
+    for (const projectile of projectiles) {
+      if (projectile?.hostileAttack !== true) continue;
+      this.hostileProjectileRenderer.drawEdgeIndicator(projectile, viewport);
+    }
   }
 
   drawEnemies(enemies) {

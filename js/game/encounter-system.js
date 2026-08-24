@@ -77,6 +77,10 @@ export function createEnemy(typeId, { level, index, theme, encounterRule = null 
     type: typeId,
     behaviorType,
     visualId: base.visualId ?? typeId,
+    attackProfileId: base.visualId ?? typeId,
+    attackInitialDelayMs: index % 6 * 140,
+    attackState: null,
+    attackTelegraphs: [],
     name: base.name,
     rank: base.rank,
     role: getEnemyRole(behaviorType),
@@ -145,10 +149,15 @@ export function createBoss({ level, theme, spec = getBossSpec(level, theme), eco
   const x = WORLD.width + 80;
   const y = WORLD.height / 2 - 40;
   return {
+    id: createId(),
     name: spec.name,
     rank: 'boss',
     archetype: spec.archetype,
     visualId: spec.visualId ?? spec.archetype,
+    attackProfileId: spec.visualId ?? spec.archetype,
+    attackInitialDelayMs: 0,
+    attackState: null,
+    attackTelegraphs: [],
     timeRule: spec.timeRule,
     ecosystemId: ecosystem.id,
     x,

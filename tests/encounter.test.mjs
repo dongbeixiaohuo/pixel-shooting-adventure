@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { CHARACTER_ANIMATION_SPECS } from '../js/game/character-animation-data.js';
-import { buildEncounter, createEnemy, getThemeForLevel } from '../js/game/encounter-system.js';
+import { buildEncounter, createBoss, createEnemy, getThemeForLevel } from '../js/game/encounter-system.js';
 import { ENEMY_TYPES } from '../js/game/world-data.js';
 
 test('theme changes every ten levels in a stable order', () => {
@@ -146,4 +146,34 @@ test('late chapter environment rules change enemy combat properties', () => {
   assert.ok(solar.enemies.every((enemy) => enemy.encounterRule === 'heat_debt'));
   assert.ok(gravity.enemies.every((enemy) => enemy.encounterRule === 'gravity_gate'));
   assert.notEqual(solar.enemies[0].fireCooldownMs, gravity.enemies[0].fireCooldownMs);
+});
+
+test('encounter sources receive stable hostile attack integration state', () => {
+  const theme = getThemeForLevel(1);
+  const enemies = [0, 5, 6, 11].map((index) => createEnemy('thorn_hound', {
+    level: 1,
+    index,
+    theme
+  }));
+
+  assert.deepEqual(enemies.map((enemy) => enemy.attackProfileId), [
+    'thorn_hound',
+    'thorn_hound',
+    'thorn_hound',
+    'thorn_hound'
+  ]);
+  assert.deepEqual(enemies.map((enemy) => enemy.attackInitialDelayMs), [0, 700, 0, 700]);
+  assert.ok(enemies.every((enemy) => enemy.attackInitialDelayMs >= 0 && enemy.attackInitialDelayMs <= 700));
+  assert.ok(enemies.every((enemy) => enemy.attackState === null));
+  assert.ok(enemies.every((enemy) => Array.isArray(enemy.attackTelegraphs) && enemy.attackTelegraphs.length === 0));
+
+  const boss = buildEncounter({ level: 5, mode: 'normal' }).boss;
+  const otherBoss = createBoss({ level: 5, theme });
+  assert.ok(boss.id);
+  assert.ok(otherBoss.id);
+  assert.notEqual(boss.id, otherBoss.id);
+  assert.equal(boss.attackProfileId, 'rhythm_gatekeeper');
+  assert.equal(boss.attackInitialDelayMs, 0);
+  assert.equal(boss.attackState, null);
+  assert.deepEqual(boss.attackTelegraphs, []);
 });

@@ -2,8 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createEnemyShot, healNearbyEnemies, updateBoss, updateEnemies } from '../js/game/enemy-ai-system.js';
+import { buildEncounter } from '../js/game/encounter-system.js';
+import { getHostileAttackProfile, HOSTILE_ATTACK_PROFILES } from '../js/game/hostile-attack-data.js';
+import { HostileAttackDirector, updateHostileAttackEntity } from '../js/game/hostile-attack-system.js';
 
 const threat = { modifiers: { enemyAggression: 1 } };
+
+test('every campaign source from levels 1 through 55 resolves a production attack profile', () => {
+  const sources = Array.from({ length: 55 }, (_, index) => buildEncounter({ level: index + 1, mode: 'normal' }))
+    .flatMap((encounter) => encounter.boss ? [...encounter.enemies, encounter.boss] : encounter.enemies);
+  assert.ok(sources.length > 44);
+  for (const source of sources) assert.equal(getHostileAttackProfile(source)?.id, source.attackProfileId, source.attackProfileId);
+});
 
 test('enemy shot is aimed from source center toward player center', () => {
   const shot = createEnemyShot(
@@ -259,6 +269,441 @@ test('time warper telegraphs before firing a marked slow projectile', () => {
   assert.equal(enemyProjectiles[0].timeWarp, true);
   assert.equal(enemyProjectiles[0].width, 18);
   assert.ok(Math.hypot(enemyProjectiles[0].vx, enemyProjectiles[0].vy) < 200);
+});
+
+test('profiled ranged enemies move without entering legacy remote fire branches', () => {
+  for (const behaviorType of ['sniper', 'time_warper', 'hazard']) {
+    const enemy = {
+      id: `profiled-${behaviorType}`,
+      type: behaviorType,
+      behaviorType,
+      attackProfileId: behaviorType,
+      x: 400,
+      y: 100,
+      width: 24,
+      height: 24,
+      speed: 120,
+      damage: 12,
+      fireCooldownMs: 0,
+      phase: 0,
+      telegraph: null,
+      familyAbilityEnabled: false,
+      familyTelegraphs: []
+    };
+    const enemyProjectiles = [];
+    const before = { x: enemy.x, y: enemy.y };
+
+    updateEnemies({
+      enemies: [enemy],
+      player: { x: 100, y: 100, width: 20, height: 20 },
+      threat,
+      deltaMs: 100,
+      enemyProjectiles,
+      hasHostileAttackProfile: () => true
+    });
+
+    assert.notDeepEqual({ x: enemy.x, y: enemy.y }, before, behaviorType);
+    assert.equal(enemy.telegraph, null, behaviorType);
+    assert.deepEqual(enemy.familyTelegraphs, [], behaviorType);
+    assert.equal(enemyProjectiles.length, 0, behaviorType);
+  }
+});
+
+test('a 0.12 hostile speed buff lasts exactly 150ms and then returns to baseline', () => {
+  const makeEnemy = (overrides = {}) => ({
+    id: 'speed-fixture',
+    type: 'basic',
+    behaviorType: 'basic',
+    x: 400,
+    y: 100,
+    width: 20,
+    height: 20,
+    speed: 100,
+    damage: 10,
+    phase: 0,
+    ...overrides
+  });
+  const normal = makeEnemy();
+  const buffed = makeEnemy({ hostileSpeedBuff: 0.12, hostileSpeedBuffMs: 150 });
+  const player = { x: 100, y: 100, width: 20, height: 20 };
+
+  updateEnemies({ enemies: [normal], player, threat, deltaMs: 150, enemyProjectiles: [] });
+  updateEnemies({ enemies: [buffed], player, threat, deltaMs: 150, enemyProjectiles: [] });
+  const normalDistance = 400 - normal.x;
+  const buffedDistance = 400 - buffed.x;
+  assert.ok(Math.abs(buffedDistance - normalDistance * 1.12) < 1e-9);
+  assert.equal(buffed.hostileSpeedBuffMs, 0);
+  assert.equal(buffed.hostileSpeedBuff, 0);
+
+  const normalBefore = normal.x;
+  const buffedBefore = buffed.x;
+  updateEnemies({ enemies: [normal], player, threat, deltaMs: 100, enemyProjectiles: [] });
+  updateEnemies({ enemies: [buffed], player, threat, deltaMs: 100, enemyProjectiles: [] });
+  assert.ok(Math.abs((normalBefore - normal.x) - (buffedBefore - buffed.x)) < 1e-9);
+});
+
+test('profiled ecosystem enemies move without entering the legacy family volley', () => {
+  const enemy = {
+    id: 'profiled-thorn-hound',
+    type: 'thorn_hound',
+    behaviorType: 'charger',
+    attackProfileId: 'thorn_hound',
+    familyMechanic: 'pressure_vines',
+    familyAbilityEnabled: true,
+    familyCooldownMs: 0,
+    familyTelegraphs: [],
+    telegraph: null,
+    x: 400,
+    y: 100,
+    width: 24,
+    height: 24,
+    speed: 120,
+    damage: 12,
+    phase: 0
+  };
+  const before = { x: enemy.x, y: enemy.y };
+  const enemyProjectiles = [];
+
+  updateEnemies({
+    enemies: [enemy],
+    player: { x: 100, y: 100, width: 20, height: 20 },
+    threat,
+    deltaMs: 100,
+    enemyProjectiles,
+    hasHostileAttackProfile: () => true
+  });
+
+  assert.notDeepEqual({ x: enemy.x, y: enemy.y }, before);
+  assert.equal(enemy.telegraph, null);
+  assert.deepEqual(enemy.familyTelegraphs, []);
+  assert.equal(enemyProjectiles.length, 0);
+});
+
+test('profiled ecosystem enemies retain family positioning and memory without legacy fire', () => {
+  const gravityGate = {
+    id: 'profiled-gravity-gate',
+    type: 'atlas_gate_sentinel',
+    behaviorType: 'assault',
+    attackProfileId: 'atlas_gate_sentinel',
+    familyMechanic: 'gravity_gate',
+    ecosystemRole: 'assault',
+    familyAbilityEnabled: true,
+    familyCooldownMs: 0,
+    familyTelegraphs: [],
+    telegraph: null,
+    x: 400,
+    y: 300,
+    width: 24,
+    height: 24,
+    speed: 0,
+    damage: 12,
+    phase: 0
+  };
+  const memoryBarrage = {
+    ...gravityGate,
+    id: 'profiled-memory-barrage',
+    type: 'mnemonic_wisp',
+    attackProfileId: 'mnemonic_wisp',
+    familyMechanic: 'memory_barrage',
+    familyMemory: [],
+    familyMemorySampleMs: 0,
+    y: 200
+  };
+  const enemyProjectiles = [];
+
+  updateEnemies({
+    enemies: [gravityGate, memoryBarrage],
+    player: { x: 100, y: 100, width: 20, height: 20 },
+    threat,
+    deltaMs: 100,
+    enemyProjectiles,
+    hasHostileAttackProfile: () => true
+  });
+
+  assert.ok(gravityGate.y < 300);
+  assert.deepEqual(memoryBarrage.familyMemory, [{ x: 110, y: 110 }]);
+  assert.equal(memoryBarrage.familyMemorySampleMs, 520);
+  assert.ok([gravityGate, memoryBarrage].every((enemy) => enemy.familyTelegraphs.length === 0));
+  assert.equal(enemyProjectiles.length, 0);
+});
+
+test('profiled support enemies retain movement and healing', () => {
+  const support = {
+    id: 'profiled-support',
+    type: 'spore_chanter',
+    behaviorType: 'support',
+    attackProfileId: 'spore_chanter',
+    x: 300,
+    y: 100,
+    width: 24,
+    height: 24,
+    speed: 120,
+    damage: 8,
+    health: 80,
+    maxHealth: 80,
+    specialCooldownMs: 0,
+    phase: 0,
+    familyAbilityEnabled: false,
+    familyTelegraphs: [],
+    telegraph: null
+  };
+  const ally = {
+    id: 'ally',
+    type: 'basic',
+    x: 330,
+    y: 100,
+    width: 20,
+    height: 20,
+    speed: 0,
+    damage: 1,
+    health: 50,
+    maxHealth: 100,
+    phase: 0,
+    familyAbilityEnabled: false,
+    familyTelegraphs: [],
+    telegraph: null
+  };
+  const beforeX = support.x;
+
+  updateEnemies({
+    enemies: [support, ally],
+    player: { x: 100, y: 100, width: 20, height: 20 },
+    threat,
+    deltaMs: 100,
+    enemyProjectiles: [],
+    hasHostileAttackProfile: (source) => source === support
+  });
+
+  assert.ok(support.x < beforeX);
+  assert.equal(ally.health, 62);
+});
+
+test('unprofiled enemies retain legacy remote fire during migration', () => {
+  const enemy = {
+    id: 'legacy-hazard',
+    type: 'legacy-hazard',
+    behaviorType: 'hazard',
+    x: 400,
+    y: 100,
+    width: 24,
+    height: 24,
+    speed: 0,
+    damage: 12,
+    fireCooldownMs: 0,
+    phase: 0,
+    familyAbilityEnabled: false,
+    familyTelegraphs: [],
+    telegraph: null
+  };
+  const enemyProjectiles = [];
+
+  updateEnemies({
+    enemies: [enemy],
+    player: { x: 100, y: 100, width: 20, height: 20 },
+    threat,
+    deltaMs: 16,
+    enemyProjectiles,
+    hasHostileAttackProfile: (source) => Boolean(source.attackProfileId)
+  });
+
+  assert.equal(enemyProjectiles.length, 1);
+});
+
+test('profiled bosses update facing status and pose without legacy authored volleys', () => {
+  const boss = createTestBoss({
+    attackProfileId: 'rhythm_gatekeeper',
+    fireCooldownMs: 0,
+    health: 350,
+    dotMs: 1000,
+    dotDps: 10
+  });
+  const before = { x: boss.x, rotation: boss.rotation, health: boss.health };
+  const enemyProjectiles = [];
+
+  updateBoss({
+    boss,
+    enemies: [],
+    enemyProjectiles,
+    player: { x: 100, y: 100, width: 20, height: 20 },
+    threat,
+    deltaMs: 100,
+    worldTimeMs: 100,
+    level: 5,
+    theme: { enemyColor: '#ffcd54' },
+    timeState: { actionPulseMs: 0 },
+    hasHostileAttackProfile: () => true
+  });
+
+  assert.equal(boss.facingX, -1);
+  assert.ok(boss.health < before.health);
+  assert.ok(boss.x < before.x);
+  assert.ok(boss.rotation > before.rotation);
+  assert.equal(boss.activeTimeRule, 'rhythm_gatekeeper');
+  assert.deepEqual(boss.telegraphs, []);
+  assert.equal(enemyProjectiles.length, 0);
+});
+
+test('chapter 1 profiles cross legacy cooldowns and only the director emits their attacks', () => {
+  const player = { x: 100, y: 100, width: 20, height: 20 };
+  const minion = {
+    id: 'chapter-1-thorn-hound',
+    type: 'thorn_hound',
+    behaviorType: 'charger',
+    attackProfileId: 'thorn_hound',
+    familyMechanic: 'pressure_vines',
+    familyAbilityEnabled: true,
+    familyCooldownMs: 0,
+    familyTelegraphs: [],
+    telegraph: null,
+    x: 420,
+    y: 120,
+    width: 24,
+    height: 24,
+    speed: 80,
+    damage: 12,
+    health: 100,
+    maxHealth: 100,
+    phase: 0
+  };
+  const boss = createTestBoss({
+    id: 'chapter-1-rhythm-gatekeeper',
+    attackProfileId: 'rhythm_gatekeeper',
+    timeRule: 'pressure_vines',
+    fireCooldownMs: 0
+  });
+  const enemyProjectiles = [];
+  const hasHostileAttackProfile = (source) => Boolean(HOSTILE_ATTACK_PROFILES[source.attackProfileId]);
+  let worldTimeMs = 0;
+
+  for (const deltaMs of [3000, 1000]) {
+    worldTimeMs += deltaMs;
+    updateEnemies({
+      enemies: [minion],
+      player,
+      threat,
+      deltaMs,
+      enemyProjectiles,
+      hasHostileAttackProfile
+    });
+    updateBoss({
+      boss,
+      enemies: [minion],
+      enemyProjectiles,
+      player,
+      threat,
+      deltaMs,
+      worldTimeMs,
+      level: 5,
+      theme: { enemyColor: '#78ef8f' },
+      timeState: { actionPulseMs: 0 },
+      hasHostileAttackProfile
+    });
+  }
+
+  assert.equal(enemyProjectiles.length, 0);
+  assert.deepEqual(minion.familyTelegraphs, []);
+  assert.deepEqual(boss.telegraphs, []);
+
+  const director = new HostileAttackDirector();
+  director.setBossMode(true);
+  const frame = {
+    deltaMs: 600,
+    player,
+    sources: [minion, boss],
+    projectiles: enemyProjectiles,
+    timeState: { actionPulseMs: 0 }
+  };
+  director.update(frame);
+  frame.deltaMs = 800;
+  director.update(frame);
+
+  const charge = enemyProjectiles.find((entity) => (
+    entity.profileId === 'thorn_hound' && entity.visualKind === 'thorn_leap'
+  ));
+  assert.ok(charge);
+  updateHostileAttackEntity(charge, 420, player, frame.sources, {
+    sources: frame.sources,
+    projectiles: enemyProjectiles,
+    timeState: frame.timeState
+  });
+  const chargeCenter = {
+    x: charge.x + charge.width / 2,
+    y: charge.y + charge.height / 2
+  };
+  frame.deltaMs = 420;
+  director.update(frame);
+  const zone = enemyProjectiles.find((entity) => (
+    entity.castId === charge.castId && entity.visualKind === 'sprout_line'
+  ));
+  assert.ok(zone);
+
+  const expectedProfileBySource = new Map([
+    [minion.id, minion.attackProfileId],
+    [boss.id, boss.attackProfileId]
+  ]);
+  assert.ok(enemyProjectiles.length > 0);
+  assert.ok(enemyProjectiles.some((entity) => entity.sourceId === minion.id));
+  assert.ok(enemyProjectiles.some((entity) => entity.sourceId === boss.id));
+  assert.ok(enemyProjectiles.every((entity) => entity.hostileAttack === true));
+  assert.ok(enemyProjectiles.every((entity) => entity.profileId === expectedProfileBySource.get(entity.sourceId)));
+  assert.equal(enemyProjectiles.some((entity) => (
+    (!entity.hostileAttack || !entity.profileId)
+    && (Object.hasOwn(entity, 'familyMechanic') || Object.hasOwn(entity, 'timeRule'))
+  )), false);
+  assert.ok(
+    Math.hypot(zone.centerX - chargeCenter.x, zone.centerY - chargeCenter.y) < 1e-9,
+    `sprout_line center (${zone.centerX}, ${zone.centerY}) must match charge center (${chargeCenter.x}, ${chargeCenter.y})`
+  );
+});
+
+test('chapter 1 spore host loss blooms on the next director frame and caps living ally healing', () => {
+  const fixture = stageChapterOneSpore();
+  const { chanter, fixedAlly, nearbyAlly, director, frame, projectiles, seed } = fixture;
+  const healthBefore = nearbyAlly.health;
+
+  assert.equal(seed.hostId, fixedAlly.id);
+  fixedAlly.health = 0;
+  assert.equal(director.onSourceDefeated({
+    source: fixedAlly,
+    projectiles,
+    sources: frame.sources
+  }), true);
+
+  frame.deltaMs = 1;
+  director.update(frame);
+
+  const blooms = projectiles.filter((entity) => entity.visualKind === 'spore_bloom');
+  assert.ok(blooms.length > 0);
+  assert.ok(chanter.attackState.elapsedMs < 4200);
+  assert.ok(blooms.every((entity) => entity.hostileAttack === true && entity.profileId === 'spore_chanter'));
+  assert.ok(nearbyAlly.health > healthBefore);
+  assert.ok(frame.sources.filter((source) => source.health > 0).every((source) => source.health <= source.maxHealth));
+});
+
+test('destroying the chapter 1 spore seed suppresses its host-loss bloom and healing', () => {
+  const fixture = stageChapterOneSpore();
+  const { fixedAlly, nearbyAlly, director, frame, projectiles, seed } = fixture;
+  const healthBefore = nearbyAlly.health;
+
+  seed.remainingHealth = 0;
+  updateHostileAttackEntity(seed, 0, frame.player, frame.sources, {
+    sources: frame.sources,
+    projectiles,
+    timeState: frame.timeState
+  });
+  assert.equal(seed.expiredReason, 'attachment-destroyed');
+
+  fixedAlly.health = 0;
+  assert.equal(director.onSourceDefeated({
+    source: fixedAlly,
+    projectiles,
+    sources: frame.sources
+  }), false);
+  frame.deltaMs = 1;
+  director.update(frame);
+
+  assert.equal(projectiles.some((entity) => entity.visualKind === 'spore_bloom'), false);
+  assert.equal(nearbyAlly.health, healthBefore);
 });
 
 test('rhythm gatekeeper telegraphs before firing its volley', () => {
@@ -905,4 +1350,59 @@ function createTestBoss(overrides = {}) {
     telegraphs: [],
     ...overrides
   };
+}
+
+function stageChapterOneSpore() {
+  const player = { x: 100, y: 100, width: 20, height: 20 };
+  const chanter = {
+    id: 'chapter-1-spore-chanter',
+    type: 'spore_chanter',
+    attackProfileId: 'spore_chanter',
+    x: 400,
+    y: 200,
+    width: 24,
+    height: 24,
+    damage: 40,
+    health: 80,
+    maxHealth: 80,
+    attackTelegraphs: []
+  };
+  const fixedAlly = {
+    id: 'chapter-1-fixed-spore-ally',
+    x: 350,
+    y: 200,
+    width: 20,
+    height: 20,
+    health: 60,
+    maxHealth: 100
+  };
+  const nearbyAlly = {
+    id: 'chapter-1-nearby-spore-ally',
+    x: 280,
+    y: 200,
+    width: 20,
+    height: 20,
+    health: 99,
+    maxHealth: 100
+  };
+  const projectiles = [];
+  const director = new HostileAttackDirector({
+    profileLookup: (source) => source === chanter ? HOSTILE_ATTACK_PROFILES.spore_chanter : null,
+    logger: { warn() {} }
+  });
+  const frame = {
+    deltaMs: 600,
+    player,
+    sources: [chanter, fixedAlly, nearbyAlly],
+    projectiles,
+    timeState: { actionPulseMs: 0 }
+  };
+
+  director.update(frame);
+  frame.deltaMs = 720;
+  director.update(frame);
+  const seed = projectiles.find((entity) => entity.visualKind === 'hollow_spore_seed');
+  assert.ok(seed);
+
+  return { chanter, fixedAlly, nearbyAlly, director, frame, projectiles, seed };
 }
