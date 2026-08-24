@@ -284,9 +284,9 @@ test('chapter 11 profiles preserve every authored axis, beat, echo, phase, and f
     boss: false, initialCooldownMs: 600,
     rotation: ['thorn_anchor_echo', 'solar_memory_echo'], phases: [],
     patterns: [
-      pattern('thorn_anchor_echo', 700, 1180, 3, { kind: 'path', color: '#7ffcff' }, [
-        action(0, 'spread', 'parry', 'mimic_thorn_needles', 0.45,
-          { count: 5, spread: 1.12, speed: 310, lifeMs: 2200, size: 8, targetRule: 'snapshot' }),
+      pattern('thorn_anchor_echo', 700, 1160, 3, { kind: 'path', color: '#7ffcff' }, [
+        action(0, 'spread', 'parry', 'mimic_leaf_cross', 0.45,
+          { count: 2, spread: 1.12, speed: 320, lifeMs: 2200, size: 9, targetRule: 'snapshot' }),
         action(300, 'return', 'dodge', 'mimic_anchor_replay', 0.55,
           { speed: 220, returnAfterMs: 480, returnSpeed: 330, lifeMs: 2600, size: 13, targetRule: 'snapshot' })
       ]),

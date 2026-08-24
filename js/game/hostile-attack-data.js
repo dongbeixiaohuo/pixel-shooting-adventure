@@ -819,8 +819,8 @@ PROFILE_DEFINITIONS.push(
     ])
   ]),
   profile('whiteout_mimic', '残响拼接', false, ['thorn_anchor_echo', 'solar_memory_echo'], [
-    pattern('thorn_anchor_echo', 700, 1180, 3, { kind: 'path', color: '#7ffcff' }, [
-      action('spread', 'parry', 'mimic_thorn_needles', 0.45, { count: 5, spread: 1.12, speed: 310, lifeMs: 2200, size: 8, targetRule: 'snapshot' }),
+    pattern('thorn_anchor_echo', 700, 1160, 3, { kind: 'path', color: '#7ffcff' }, [
+      action('spread', 'parry', 'mimic_leaf_cross', 0.45, { count: 2, spread: 1.12, speed: 320, lifeMs: 2200, size: 9, targetRule: 'snapshot' }),
       action('return', 'dodge', 'mimic_anchor_replay', 0.55, { speed: 220, returnAfterMs: 480, returnSpeed: 330, lifeMs: 2600, size: 13, targetRule: 'snapshot' }, 300)
     ]),
     pattern('solar_memory_echo', 760, 1280, 4, { kind: 'wall', color: '#b86cff', safeGap: 86 }, [
