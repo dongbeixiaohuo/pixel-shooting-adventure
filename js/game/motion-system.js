@@ -17,7 +17,12 @@ function notifyHostileExpiration(projectile, options) {
 
 export function updateProjectiles(projectiles, deltaMs, player, options = {}) {
   const hostileChildBatches = [];
-  for (const projectile of projectiles) {
+  const shouldUpdate = typeof options.shouldUpdate === 'function'
+    ? options.shouldUpdate
+    : null;
+  for (let index = 0; index < projectiles.length; index += 1) {
+    const projectile = projectiles[index];
+    if (shouldUpdate && !shouldUpdate(projectile, index)) continue;
     if (projectile.hostileAttack) {
       const children = updateHostileAttackEntity(projectile, deltaMs, player, options);
       if (children.length > 0) hostileChildBatches.push({ parent: projectile, children });
@@ -51,16 +56,16 @@ export function updateProjectiles(projectiles, deltaMs, player, options = {}) {
   }
 
   for (let i = projectiles.length - 1; i >= 0; i -= 1) {
-    if (projectiles[i].hostileAttack) {
-      const projectile = projectiles[i];
+    const projectile = projectiles[i];
+    if (shouldUpdate && !shouldUpdate(projectile, i)) continue;
+    if (projectile.hostileAttack) {
       if (shouldRemoveHostileProjectile(projectile)) {
         notifyHostileExpiration(projectile, options);
         if (!(projectile.splitChildrenPending > 0)) projectiles.splice(i, 1);
       }
       continue;
     }
-    if (!shouldKeepProjectile(projectiles[i])) {
-      const projectile = projectiles[i];
+    if (!shouldKeepProjectile(projectile)) {
       if (!projectile.expireNotified) {
         projectile.expireNotified = true;
         if (projectile.terminalEvent) {

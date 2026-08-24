@@ -9,10 +9,11 @@ import { calculateThreat } from '../js/core/threat-system.js';
 import { applyWeaponGemPickup, createProjectiles, getWeaponStats, tryEvolveWeapon, WEAPON_ORDER, WEAPONS } from '../js/core/weapon-system.js';
 import { applyUpgrade, createPlayerProgression } from '../js/core/progression.js';
 import { ComboTracker } from '../js/core/combo-tracker.js';
-import { projectileIntersectsTarget, resolvePlayerProjectileHits } from '../js/game/combat-system.js';
+import { createSplitChildren, projectileIntersectsTarget, resolvePlayerProjectileHits } from '../js/game/combat-system.js';
 import { createCharacterVisual } from '../js/game/character-visual-system.js';
-import { createEnemy, getThemeForLevel } from '../js/game/encounter-system.js';
+import { createBoss, createEnemy, getThemeForLevel } from '../js/game/encounter-system.js';
 import { GameEngine, getGemPickupAction } from '../js/game/game-engine.js';
+import { ATTACK_PRIMITIVE, COUNTER_KIND, defineAction, defineAttackProfile, definePattern } from '../js/game/hostile-attack-data.js';
 import { AudioFeedback } from '../js/game/audio-system.js';
 import { InputManager } from '../js/game/input-manager.js';
 import { createPlayerAttackState } from '../js/game/player-attack-system.js';
@@ -2978,6 +2979,63 @@ test('game engine owns a director without exposing its registry in snapshots', (
   assert.equal(Object.hasOwn(snapshot, 'hostileAttackProfiles'), false);
 });
 
+test('boss runtime ids own director projectiles and detached death casts', () => {
+  const action = defineAction({
+    primitive: ATTACK_PRIMITIVE.AIMED,
+    counterKind: COUNTER_KIND.PARRY,
+    visualKind: 'boss-id-test',
+    damageShare: 1,
+    maxHits: 1,
+    params: { speed: 300, lifeMs: 1800, size: 8, targetMode: 'snapshot' }
+  });
+  const normal = definePattern({
+    id: 'boss-id-normal',
+    telegraphMs: 800,
+    recoverMs: 700,
+    threatCost: 1,
+    actions: [action]
+  });
+  const death = definePattern({
+    id: 'boss-id-death',
+    telegraphMs: 800,
+    recoverMs: 0,
+    threatCost: 1,
+    trigger: { type: 'source_death' },
+    actions: [action]
+  });
+  const profile = defineAttackProfile({
+    id: 'boss-id-profile',
+    name: 'Boss ID profile',
+    boss: true,
+    initialCooldownMs: 0,
+    rotation: [normal.id],
+    patterns: [normal, death]
+  });
+  const boss = createBoss({ level: 5, theme: getThemeForLevel(5) });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+  const frame = {
+    sources: [boss],
+    projectiles: [],
+    player: { x: 100, y: 200, width: 20, height: 20 },
+    deltaMs: 0,
+    worldTimeMs: 0,
+    timeState: {}
+  };
+
+  director.update(frame);
+  frame.deltaMs = normal.telegraphMs;
+  frame.worldTimeMs += frame.deltaMs;
+  director.update(frame);
+
+  const projectile = frame.projectiles.find((entity) => entity.patternId === normal.id);
+  assert.ok(projectile);
+  assert.equal(projectile.sourceId, boss.id);
+  assert.notEqual(projectile.sourceId, undefined);
+  assert.equal(director.onSourceDefeated({ source: boss, projectiles: frame.projectiles, sources: frame.sources }), true);
+  assert.equal(director.detachedCasts.has(undefined), false);
+  assert.equal(director.detachedCasts.has(boss.id), true);
+});
+
 test('world frames run enemy movement then director spawning then hostile motion', () => {
   const cues = [];
   const removed = [];
@@ -3069,6 +3127,138 @@ test('world frames run enemy movement then director spawning then hostile motion
   assert.deepEqual(cues, [{ counterKind: 'parry', stage: 'telegraph' }]);
   assert.ok(moving.x > 0);
   assert.ok(removed.includes(expiring));
+});
+
+test('world frames defer new legacy shots while advancing existing legacy and new hostile entities', () => {
+  const engine = makePersistentGameEngine(createMemoryStorage());
+  const existingLegacy = {
+    owner: 'enemy',
+    x: 700,
+    y: 500,
+    width: 8,
+    height: 8,
+    vx: 100,
+    vy: 0,
+    damage: 1,
+    lifeMs: 1000,
+    ageMs: 0
+  };
+  const newHostile = {
+    hostileAttack: true,
+    primitive: 'aimed',
+    x: 0,
+    y: 0,
+    width: 4,
+    height: 4,
+    vx: 100,
+    vy: 0,
+    lifeMs: 1000,
+    ageMs: 0,
+    damage: 1,
+    remainingHits: 1,
+    collides: true,
+    trail: [],
+    trailMaxSegments: 0
+  };
+  const hazard = {
+    id: 'legacy-timing-hazard',
+    type: 'legacy-timing-hazard',
+    behaviorType: 'hazard',
+    rank: 'basic',
+    x: 500,
+    y: 100,
+    width: 24,
+    height: 24,
+    speed: 0,
+    damage: 12,
+    health: 100,
+    maxHealth: 100,
+    fireCooldownMs: 0,
+    phase: 0,
+    familyAbilityEnabled: false,
+    familyTelegraphs: [],
+    telegraph: null
+  };
+  const boss = createBoss({ level: 5, theme: getThemeForLevel(5) });
+  Object.assign(boss, {
+    attackProfileId: 'legacy-timing-boss',
+    visualId: 'legacy-timing-boss',
+    archetype: 'legacy-timing-boss',
+    timeRule: 'legacy-timing-boss',
+    fireCooldownMs: 0,
+    summonCooldownMs: 100000
+  });
+
+  engine.enemies = [hazard];
+  engine.boss = boss;
+  engine.enemyProjectiles = [existingLegacy];
+  engine.player.x = 100;
+  engine.player.y = 300;
+  engine.input = {
+    getMovementVector: () => ({ x: 1, y: 0 }),
+    getShootSignal: () => ({ down: false, pressed: false, released: false }),
+    isAnyDown: () => false
+  };
+  engine.hostileAttackDirector = {
+    setBossMode() {},
+    update(frame) {
+      frame.projectiles.push(newHostile);
+    },
+    onEntityRemoved() {},
+    recordSourceHit() {},
+    onSourceDefeated() {}
+  };
+
+  engine.update(16);
+
+  const newLegacy = engine.enemyProjectiles.filter((projectile) => projectile !== existingLegacy && !projectile.hostileAttack);
+  assert.equal(engine.enemyProjectiles[0], existingLegacy);
+  assert.equal(engine.enemyProjectiles.at(-1), newHostile);
+  assert.ok(existingLegacy.x > 700);
+  assert.ok(existingLegacy.lifeMs < 1000);
+  assert.equal(newLegacy.length, 8);
+  assert.ok(newLegacy.every((projectile) => projectile.ageMs === 0));
+  assert.ok(newLegacy.every((projectile) => [2800, 3000].includes(projectile.lifeMs)));
+  assert.ok(newHostile.x > 0);
+  assert.ok(newHostile.lifeMs < 1000);
+});
+
+test('projectile update predicates defer motion and cleanup without reordering', () => {
+  const existing = {
+    x: 10,
+    y: 10,
+    width: 4,
+    height: 4,
+    vx: 100,
+    vy: 0,
+    lifeMs: 100,
+    ageMs: 0
+  };
+  const deferred = { ...existing, x: 20, lifeMs: 0 };
+  const expiringHostile = {
+    ...existing,
+    hostileAttack: true,
+    primitive: 'aimed',
+    lifeMs: 1,
+    damage: 1,
+    remainingHits: 1,
+    collides: true,
+    trail: [],
+    trailMaxSegments: 0
+  };
+  const projectiles = [existing, deferred, expiringHostile];
+  const expired = [];
+
+  updateProjectiles(projectiles, 16, { x: 100, y: 100, width: 20, height: 20 }, {
+    shouldUpdate: (_projectile, index) => index !== 1,
+    onExpire: (projectile) => expired.push(projectile)
+  });
+
+  assert.deepEqual(projectiles, [existing, deferred]);
+  assert.equal(existing.ageMs, 16);
+  assert.equal(deferred.ageMs, 0);
+  assert.equal(deferred.x, 20);
+  assert.deepEqual(expired, [expiringHostile]);
 });
 
 test('frozen world frames do not advance the director or hostile entities', () => {
@@ -3309,8 +3499,20 @@ test('split children start with independent hostile attack state', () => {
       firedActionIndexes: [0],
       liveTags: ['parent']
     },
-    attackTelegraphs: [{ kind: 'line' }]
+    attackTelegraphs: [{ kind: 'line' }],
+    attackSignals: { lastDamage: 9, defeated: true }
   });
+  const directChildren = createSplitChildren(enemy);
+  assert.ok(directChildren.every((child) => child.attackState === null));
+  assert.ok(directChildren.every((child) => child.attackTelegraphs.length === 0));
+  assert.notEqual(directChildren[0].attackTelegraphs, directChildren[1].attackTelegraphs);
+  assert.deepEqual(directChildren.map((child) => child.attackSignals), [{}, {}]);
+  assert.notEqual(directChildren[0].attackSignals, directChildren[1].attackSignals);
+  directChildren[0].attackTelegraphs.push({ kind: 'child-only' });
+  directChildren[0].attackSignals.lastDamage = 1;
+  assert.equal(directChildren[1].attackTelegraphs.length, 0);
+  assert.deepEqual(directChildren[1].attackSignals, {});
+
   engine.enemies = [enemy];
   engine.boss = null;
   engine.enemyProjectiles = [];
@@ -3330,6 +3532,9 @@ test('split children start with independent hostile attack state', () => {
   assert.equal(engine.enemies.length, 2);
   assert.ok(engine.enemies.every((child) => child.attackState === null));
   assert.ok(engine.enemies.every((child) => child.attackTelegraphs.length === 0));
+  assert.notEqual(engine.enemies[0].attackTelegraphs, engine.enemies[1].attackTelegraphs);
+  assert.deepEqual(engine.enemies.map((child) => child.attackSignals), [{}, {}]);
+  assert.notEqual(engine.enemies[0].attackSignals, engine.enemies[1].attackSignals);
 
   engine.hostileAttackDirector.update({
     sources: engine.enemies,

@@ -149,6 +149,7 @@ export function createBoss({ level, theme, spec = getBossSpec(level, theme), eco
   const x = WORLD.width + 80;
   const y = WORLD.height / 2 - 40;
   return {
+    id: createId(),
     name: spec.name,
     rank: 'boss',
     archetype: spec.archetype,

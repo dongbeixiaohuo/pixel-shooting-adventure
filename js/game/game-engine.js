@@ -466,6 +466,7 @@ export class GameEngine {
     if (this.boss) advanceHostileVisual(this.boss, worldDeltaMs);
     this.updateTimers(worldDeltaMs);
     this.updateSummons(worldDeltaMs);
+    const existingEnemyProjectileCount = this.enemyProjectiles.length;
     updateEnemyBehaviors({
       enemies: this.enemies,
       player: this.player,
@@ -512,6 +513,7 @@ export class GameEngine {
     updateProjectiles(this.enemyProjectiles, worldDeltaMs, this.player, {
       targets: hostileSources,
       timeState: hostileTimeState,
+      shouldUpdate: (projectile, index) => projectile.hostileAttack === true || index < existingEnemyProjectileCount,
       onExpire: (entity) => this.hostileAttackDirector.onEntityRemoved(entity)
     });
     this.lastHostileAttackOrdinal = this.attackOrdinal;
@@ -1399,8 +1401,6 @@ export class GameEngine {
       projectiles: this.enemyProjectiles,
       sources: this.boss ? [...this.enemies, this.boss] : this.enemies
     });
-    enemy.attackState = null;
-    enemy.attackTelegraphs = [];
     const deathVisual = createDeathVisual(enemy, {
       kind: 'enemy',
       id: enemy.visualId ?? enemy.type,

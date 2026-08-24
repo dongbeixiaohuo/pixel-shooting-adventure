@@ -727,6 +727,9 @@ export function createSplitChildren(enemy) {
     return {
       ...enemy,
       id: `${enemy.id ?? enemy.type}-split-${index}`,
+      attackState: null,
+      attackTelegraphs: [],
+      attackSignals: {},
       name: `${enemy.name ?? '分裂者'}·分裂体`,
       rank: 'basic',
       x,
