@@ -30,6 +30,7 @@ const boundTargetByHostileEntity = new WeakMap();
 const castActionTargetsByState = new WeakMap();
 const orderedTagProvidersByState = new WeakMap();
 const relatedProjectilesByHostileEntity = new WeakMap();
+const cadenceSourcesByBroadcast = new WeakMap();
 const NEAREST_ALLY_ATTACHMENT_KINDS = new Set(['tether', 'spore', 'broadcast']);
 
 export const MAX_HOSTILE_ATTACK_ENTITIES = 160;
@@ -2913,6 +2914,30 @@ function applyBoundedCadence(sources, sequence, ageMs) {
   }
 }
 
+function clearBroadcastCadence(entity, projectiles) {
+  const affectedSources = cadenceSourcesByBroadcast.get(entity);
+  if (!Array.isArray(affectedSources)) return;
+  cadenceSourcesByBroadcast.delete(entity);
+  for (const source of affectedSources) {
+    if (!source) continue;
+    source.attackCadenceScale = 1;
+    source.attackCadenceMs = 0;
+  }
+  if (!Array.isArray(projectiles)) return;
+  for (const candidate of projectiles) {
+    if (candidate === entity
+      || candidate?.attachmentKind !== 'broadcast'
+      || candidate.removed
+      || candidate.expired
+      || candidate.lifeMs <= 0
+      || candidate.remainingHealth <= 0) continue;
+    const candidateSources = cadenceSourcesByBroadcast.get(candidate);
+    if (!Array.isArray(candidateSources)) continue;
+    const sharedSources = affectedSources.filter((source) => candidateSources.includes(source));
+    applyBoundedCadence(sharedSources, candidate.params?.cadenceSequence, candidate.ageMs);
+  }
+}
+
 function updateTetherEndpointsAndHeal(entity, host, deltaMs) {
   const point = finiteCenter(host, finitePoint(entity.targetSnapshot));
   if (entity.primitive === ATTACK_PRIMITIVE.BEAM) {
@@ -2961,6 +2986,7 @@ function updateAttachmentEffect(entity, frame) {
     entity.collides = false;
   } else if (entity.attachmentKind === 'broadcast') {
     entity.collides = false;
+    cadenceSourcesByBroadcast.set(entity, frame.sources);
     applyBoundedCadence(frame.sources, entity.params.cadenceSequence, entity.ageMs);
   } else if (entity.attachmentKind === 'anchor') {
     entity.anchored = true;
@@ -3065,6 +3091,7 @@ function applyAuthoredPlayerForces(entity, frame) {
 function updateSpatialEntity(entity, durationMs, player, targets = [], runtime = {}) {
   if (!hasFiniteSpatialState(entity)) return false;
   if (entity.primitive === ATTACK_PRIMITIVE.ATTACHMENT && entity.remainingHealth <= 0) {
+    if (entity.attachmentKind === 'broadcast') clearBroadcastCadence(entity, runtime.projectiles);
     if (entity.attachmentKind === 'shield') entity.shieldActive = false;
     entity.expired = true;
     entity.expiredReason = 'attachment-destroyed';
@@ -3803,6 +3830,7 @@ export class HostileAttackDirector {
       if (entity.expiredReason !== 'split') releaseUnusedSplitSlots(entity);
       const projectiles = relatedProjectilesByHostileEntity.get(entity);
       if (!Array.isArray(projectiles)) return;
+      if (entity.attachmentKind === 'broadcast') clearBroadcastCadence(entity, projectiles);
       let castId;
       let tag;
       try {

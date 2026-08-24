@@ -8455,3 +8455,32 @@ test('chapter 9 tracked overload vent locks the final telegraph target and both 
     assert.equal(budgetDirector.budget.fullScreenCastId, first.attackState.castId);
   }
 });
+
+test('destroying the last live broadcast restores cadence in the same frame', () => {
+  const projectiles = [];
+  const fixture = spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+    attachmentKind: 'broadcast', health: 14, armMs: 0, activeMs: 2200, radius: 16,
+    targetRule: 'current', tag: 'cadence-broadcast', cadenceSequence: [0.72, 1, 0.84]
+  }, {
+    source: { id: 'broadcast-source', health: 100, maxHealth: 100 },
+    frame: { projectiles, sources: [] }
+  });
+  const { source } = fixture;
+  const [broadcast] = fixture.entities;
+  projectiles.push(broadcast);
+  assert.equal(commitHostileSpawnReservation(fixture.entities), true);
+  updateHostileAttackEntity(broadcast, 0, { x: 100, y: 200, width: 20, height: 20 }, [source], {
+    sources: [source], projectiles, timeState: {}
+  });
+  assert.equal(source.attackCadenceScale, 0.72);
+  assert.equal(source.attackCadenceMs, 150);
+
+  broadcast.remainingHealth = 0;
+  updateHostileAttackEntity(broadcast, 0, { x: 100, y: 200, width: 20, height: 20 }, [source], {
+    sources: [source], projectiles, timeState: {}
+  });
+  new HostileAttackDirector().onEntityRemoved(broadcast);
+
+  assert.equal(source.attackCadenceScale, 1);
+  assert.equal(source.attackCadenceMs, 0);
+});
