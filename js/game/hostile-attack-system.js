@@ -1991,7 +1991,7 @@ export function spawnHostileActionEntities(input) {
     const entities = origins.flatMap((authoredOrigin) => {
       const sourceProxy = sourceAtPoint(source, authoredOrigin);
       const routedTargets = action.primitive === ATTACK_PRIMITIVE.ZONE
-        && [ORIGIN_RULE.CHARGE_TRAIL, ORIGIN_RULE.CHARGE_TURNS].includes(params.originRule)
+        && [ORIGIN_RULE.CHARGE_END, ORIGIN_RULE.CHARGE_TRAIL, ORIGIN_RULE.CHARGE_TURNS].includes(params.originRule)
         ? [authoredOrigin]
         : targets;
       const spawnContext = {

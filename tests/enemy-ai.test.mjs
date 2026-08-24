@@ -609,6 +609,26 @@ test('chapter 1 profiles cross legacy cooldowns and only the director emits thei
   frame.deltaMs = 800;
   director.update(frame);
 
+  const charge = enemyProjectiles.find((entity) => (
+    entity.profileId === 'thorn_hound' && entity.visualKind === 'thorn_leap'
+  ));
+  assert.ok(charge);
+  updateHostileAttackEntity(charge, 420, player, frame.sources, {
+    sources: frame.sources,
+    projectiles: enemyProjectiles,
+    timeState: frame.timeState
+  });
+  const chargeCenter = {
+    x: charge.x + charge.width / 2,
+    y: charge.y + charge.height / 2
+  };
+  frame.deltaMs = 420;
+  director.update(frame);
+  const zone = enemyProjectiles.find((entity) => (
+    entity.castId === charge.castId && entity.visualKind === 'sprout_line'
+  ));
+  assert.ok(zone);
+
   const expectedProfileBySource = new Map([
     [minion.id, minion.attackProfileId],
     [boss.id, boss.attackProfileId]
@@ -622,6 +642,10 @@ test('chapter 1 profiles cross legacy cooldowns and only the director emits thei
     (!entity.hostileAttack || !entity.profileId)
     && (Object.hasOwn(entity, 'familyMechanic') || Object.hasOwn(entity, 'timeRule'))
   )), false);
+  assert.ok(
+    Math.hypot(zone.centerX - chargeCenter.x, zone.centerY - chargeCenter.y) < 1e-9,
+    `sprout_line center (${zone.centerX}, ${zone.centerY}) must match charge center (${chargeCenter.x}, ${chargeCenter.y})`
+  );
 });
 
 test('chapter 1 spore host loss blooms on the next director frame and caps living ally healing', () => {
