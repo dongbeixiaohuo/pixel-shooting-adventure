@@ -3410,6 +3410,130 @@ test('chapter 3 destroying the flare core before 700ms suppresses all six petal 
   );
 });
 
+test('chapter 4 action heat triggers exactly at one pulse and caps the authored dash extension', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.cinder_debtor;
+  const source = sourceFor(profile, { id: 'chapter-four-cinder-source' });
+  const cues = [];
+  const frame = frameFor(source, {
+    deltaMs: 600,
+    timeState: { actionPulseMs: 0.999 },
+    onCue: (cue) => cues.push(cue)
+  });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  assert.equal(source.attackState.phase, 'cooldown');
+  assert.equal(source.attackState.castId, null);
+  assert.deepEqual(cues, []);
+
+  frame.deltaMs = 0;
+  frame.timeState = { actionPulseMs: 1 };
+  director.update(frame);
+  const castId = source.attackState.castId;
+  assert.equal(source.attackState.phase, 'telegraph');
+  assert.equal(cues.filter((cue) => cue.stage === 'telegraph').length, 1);
+
+  director.update(frame);
+  assert.equal(source.attackState.castId, castId);
+  assert.equal(cues.filter((cue) => cue.stage === 'telegraph').length, 1);
+
+  frame.deltaMs = 700;
+  frame.timeState = { actionPulseMs: 1000 };
+  director.update(frame);
+  const dashes = frame.projectiles.filter((entity) => entity.visualKind === 'debt_dash');
+  assert.equal(dashes.length, 1);
+  assert.equal(dashes[0].params.actionPulseScale, 0.35);
+  assert.equal(dashes[0].params.maxExtraDurationMs, 260);
+  assert.equal(dashes[0].lifeMs, 720);
+});
+
+test('chapter 4 shield debt counts only absorbed hits and recoil flames require the furnace shield', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.furnace_guard;
+  const createEncounter = (sourceId) => {
+    const source = sourceFor(profile, { id: sourceId });
+    const frame = frameFor(source, { deltaMs: 600, timeState: {} });
+    const director = new HostileAttackDirector({ profileLookup: () => profile });
+    return { source, frame, director };
+  };
+  const triggered = createEncounter('chapter-four-furnace-triggered');
+
+  triggered.director.recordSourceHit({ source: triggered.source, damage: 9 });
+  triggered.director.update(triggered.frame);
+  assert.equal(triggered.source.attackSignals.shieldAbsorbed, undefined);
+  assert.equal(triggered.source.attackState.castId, null);
+
+  triggered.director.recordSourceHit({ source: triggered.source, damage: 4, absorbedByShield: true });
+  triggered.director.recordSourceHit({ source: triggered.source, damage: 6 });
+  triggered.frame.deltaMs = 0;
+  triggered.director.update(triggered.frame);
+  assert.equal(triggered.source.attackSignals.shieldAbsorbed, 4);
+  assert.equal(triggered.source.attackState.castId, null);
+
+  triggered.director.recordSourceHit({ source: triggered.source, damage: 6, absorbedByShield: true });
+  triggered.director.update(triggered.frame);
+  assert.equal(triggered.source.attackSignals.shieldAbsorbed, 10);
+  assert.equal(triggered.source.attackState.phase, 'telegraph');
+
+  triggered.frame.deltaMs = 620;
+  triggered.director.update(triggered.frame);
+  const shield = triggered.frame.projectiles.find((entity) => entity.tag === 'furnace_shield');
+  assert.ok(shield);
+  assert.equal(shield.remainingHealth, 28);
+  triggered.frame.deltaMs = 299;
+  triggered.director.update(triggered.frame);
+  assert.equal(triggered.frame.projectiles.some((entity) => entity.visualKind === 'recoil_flame'), false);
+  triggered.frame.deltaMs = 1;
+  triggered.director.update(triggered.frame);
+  assert.equal(triggered.frame.projectiles.filter((entity) => entity.visualKind === 'recoil_flame').length, 5);
+
+  const destroyed = createEncounter('chapter-four-furnace-destroyed');
+  destroyed.director.recordSourceHit({ source: destroyed.source, damage: 10, absorbedByShield: true });
+  destroyed.director.update(destroyed.frame);
+  destroyed.frame.deltaMs = 620;
+  destroyed.director.update(destroyed.frame);
+  const destroyedShield = destroyed.frame.projectiles.find((entity) => entity.tag === 'furnace_shield');
+  assert.ok(destroyedShield);
+  destroyedShield.remainingHealth = 0;
+  destroyed.director.onEntityRemoved(destroyedShield);
+  destroyed.frame.deltaMs = 300;
+  destroyed.director.update(destroyed.frame);
+  assert.equal(destroyed.frame.projectiles.some((entity) => entity.visualKind === 'recoil_flame'), false);
+});
+
+test('chapter 4 player attack starts the full tax-ring telegraph and accelerates only its active lifetime', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.heat_auditor;
+  const source = sourceFor(profile, { id: 'chapter-four-auditor-source' });
+  const frame = frameFor(source, { deltaMs: 600, timeState: { playerAttackCount: 0 } });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  assert.equal(source.attackState.castId, null);
+
+  frame.deltaMs = 0;
+  frame.timeState = { playerAttackCount: 1 };
+  director.update(frame);
+  assert.equal(source.attackState.phase, 'telegraph');
+  assert.equal(source.attackState.elapsedMs, 0);
+
+  frame.deltaMs = 759;
+  director.update(frame);
+  assert.equal(source.attackState.phase, 'telegraph');
+  assert.equal(frame.projectiles.length, 0);
+  frame.deltaMs = 1;
+  director.update(frame);
+  const rings = frame.projectiles.filter((entity) => entity.visualKind === 'shrinking_debt_ring');
+  assert.equal(rings.length, 1);
+  assert.equal(rings[0].params.accelerateOnPlayerAttack, true);
+  assert.equal(rings[0].lifeMs, 1200);
+
+  updateHostileAttackEntity(rings[0], 200, frame.player, frame.sources, {
+    sources: frame.sources,
+    projectiles: frame.projectiles,
+    timeState: { playerAttackCount: 1 }
+  });
+  assert.equal(rings[0].lifeMs, 900);
+});
+
 function changingIdDeathProfile(id) {
   const normal = definePattern({
     id: `${id}-normal`, telegraphMs: 550, recoverMs: 0, threatCost: 1, actions: [aimedAction()]

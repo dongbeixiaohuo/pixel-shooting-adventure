@@ -1639,6 +1639,41 @@ test('shield guard reduces player projectile damage while shield is active', () 
   assert.equal(enemies[0].health, 20);
 });
 
+test('chapter 4 furnace guard combat reports reduced damage only while its shield is active', () => {
+  const furnaceGuard = {
+    attackProfileId: 'furnace_guard',
+    x: 8,
+    y: 8,
+    width: 24,
+    height: 24,
+    health: 60,
+    maxHealth: 60,
+    shieldActive: true,
+    shieldDamageReduction: 0.5
+  };
+  const hits = [];
+  const hit = () => resolvePlayerProjectileHits({
+    projectiles: [{ x: 10, y: 10, width: 6, height: 6, damage: 20, pierceLeft: 1 }],
+    enemies: [furnaceGuard],
+    boss: null,
+    onWeaponHit: ({ projectile, target, damage }) => hits.push({
+      projectileDamage: projectile.damage,
+      damage,
+      shieldActive: target.shieldActive
+    })
+  });
+
+  hit();
+  furnaceGuard.shieldActive = false;
+  hit();
+
+  assert.deepEqual(hits, [
+    { projectileDamage: 20, damage: 10, shieldActive: true },
+    { projectileDamage: 20, damage: 20, shieldActive: false }
+  ]);
+  assert.equal(furnaceGuard.health, 30);
+});
+
 test('splitter enemy creates small children when defeated', () => {
   const projectiles = [{ x: 10, y: 10, width: 6, height: 6, damage: 20, pierceLeft: 1 }];
   const enemies = [{

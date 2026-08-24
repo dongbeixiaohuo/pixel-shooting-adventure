@@ -40,3 +40,12 @@ test('chapter 3 teaches locked beams/ricochets/petals before the solar-grid boss
     ['solar_sniper_array', '旋转日冕格', ['solar_lines', 'rotating_grid'], ['dodge', 'reposition']]
   ]);
 });
+
+test('chapter 4 teaches action heat/shield debt/attack rings before Helion clears the debt', () => {
+  assertChapter([
+    ['cinder_debtor', '催债冲刺', ['debt_charge'], ['dodge', 'reposition']],
+    ['furnace_guard', '炉门反冲', ['furnace_recoil'], ['dodge']],
+    ['heat_auditor', '热税刻印', ['tax_ring'], ['reposition']],
+    ['helion', '热债清算', ['heat_meter', 'furnace_gate', 'debt_clear'], ['dodge', 'reposition']]
+  ]);
+});

@@ -549,6 +549,41 @@ PROFILE_DEFINITIONS.push(
     { minHealthRatio: 0, rotation: ['solar_lines', 'rotating_grid'] }
   ])
 );
+PROFILE_DEFINITIONS.push(
+  profile('cinder_debtor', '催债冲刺', false, ['debt_charge'], [
+    pattern('debt_charge', 700, 1050, 3, { kind: 'path', color: '#ff6b45' }, [
+      action('charge', 'dodge', 'debt_dash', 0.65, { speed: 390, durationMs: 460, maxExtraDurationMs: 260, actionPulseScale: 0.35, width: 28, targetRule: 'snapshot', trailEveryMs: 120 }),
+      action('zone', 'reposition', 'short_fire_track', 0.35, { shape: 'trail', radius: 18, activeMs: 720, pulseMs: 360, targetRule: 'fixed', originRule: 'charge_trail' }, 120, 2)
+    ], { trigger: { type: 'action_pulse', threshold: 1 } })
+  ]),
+  profile('furnace_guard', '炉门反冲', false, ['furnace_recoil'], [
+    pattern('furnace_recoil', 620, 1200, 3, { kind: 'cone', color: '#ff6b45' }, [
+      action('attachment', 'dodge', 'furnace_shield', 0, { attachmentKind: 'shield', health: 28, armMs: 0, activeMs: 2400, radius: 24, targetRule: 'fixed', tag: 'furnace_shield' }),
+      action('spread', 'dodge', 'recoil_flame', 1, { count: 5, spread: 1.35, speed: 225, lifeMs: 1500, size: 15, targetRule: 'snapshot', requiresAliveTag: 'furnace_shield' }, 300)
+    ], { trigger: { type: 'shield_absorb', threshold: 10 } })
+  ]),
+  profile('heat_auditor', '热税刻印', false, ['tax_ring'], [
+    pattern('tax_ring', 760, 1450, 3, { kind: 'circle', color: '#b86cff' }, [
+      action('zone', 'reposition', 'shrinking_debt_ring', 1, { shape: 'shrinking_ring', radius: 110, endRadius: 34, activeMs: 1200, pulseMs: 400, targetRule: 'snapshot', accelerateOnPlayerAttack: true }, 0, 3)
+    ], { trigger: { type: 'player_attack', threshold: 1 } })
+  ]),
+  profile('helion', '热债清算', true, ['heat_meter', 'furnace_gate', 'debt_clear'], [
+    pattern('heat_meter', 800, 760, 2, { kind: 'cone', color: '#ff6b45' }, [
+      action('spread', 'dodge', 'heat_receipt', 1, { count: 4, spread: 1.05, speed: 245, lifeMs: 2100, size: 13, targetRule: 'predicted', leadMs: 260 })
+    ], { trigger: { type: 'action_pulse', threshold: 1 } }),
+    pattern('furnace_gate', 880, 980, 3, { kind: 'lane', color: '#ff6b45' }, [
+      action('beam', 'dodge', 'furnace_door', 1, { length: 980, width: 24, activeMs: 460, targetRule: 'lane', lineCount: 2, safeLane: 1 })
+    ]),
+    pattern('debt_clear', 920, 1300, 4, { kind: 'wall', color: '#b86cff', safeGap: 92 }, [
+      action('radial', 'dodge', 'debt_core_ring', 0.55, { count: 12, gapRadians: 0.78, speed: 220, lifeMs: 2600, size: 12, targetRule: 'snapshot' }),
+      action('wall', 'reposition', 'cooling_gap_wall', 0.45, { direction: 'left', speed: 76, thickness: 34, gapSize: 92, activeMs: 4800, targetRule: 'lane' }, 220)
+    ], { fullScreen: true })
+  ], [
+    { minHealthRatio: 0.67, rotation: ['heat_meter'] },
+    { minHealthRatio: 0.34, rotation: ['heat_meter', 'furnace_gate'] },
+    { minHealthRatio: 0, rotation: ['heat_meter', 'furnace_gate', 'debt_clear'] }
+  ])
+);
 export const HOSTILE_ATTACK_PROFILES = createHostileAttackRegistry(PROFILE_DEFINITIONS);
 
 export function getHostileAttackProfile(sourceOrId) {
