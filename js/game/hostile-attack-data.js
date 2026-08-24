@@ -453,6 +453,40 @@ const profile = (id, name, boss, rotation, patterns, phases = []) => defineAttac
 });
 
 const PROFILE_DEFINITIONS = [];
+PROFILE_DEFINITIONS.push(
+  profile('thorn_hound', '棘跃扑杀', false, ['leap_sprout'], [
+    pattern('leap_sprout', 700, 980, 3, { kind: 'path', color: '#78ef8f' }, [
+      action('charge', 'dodge', 'thorn_leap', 0.55, { speed: 420, durationMs: 460, width: 30, targetRule: 'snapshot', trailEveryMs: 0 }),
+      action('zone', 'reposition', 'sprout_line', 0.45, { shape: 'line', radius: 22, activeMs: 1200, pulseMs: 400, targetRule: 'snapshot', originRule: 'charge_end' }, 420, 3)
+    ])
+  ]),
+  profile('vine_duelist', '藤影剪步', false, ['cross_cut'], [
+    pattern('cross_cut', 560, 760, 2, { kind: 'cone', color: '#7ffcff' }, [
+      action('spread', 'parry', 'hollow_leaf_blade', 1, { count: 2, spread: 1.12, speed: 330, lifeMs: 2200, size: 10, targetRule: 'snapshot', lateralStep: 48 })
+    ])
+  ]),
+  profile('spore_chanter', '孢囊接力', false, ['spore_pass'], [
+    pattern('spore_pass', 720, 1500, 3, { kind: 'circle', color: '#a8ff70' }, [
+      action('attachment', 'parry', 'hollow_spore_seed', 0.25, { attachmentKind: 'spore', health: 12, armMs: 0, activeMs: 4200, radius: 15, targetRule: 'nearest_ally', tag: 'spore_host' }),
+      action('radial', 'reposition', 'spore_bloom', 0.75, { count: 6, gapRadians: 0.86, speed: 165, lifeMs: 1800, size: 9, requiresAliveTag: 'spore_host', requiresTagEvent: 'host_lost', targetRule: 'snapshot' }, 4200)
+    ])
+  ]),
+  profile('rhythm_gatekeeper', '三拍围猎', true, ['needle_rain', 'vine_cross', 'thorn_wall'], [
+    pattern('needle_rain', 800, 760, 3, { kind: 'cone', color: '#7ffcff' }, [
+      action('spread', 'parry', 'crown_needles', 1, { count: 7, spread: 1.25, speed: 315, lifeMs: 2400, size: 8, targetRule: 'snapshot' })
+    ]),
+    pattern('vine_cross', 840, 900, 3, { kind: 'lane', color: '#ff6b45' }, [
+      action('beam', 'dodge', 'cross_vines', 1, { length: 900, width: 18, activeMs: 420, targetRule: 'axis', cross: true })
+    ]),
+    pattern('thorn_wall', 900, 1150, 4, { kind: 'wall', color: '#b86cff', safeGap: 84 }, [
+      action('wall', 'reposition', 'crown_thorn_wall', 1, { direction: 'left', speed: 92, thickness: 30, gapSize: 84, activeMs: 5200, targetRule: 'lane' })
+    ], { fullScreen: true })
+  ], [
+    { minHealthRatio: 0.67, rotation: ['needle_rain'] },
+    { minHealthRatio: 0.34, rotation: ['needle_rain', 'vine_cross'] },
+    { minHealthRatio: 0, rotation: ['needle_rain', 'vine_cross', 'thorn_wall'] }
+  ])
+);
 export const HOSTILE_ATTACK_PROFILES = createHostileAttackRegistry(PROFILE_DEFINITIONS);
 
 export function getHostileAttackProfile(sourceOrId) {

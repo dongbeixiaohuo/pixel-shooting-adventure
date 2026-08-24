@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createEnemyShot, healNearbyEnemies, updateBoss, updateEnemies } from '../js/game/enemy-ai-system.js';
+import { HOSTILE_ATTACK_PROFILES } from '../js/game/hostile-attack-data.js';
+import { HostileAttackDirector, updateHostileAttackEntity } from '../js/game/hostile-attack-system.js';
 
 const threat = { modifiers: { enemyAggression: 1 } };
 
@@ -531,6 +533,145 @@ test('profiled bosses update facing status and pose without legacy authored voll
   assert.equal(boss.activeTimeRule, 'rhythm_gatekeeper');
   assert.deepEqual(boss.telegraphs, []);
   assert.equal(enemyProjectiles.length, 0);
+});
+
+test('chapter 1 profiles cross legacy cooldowns and only the director emits their attacks', () => {
+  const player = { x: 100, y: 100, width: 20, height: 20 };
+  const minion = {
+    id: 'chapter-1-thorn-hound',
+    type: 'thorn_hound',
+    behaviorType: 'charger',
+    attackProfileId: 'thorn_hound',
+    familyMechanic: 'pressure_vines',
+    familyAbilityEnabled: true,
+    familyCooldownMs: 0,
+    familyTelegraphs: [],
+    telegraph: null,
+    x: 420,
+    y: 120,
+    width: 24,
+    height: 24,
+    speed: 80,
+    damage: 12,
+    health: 100,
+    maxHealth: 100,
+    phase: 0
+  };
+  const boss = createTestBoss({
+    id: 'chapter-1-rhythm-gatekeeper',
+    attackProfileId: 'rhythm_gatekeeper',
+    timeRule: 'pressure_vines',
+    fireCooldownMs: 0
+  });
+  const enemyProjectiles = [];
+  const hasHostileAttackProfile = (source) => Boolean(HOSTILE_ATTACK_PROFILES[source.attackProfileId]);
+  let worldTimeMs = 0;
+
+  for (const deltaMs of [3000, 1000]) {
+    worldTimeMs += deltaMs;
+    updateEnemies({
+      enemies: [minion],
+      player,
+      threat,
+      deltaMs,
+      enemyProjectiles,
+      hasHostileAttackProfile
+    });
+    updateBoss({
+      boss,
+      enemies: [minion],
+      enemyProjectiles,
+      player,
+      threat,
+      deltaMs,
+      worldTimeMs,
+      level: 5,
+      theme: { enemyColor: '#78ef8f' },
+      timeState: { actionPulseMs: 0 },
+      hasHostileAttackProfile
+    });
+  }
+
+  assert.equal(enemyProjectiles.length, 0);
+  assert.deepEqual(minion.familyTelegraphs, []);
+  assert.deepEqual(boss.telegraphs, []);
+
+  const director = new HostileAttackDirector();
+  director.setBossMode(true);
+  const frame = {
+    deltaMs: 600,
+    player,
+    sources: [minion, boss],
+    projectiles: enemyProjectiles,
+    timeState: { actionPulseMs: 0 }
+  };
+  director.update(frame);
+  frame.deltaMs = 800;
+  director.update(frame);
+
+  const expectedProfileBySource = new Map([
+    [minion.id, minion.attackProfileId],
+    [boss.id, boss.attackProfileId]
+  ]);
+  assert.ok(enemyProjectiles.length > 0);
+  assert.ok(enemyProjectiles.some((entity) => entity.sourceId === minion.id));
+  assert.ok(enemyProjectiles.some((entity) => entity.sourceId === boss.id));
+  assert.ok(enemyProjectiles.every((entity) => entity.hostileAttack === true));
+  assert.ok(enemyProjectiles.every((entity) => entity.profileId === expectedProfileBySource.get(entity.sourceId)));
+  assert.equal(enemyProjectiles.some((entity) => (
+    (!entity.hostileAttack || !entity.profileId)
+    && (Object.hasOwn(entity, 'familyMechanic') || Object.hasOwn(entity, 'timeRule'))
+  )), false);
+});
+
+test('chapter 1 spore host loss blooms on the next director frame and caps living ally healing', () => {
+  const fixture = stageChapterOneSpore();
+  const { chanter, fixedAlly, nearbyAlly, director, frame, projectiles, seed } = fixture;
+  const healthBefore = nearbyAlly.health;
+
+  assert.equal(seed.hostId, fixedAlly.id);
+  fixedAlly.health = 0;
+  assert.equal(director.onSourceDefeated({
+    source: fixedAlly,
+    projectiles,
+    sources: frame.sources
+  }), true);
+
+  frame.deltaMs = 1;
+  director.update(frame);
+
+  const blooms = projectiles.filter((entity) => entity.visualKind === 'spore_bloom');
+  assert.ok(blooms.length > 0);
+  assert.ok(chanter.attackState.elapsedMs < 4200);
+  assert.ok(blooms.every((entity) => entity.hostileAttack === true && entity.profileId === 'spore_chanter'));
+  assert.ok(nearbyAlly.health > healthBefore);
+  assert.ok(frame.sources.filter((source) => source.health > 0).every((source) => source.health <= source.maxHealth));
+});
+
+test('destroying the chapter 1 spore seed suppresses its host-loss bloom and healing', () => {
+  const fixture = stageChapterOneSpore();
+  const { fixedAlly, nearbyAlly, director, frame, projectiles, seed } = fixture;
+  const healthBefore = nearbyAlly.health;
+
+  seed.remainingHealth = 0;
+  updateHostileAttackEntity(seed, 0, frame.player, frame.sources, {
+    sources: frame.sources,
+    projectiles,
+    timeState: frame.timeState
+  });
+  assert.equal(seed.expiredReason, 'attachment-destroyed');
+
+  fixedAlly.health = 0;
+  assert.equal(director.onSourceDefeated({
+    source: fixedAlly,
+    projectiles,
+    sources: frame.sources
+  }), false);
+  frame.deltaMs = 1;
+  director.update(frame);
+
+  assert.equal(projectiles.some((entity) => entity.visualKind === 'spore_bloom'), false);
+  assert.equal(nearbyAlly.health, healthBefore);
 });
 
 test('rhythm gatekeeper telegraphs before firing its volley', () => {
@@ -1177,4 +1318,59 @@ function createTestBoss(overrides = {}) {
     telegraphs: [],
     ...overrides
   };
+}
+
+function stageChapterOneSpore() {
+  const player = { x: 100, y: 100, width: 20, height: 20 };
+  const chanter = {
+    id: 'chapter-1-spore-chanter',
+    type: 'spore_chanter',
+    attackProfileId: 'spore_chanter',
+    x: 400,
+    y: 200,
+    width: 24,
+    height: 24,
+    damage: 40,
+    health: 80,
+    maxHealth: 80,
+    attackTelegraphs: []
+  };
+  const fixedAlly = {
+    id: 'chapter-1-fixed-spore-ally',
+    x: 350,
+    y: 200,
+    width: 20,
+    height: 20,
+    health: 60,
+    maxHealth: 100
+  };
+  const nearbyAlly = {
+    id: 'chapter-1-nearby-spore-ally',
+    x: 280,
+    y: 200,
+    width: 20,
+    height: 20,
+    health: 99,
+    maxHealth: 100
+  };
+  const projectiles = [];
+  const director = new HostileAttackDirector({
+    profileLookup: (source) => source === chanter ? HOSTILE_ATTACK_PROFILES.spore_chanter : null,
+    logger: { warn() {} }
+  });
+  const frame = {
+    deltaMs: 600,
+    player,
+    sources: [chanter, fixedAlly, nearbyAlly],
+    projectiles,
+    timeState: { actionPulseMs: 0 }
+  };
+
+  director.update(frame);
+  frame.deltaMs = 720;
+  director.update(frame);
+  const seed = projectiles.find((entity) => entity.visualKind === 'hollow_spore_seed');
+  assert.ok(seed);
+
+  return { chanter, fixedAlly, nearbyAlly, director, frame, projectiles, seed };
 }
