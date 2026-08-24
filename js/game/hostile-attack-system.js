@@ -3852,6 +3852,9 @@ export class HostileAttackDirector {
       source.attackTelegraphs = [];
     }
     if (Array.isArray(projectiles)) {
+      for (const entity of projectiles) {
+        if (entity.hostileAttack) this.onEntityRemoved(entity);
+      }
       const remaining = projectiles.filter((entity) => !entity.hostileAttack);
       projectiles.splice(0, projectiles.length, ...remaining);
     }

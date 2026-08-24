@@ -93,6 +93,63 @@ test('crowded combat switches repeated entity drawing to reduced effects', () =>
   assert.equal(renderer.reducedEffects, true);
 });
 
+test('48 hostile attacks render with bounded frame-loop effects', () => {
+  const recorder = createContextRecorder();
+  const renderer = Object.create(Renderer.prototype);
+  renderer.ctx = recorder.ctx;
+  renderer.width = 800;
+  renderer.height = 600;
+  const hostileRenderer = new HostileProjectileRenderer(recorder.ctx);
+  let hostileDraws = 0;
+  renderer.hostileProjectileRenderer = {
+    drawAttack(entity, options) {
+      hostileDraws += 1;
+      return hostileRenderer.drawAttack(entity, options);
+    }
+  };
+  renderer.drawBackground = () => {};
+  renderer.drawFocusField = () => {};
+  renderer.drawTelegraphs = () => {};
+  renderer.drawGems = () => {};
+  renderer.drawEnemies = () => {};
+  renderer.drawDeathVisuals = () => {};
+  renderer.drawPlayer = () => {};
+  renderer.drawParticles = () => {};
+  renderer.drawHostileEdgeIndicators = () => {};
+  renderer.drawScreenImpact = () => {};
+  const hostileAttacks = Array.from({ length: 48 }, (_, index) => ({
+    owner: 'enemy',
+    hostileAttack: true,
+    primitive: 'aimed',
+    counterKind: 'dodge',
+    visualKind: `crowded-${index}`,
+    x: 100 + index,
+    y: 200,
+    width: 12,
+    height: 12,
+    trail: Array.from({ length: 20 }, (_, trailIndex) => ({ x: -trailIndex - 1, y: index }))
+  }));
+
+  renderer.render({
+    ...createRenderState(),
+    enemyProjectiles: hostileAttacks,
+    playerProjectiles: [],
+    enemies: [],
+    gemsOnMap: [],
+    weaponEffects: [],
+    deathVisuals: [],
+    particles: [],
+    floaters: [],
+    rings: []
+  });
+
+  assert.equal(renderer.reducedEffects, true);
+  assert.equal(hostileDraws, 48);
+  assert.deepEqual(recorder.positiveShadowBlurs, []);
+  assert.ok(recorder.maxNegativeLineTos > 0 && recorder.maxNegativeLineTos <= 4);
+  assert.equal(recorder.linearGradients + recorder.radialGradients, 0);
+});
+
 test('reduced effects remove per-entity blur from projectiles and gems', () => {
   const recorder = createContextRecorder();
   const renderer = Object.create(Renderer.prototype);
@@ -311,7 +368,9 @@ function createContextRecorder() {
     radialGradients: 0,
     positiveShadowBlurs: [],
     fillStyles: [],
-    strokeCount: 0
+    strokeCount: 0,
+    currentNegativeLineTos: 0,
+    maxNegativeLineTos: 0
   };
   const gradient = () => ({ addColorStop() {} });
   const target = {
@@ -329,7 +388,14 @@ function createContextRecorder() {
       state.radialGradients += 1;
       return gradient();
     },
-    stroke() { state.strokeCount += 1; }
+    beginPath() { state.currentNegativeLineTos = 0; },
+    stroke() {
+      state.strokeCount += 1;
+      state.maxNegativeLineTos = Math.max(state.maxNegativeLineTos, state.currentNegativeLineTos);
+    },
+    lineTo(x) {
+      if (x < 0) state.currentNegativeLineTos += 1;
+    }
   };
   const ctx = new Proxy(target, {
     get(object, name) {
@@ -349,6 +415,7 @@ function createContextRecorder() {
     get radialGradients() { return state.radialGradients; },
     get positiveShadowBlurs() { return state.positiveShadowBlurs; },
     get fillStyles() { return state.fillStyles; },
-    get strokeCount() { return state.strokeCount; }
+    get strokeCount() { return state.strokeCount; },
+    get maxNegativeLineTos() { return state.maxNegativeLineTos; }
   };
 }
