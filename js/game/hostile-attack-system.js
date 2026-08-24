@@ -575,6 +575,7 @@ function actionTargetResolution(state, actionIndex) {
   const castTargets = castActionTargetsByState.get(state);
   const actionTarget = castTargets?.actionTargets[actionIndex];
   if (!actionTarget) return null;
+  if (actionTarget.trackedRawSnapshot === null && actionTarget.lockedTargets === null) return null;
   return {
     rawSnapshot: actionTarget.trackedRawSnapshot ?? castTargets.initialRawSnapshot,
     lockedTargets: actionTarget.lockedTargets
@@ -583,8 +584,9 @@ function actionTargetResolution(state, actionIndex) {
 
 function resolveTelegraphTarget(source, pattern, frame, state) {
   const action = pattern.actions[0] ?? { params: {} };
-  const actionTarget = actionTargetResolution(state, 0);
-  const rawSnapshot = actionTarget?.rawSnapshot ?? captureRawPlayerTarget(
+  const castTargets = castActionTargetsByState.get(state);
+  const actionTarget = castTargets?.actionTargets[0];
+  const rawSnapshot = actionTarget?.trackedRawSnapshot ?? castTargets?.initialRawSnapshot ?? captureRawPlayerTarget(
     state.targetSnapshot,
     finitePoint(state.targetSnapshot)
   );
@@ -1079,7 +1081,7 @@ function resolveTarget(context) {
       && collectionHasReference(sources, selection.entity)
       && center) {
       return {
-        point: center,
+        point: copyAuthoredTarget(context.targetSnapshot),
         targetEntityId: selectedId,
         targetEntity: selectedId === null ? null : selection.entity
       };
@@ -3214,6 +3216,50 @@ export function updateHostileAttackEntity(entity, deltaMs, player, targets = [],
   return [];
 }
 
+function createDetachedAttackSource(source, sourceId, deathPatternId) {
+  const overriddenKeys = [
+    'id', 'detached', 'detachedPatternId', 'attackSignals', 'attackState', 'attackTelegraphs'
+  ];
+  let descriptors = {};
+  let prototype = Object.prototype;
+  try {
+    descriptors = Object.getOwnPropertyDescriptors(source);
+    prototype = Object.getPrototypeOf(source) ?? Object.prototype;
+  } catch {
+    descriptors = {};
+  }
+  for (const key of overriddenKeys) delete descriptors[key];
+
+  let attackSignals = {};
+  try {
+    if (isRecord(source.attackSignals)) attackSignals = { ...source.attackSignals };
+  } catch {
+    attackSignals = {};
+  }
+
+  let detached;
+  try {
+    detached = Object.create(prototype, descriptors);
+  } catch {
+    detached = {};
+  }
+  const dataProperty = (value) => ({
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true
+  });
+  Object.defineProperties(detached, {
+    id: dataProperty(sourceId),
+    detached: dataProperty(true),
+    detachedPatternId: dataProperty(deathPatternId),
+    attackSignals: dataProperty({ ...attackSignals, defeated: true }),
+    attackState: dataProperty(createAttackState(0)),
+    attackTelegraphs: dataProperty([])
+  });
+  return detached;
+}
+
 export class HostileAttackDirector {
   constructor(options = {}) {
     this.logger = options.logger ?? console;
@@ -3546,23 +3592,33 @@ export class HostileAttackDirector {
       }
       return defeatedSourceId;
     };
+    const defeatedSourceIds = new Set();
+    let needsLegacySourceId = false;
     for (const entity of projectiles) {
       const binding = boundTargetByHostileEntity.get(entity);
-      if (binding?.target !== source) continue;
-      defeatedSourceId = binding.targetId;
-      defeatedSourceIdKnown = true;
-      break;
+      const liveSpore = entity.hostileAttack
+        && entity.attachmentKind === 'spore'
+        && !entity.removed
+        && !entity.expired;
+      if (!liveSpore) continue;
+      if (binding?.target === source && typeof binding.targetId === 'string') {
+        defeatedSourceIds.add(binding.targetId);
+      }
+      if (!binding) needsLegacySourceId = true;
+    }
+    if (needsLegacySourceId || (defeatedSourceIds.size === 0 && projectiles.length > 0)) {
+      const sourceId = getDefeatedSourceId();
+      if (sourceId !== null) defeatedSourceIds.add(sourceId);
     }
     for (const entity of projectiles) {
       const binding = boundTargetByHostileEntity.get(entity);
       let hostedByDefeatedSource = false;
-      if (entity.hostileAttack && entity.attachmentKind === 'spore' && !entity.removed) {
+      if (entity.hostileAttack
+        && entity.attachmentKind === 'spore'
+        && !entity.removed
+        && !entity.expired) {
         if (binding) {
           hostedByDefeatedSource = binding.target === source;
-          if (hostedByDefeatedSource) {
-            defeatedSourceId = binding.targetId;
-            defeatedSourceIdKnown = true;
-          }
         } else {
           const sourceId = getDefeatedSourceId();
           hostedByDefeatedSource = sourceId !== null && entity.hostId === sourceId;
@@ -3580,8 +3636,7 @@ export class HostileAttackDirector {
         }
         handled = true;
       }
-      const sourceId = defeatedSourceIdKnown ? defeatedSourceId : getDefeatedSourceId();
-      if (entity.hostileAttack && sourceId !== null && entity.sourceId === sourceId) {
+      if (entity.hostileAttack && defeatedSourceIds.has(entity.sourceId)) {
         if (entity.castId) this.budget.release(entity.castId);
         entity.expired = true;
         entity.collides = false;
@@ -3592,16 +3647,9 @@ export class HostileAttackDirector {
     const deathPattern = Object.values(profile?.patterns ?? {}).find((pattern) => pattern.trigger?.type === 'source_death');
     if (!deathPattern) return handled;
 
-    const detached = {
-      ...source,
-      detached: true,
-      detachedPatternId: deathPattern.id,
-      attackSignals: { ...(source.attackSignals ?? {}), defeated: true },
-      attackState: createAttackState(0),
-      attackTelegraphs: []
-    };
     const sourceId = getDefeatedSourceId();
     if (sourceId === null) return handled;
+    const detached = createDetachedAttackSource(source, sourceId, deathPattern.id);
     this.detachedCasts.set(sourceId, detached);
     return true;
   }
