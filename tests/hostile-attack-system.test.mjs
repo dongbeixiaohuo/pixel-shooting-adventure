@@ -8396,7 +8396,7 @@ test('chapter 9 zigzag emits three turn-origin ember zones with bounded repeat-h
   assert.equal(embers.length, 3);
   assert.deepEqual(
     embers.map((entity) => ({ x: entity.centerX, y: entity.centerY })),
-    charge[0].trail.map(({ x, y }) => ({ x, y }))
+    charge[0].path.map(({ x, y }) => ({ x, y }))
   );
   assert.ok(embers.every((entity) => entity.remainingHits === 2 && entity.plannedEntityCount === 3));
   assertClose(embers.reduce((sum, entity) => sum + entity.damagePerHit * entity.remainingHits, 0), 30);
@@ -8407,7 +8407,8 @@ test('chapter 9 tracked overload vent locks the final telegraph target and both 
   const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.vulcan_executor;
   const tracked = sourceFor(profile, {
     id: 'vulcan-tracked',
-    attackState: { ...lockedAttackState(0), rotationIndex: 2 }
+    health: 30,
+    attackState: { ...lockedAttackState(0), phaseIndex: 2, rotationIndex: 2 }
   });
   const frame = frameFor(tracked, {
     player: { x: 100, y: 200, width: 20, height: 20 },
@@ -8431,8 +8432,16 @@ test('chapter 9 tracked overload vent locks the final telegraph target and both 
   assert.equal(trackedBeam.fullScreen, true);
 
   for (const rotationIndex of [1, 2]) {
-    const first = sourceFor(profile, { id: `vulcan-first-${rotationIndex}`, attackState: { ...lockedAttackState(0), rotationIndex } });
-    const second = sourceFor(profile, { id: `vulcan-second-${rotationIndex}`, attackState: { ...lockedAttackState(0), rotationIndex } });
+    const phaseIndex = rotationIndex;
+    const health = rotationIndex === 1 ? 50 : 30;
+    const first = sourceFor(profile, {
+      id: `vulcan-first-${rotationIndex}`, health,
+      attackState: { ...lockedAttackState(0), phaseIndex, rotationIndex }
+    });
+    const second = sourceFor(profile, {
+      id: `vulcan-second-${rotationIndex}`, health,
+      attackState: { ...lockedAttackState(0), phaseIndex, rotationIndex }
+    });
     const budgetFrame = frameFor(first, { sources: [first, second], deltaMs: 0 });
     const budgetDirector = new HostileAttackDirector({ profileLookup: () => profile });
     budgetDirector.setBossMode(true);

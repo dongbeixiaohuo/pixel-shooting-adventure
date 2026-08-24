@@ -260,7 +260,7 @@ test('chapter 9 profiles preserve every authored trigger, timing, phase, budget,
   });
   assert.deepEqual(contract('entropy_bladder'), {
     boss: false, initialCooldownMs: 600, rotation: ['slag_bubble'], phases: [],
-    patterns: [pattern('slag_bubble', 760, 1500, 3, { kind: 'circle', color: '#ff6b45' }, [
+    patterns: [pattern('slag_bubble', 720, 1320, 3, { kind: 'circle', color: '#7ffcff' }, [
       action(0, 'attachment', 'parry', 'hollow_entropy_bubble', 0.15,
         { attachmentKind: 'mine', health: 18, armMs: 650, activeMs: 2600, radius: 24, targetRule: 'current', tag: 'entropy_bubble' }),
       action(650, 'radial', 'parry', 'hollow_slag_ring', 0.45,
@@ -280,7 +280,12 @@ test('chapter 9 profiles preserve every authored trigger, timing, phase, budget,
   });
   assert.deepEqual(contract('vulcan_executor'), {
     boss: true, initialCooldownMs: 600,
-    rotation: ['slag_spiral', 'pressure_lane', 'overload_mix'], phases: [],
+    rotation: ['slag_spiral', 'pressure_lane', 'overload_mix'],
+    phases: [
+      { minHealthRatio: 0.67, rotation: ['slag_spiral'] },
+      { minHealthRatio: 0.34, rotation: ['slag_spiral', 'pressure_lane'] },
+      { minHealthRatio: 0, rotation: ['slag_spiral', 'pressure_lane', 'overload_mix'] }
+    ],
     patterns: [
       pattern('slag_spiral', 800, 840, 3, { kind: 'cone', color: '#7ffcff' }, [
         action(0, 'radial', 'parry', 'spiral_slag_shards', 1,

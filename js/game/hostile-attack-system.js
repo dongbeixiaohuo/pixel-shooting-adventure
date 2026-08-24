@@ -1975,7 +1975,10 @@ function resolveAuthoredOrigins(rule, context) {
   }
   if (rule === ORIGIN_RULE.CHARGE_TRAIL || rule === ORIGIN_RULE.CHARGE_TURNS) {
     const charge = related.find((entity) => entity.primitive === ATTACK_PRIMITIVE.CHARGE);
-    const points = boundedPointCopies(charge?.trail, rule === ORIGIN_RULE.CHARGE_TURNS ? 3 : 8);
+    const points = boundedPointCopies(
+      rule === ORIGIN_RULE.CHARGE_TURNS && Array.isArray(charge?.path) ? charge.path : charge?.trail,
+      rule === ORIGIN_RULE.CHARGE_TURNS ? 3 : 8
+    );
     return points.length > 0 ? points : [source];
   }
   if (rule === ORIGIN_RULE.WORLD_BOUNCE) {

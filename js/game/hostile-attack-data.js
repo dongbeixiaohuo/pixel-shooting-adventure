@@ -732,7 +732,7 @@ PROFILE_DEFINITIONS.push(
     ], { trigger: { type: 'low_health', maxHealthRatio: 0.5 } })
   ]),
   profile('entropy_bladder', '炉渣破环', false, ['slag_bubble'], [
-    pattern('slag_bubble', 760, 1500, 3, { kind: 'circle', color: '#ff6b45' }, [
+    pattern('slag_bubble', 720, 1320, 3, { kind: 'circle', color: '#7ffcff' }, [
       action('attachment', 'parry', 'hollow_entropy_bubble', 0.15, { attachmentKind: 'mine', health: 18, armMs: 650, activeMs: 2600, radius: 24, targetRule: 'current', tag: 'entropy_bubble' }),
       action('radial', 'parry', 'hollow_slag_ring', 0.45, { count: 10, gapRadians: 0.72, speed: 235, lifeMs: 2300, size: 8, targetRule: 'snapshot', requiresAliveTag: 'entropy_bubble' }, 650),
       action('aimed', 'dodge', 'solid_slag_core', 0.4, { speed: 190, lifeMs: 2800, size: 18, targetRule: 'snapshot', requiresAliveTag: 'entropy_bubble' }, 650)
@@ -756,6 +756,10 @@ PROFILE_DEFINITIONS.push(
       action('curve', 'parry', 'overload_spiral_echo', 0.45, { speed: 265, angularVelocity: 0.92, lifeMs: 2700, size: 9, targetRule: 'snapshot', mirroredPair: true }),
       action('beam', 'dodge', 'overload_vent_core', 0.55, { length: 980, width: 24, activeMs: 520, targetRule: 'lane', trackUntilRelease: true }, 320)
     ], { fullScreen: true })
+  ], [
+    { minHealthRatio: 0.67, rotation: ['slag_spiral'] },
+    { minHealthRatio: 0.34, rotation: ['slag_spiral', 'pressure_lane'] },
+    { minHealthRatio: 0, rotation: ['slag_spiral', 'pressure_lane', 'overload_mix'] }
   ])
 );
 export const HOSTILE_ATTACK_PROFILES = createHostileAttackRegistry(PROFILE_DEFINITIONS);
