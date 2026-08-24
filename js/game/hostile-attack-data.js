@@ -653,6 +653,43 @@ PROFILE_DEFINITIONS.push(
     { minHealthRatio: 0, rotation: ['record_tide', 'reverse_tide', 'mirror_tide'] }
   ])
 );
+PROFILE_DEFINITIONS.push(
+  profile('northstar_raider', '北极俯冲', false, ['north_dive'], [
+    pattern('north_dive', 720, 1080, 3, { kind: 'path', color: '#ff6b45' }, [
+      action('charge', 'dodge', 'northstar_dive', 0.7, { speed: 440, durationMs: 480, width: 26, targetRule: 'snapshot', originRule: 'edge_top' }),
+      action('zone', 'reposition', 'north_pull', 0.3, { shape: 'circle', radius: 68, activeMs: 900, pulseMs: 300, targetRule: 'snapshot', pullY: -90 }, 360, 3)
+    ])
+  ]),
+  profile('southstar_dancer', '南弧回刃', false, ['south_arc'], [
+    pattern('south_arc', 580, 1040, 2, { kind: 'path', color: '#7ffcff' }, [
+      action('curve', 'parry', 'hollow_south_arc', 0.45, { speed: 290, angularVelocity: -1.05, lifeMs: 2300, size: 10, targetRule: 'snapshot', originRule: 'edge_bottom' }),
+      action('return', 'dodge', 'solid_south_return', 0.55, { speed: 270, returnAfterMs: 620, returnSpeed: 345, lifeMs: 2400, size: 14, targetRule: 'current', originRule: 'edge_bottom' }, 620)
+    ])
+  ]),
+  profile('binary_shard', '极性裂生', false, ['polar_split'], [
+    pattern('polar_split', 600, 1160, 2, { kind: 'cone', color: '#7ffcff' }, [
+      action('split', 'parry', 'binary_parent', 0.3, { speed: 190, splitAfterMs: 520, childCount: 2, childSpeed: 290, lifeMs: 2400, size: 13, targetRule: 'snapshot' }),
+      action('homing', 'dodge', 'north_position_shard', 0.35, { speed: 175, turnRate: 1.8, homingMs: 850, lifeMs: 2300, size: 12, targetRule: 'current', spawnFromSplitChild: 0 }, 520),
+      action('curve', 'dodge', 'south_direction_shard', 0.35, { speed: 265, angularVelocity: 0.72, lifeMs: 2200, size: 12, targetRule: 'predicted', leadMs: 180, spawnFromSplitChild: 1 }, 520)
+    ], { trigger: { type: 'hurt', threshold: 1 } })
+  ]),
+  profile('fallen_star_twins', '双极交替', true, ['north_tide', 'south_tide', 'crossing_stars'], [
+    pattern('north_tide', 820, 850, 3, { kind: 'lane', color: '#b86cff' }, [
+      action('zone', 'reposition', 'north_gravity_tide', 1, { shape: 'half_field', radius: 300, activeMs: 900, pulseMs: 300, targetRule: 'edge_top', pullY: -78 }, 0, 3)
+    ]),
+    pattern('south_tide', 840, 900, 3, { kind: 'lane', color: '#b86cff' }, [
+      action('zone', 'reposition', 'south_gravity_tide', 1, { shape: 'half_field', radius: 300, activeMs: 900, pulseMs: 300, targetRule: 'edge_bottom', pullY: 78 }, 0, 3)
+    ]),
+    pattern('crossing_stars', 920, 1250, 4, { kind: 'wall', color: '#ff6b45', safeGap: 90 }, [
+      action('curve', 'parry', 'hollow_cross_star', 0.45, { speed: 305, angularVelocity: 0.82, lifeMs: 2600, size: 10, targetRule: 'snapshot', mirroredPair: true }),
+      action('beam', 'dodge', 'polar_cross_axis', 0.55, { length: 980, width: 16, activeMs: 420, targetRule: 'axis', cross: true }, 300)
+    ], { fullScreen: true })
+  ], [
+    { minHealthRatio: 0.67, rotation: ['north_tide'] },
+    { minHealthRatio: 0.34, rotation: ['north_tide', 'south_tide'] },
+    { minHealthRatio: 0, rotation: ['north_tide', 'south_tide', 'crossing_stars'] }
+  ])
+);
 export const HOSTILE_ATTACK_PROFILES = createHostileAttackRegistry(PROFILE_DEFINITIONS);
 
 export function getHostileAttackProfile(sourceOrId) {

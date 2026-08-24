@@ -11,7 +11,11 @@ import {
 } from '../js/game/hostile-attack-data.js';
 import * as hostileAttackData from '../js/game/hostile-attack-data.js';
 import * as hostileAttackSystem from '../js/game/hostile-attack-system.js';
-import { resolveIncomingDamage, resolvePlayerProjectileHits } from '../js/game/combat-system.js';
+import {
+  resolveIncomingDamage,
+  resolvePlayerProjectileHits,
+  resolveProjectileParries
+} from '../js/game/combat-system.js';
 import { updateProjectiles } from '../js/game/motion-system.js';
 
 const {
@@ -5896,6 +5900,192 @@ test('chapter 6 archive route skips only the destroyed middle mine pulse and rel
   assert.deepEqual([zones[0].pulseCount, zones[2].pulseCount], [2, 0]);
   updateProjectiles(frame.projectiles, 400, frame.player, { onExpire });
   assert.deepEqual([zones[0].pulseCount, zones[2].pulseCount], [3, 1]);
+});
+
+test('chapter 7 hurt signal casts once and splits at 520ms into two independently owned children', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.binary_shard;
+  const source = sourceFor(profile, {
+    id: 'binary-shard-source', attackProfileId: profile.id, damage: 100
+  });
+  const cues = [];
+  const frame = frameFor(source, {
+    deltaMs: 600,
+    onCue: (cue) => cues.push(cue)
+  });
+  const director = new HostileAttackDirector();
+
+  director.recordSourceHit({ source, damage: 0.999 });
+  director.update(frame);
+  assert.equal(source.attackState.phase, 'cooldown');
+  assert.equal(source.attackState.castId, null);
+  assert.equal(frame.projectiles.length, 0);
+
+  director.recordSourceHit({ source, damage: 1 });
+  frame.deltaMs = 0;
+  director.update(frame);
+  const castId = source.attackState.castId;
+  assert.equal(source.attackState.phase, 'telegraph');
+  assert.equal(cues.filter((cue) => cue.stage === 'telegraph').length, 1);
+
+  frame.deltaMs = 600;
+  director.update(frame);
+  assert.equal(source.attackState.phase, 'release');
+  assert.deepEqual(source.attackState.firedActionIndexes, [0]);
+  assert.equal(frame.projectiles.length, 1);
+  const parent = frame.projectiles[0];
+  assert.equal(parent.primitive, ATTACK_PRIMITIVE.SPLIT);
+  assert.equal(parent.reservedChildSlots, 2);
+  assert.equal(parent.damagePerHit, 10);
+
+  const onExpire = (entity) => director.onEntityRemoved(entity);
+  updateProjectiles(frame.projectiles, 519, frame.player, { onExpire, projectiles: frame.projectiles });
+  assert.deepEqual(frame.projectiles, [parent]);
+  frame.deltaMs = 519;
+  director.update(frame);
+  frame.deltaMs = 1;
+  director.update(frame);
+  updateProjectiles(frame.projectiles, 1, frame.player, { onExpire, projectiles: frame.projectiles });
+  assert.equal(frame.projectiles.length, 2);
+  const children = [...frame.projectiles];
+  assert.deepEqual(children.map((child) => child.attackEntityId), [
+    `${parent.attackEntityId}-child-0`, `${parent.attackEntityId}-child-1`
+  ]);
+  assert.ok(children.every((child) => child.sourceId === source.id && child.castId === castId));
+  assert.ok(children.every((child) => child.damagePerHit === 10 && child.plannedEntityCount === 3));
+  assert.notStrictEqual(children[0].params, children[1].params);
+  assert.notStrictEqual(children[0].trail, children[1].trail);
+  assert.notStrictEqual(children[0].collisionShapes, children[1].collisionShapes);
+  const childIds = children.map((child) => child.attackEntityId);
+  updateProjectiles(frame.projectiles, 0, frame.player, { onExpire, projectiles: frame.projectiles });
+  assert.deepEqual(frame.projectiles.map((child) => child.attackEntityId), childIds);
+
+  updateProjectiles(frame.projectiles, 100, frame.player, { onExpire, projectiles: frame.projectiles });
+  const childCenters = frame.projectiles.map((child) => ({
+    x: child.x + child.width / 2,
+    y: child.y + child.height / 2
+  }));
+  assert.notDeepEqual(childCenters[0], childCenters[1]);
+  frame.deltaMs = 0;
+  director.update(frame);
+
+  assert.equal(frame.projectiles.length, 4);
+  const homing = frame.projectiles.find((entity) => entity.actionIndex === 1);
+  const curve = frame.projectiles.find((entity) => entity.actionIndex === 2);
+  assert.ok(homing);
+  assert.ok(curve);
+  assert.deepEqual(homing.sourceSnapshot, childCenters[0]);
+  assert.deepEqual(curve.sourceSnapshot, childCenters[1]);
+  assert.equal(homing.damagePerHit, 35);
+  assert.equal(curve.damagePerHit, 35);
+  assert.equal(source.attackState.phase, 'recover');
+
+  frame.deltaMs = 1160;
+  director.update(frame);
+  assert.equal(source.attackSignals.lastDamage, 0);
+  frame.deltaMs = 600;
+  director.update(frame);
+  assert.equal(source.attackState.phase, 'cooldown');
+  assert.equal(cues.filter((cue) => cue.stage === 'telegraph').length, 1);
+});
+
+test('chapter 7 parrying the binary parent before 520ms cancels children and returns reservations', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.binary_shard;
+  const source = sourceFor(profile, {
+    id: 'parried-binary-source', attackProfileId: profile.id, damage: 100
+  });
+  const frame = frameFor(source, { deltaMs: 600 });
+  const director = new HostileAttackDirector();
+  director.recordSourceHit({ source, damage: 1 });
+  director.update(frame);
+  frame.deltaMs = 600;
+  director.update(frame);
+  const parent = frame.projectiles[0];
+  assert.equal(parent.reservedChildSlots, 2);
+  assert.equal(director.budget.reserved, 2);
+
+  const outcome = resolveProjectileParries({
+    playerProjectiles: [{
+      x: parent.x,
+      y: parent.y,
+      width: parent.width,
+      height: parent.height,
+      damage: 10,
+      collides: true,
+      parriesProjectiles: true,
+      parryDamageBonus: 0.25,
+      parryDamageCap: 0.75
+    }],
+    enemyProjectiles: frame.projectiles,
+    onHostileRemoved: (entity) => director.onEntityRemoved(entity)
+  });
+  assert.equal(outcome.parriedCount, 1);
+  assert.deepEqual(frame.projectiles, []);
+  assert.equal(parent.reservedChildSlots, 0);
+  assert.equal(parent.splitChildrenPending, 0);
+
+  const refill = spawnCapacityAction(frame, primitiveAction(ATTACK_PRIMITIVE.SPREAD, {
+    count: MAX_HOSTILE_ATTACK_ENTITIES, spread: 1, speed: 100, lifeMs: 1000, size: 8
+  }), () => 'chapter-7-refill');
+  assert.equal(refill.length, MAX_HOSTILE_ATTACK_ENTITIES);
+  assert.equal(cancelHostileSpawnReservation(refill), true);
+
+  updateProjectiles(frame.projectiles, 520, frame.player, { projectiles: frame.projectiles });
+  assert.deepEqual(frame.projectiles, []);
+  frame.deltaMs = 520;
+  director.update(frame);
+  assert.equal(source.attackState.phase, 'recover');
+  frame.deltaMs = 1160;
+  director.update(frame);
+  director.reconcile(frame);
+  assert.equal(director.budget.reserved, 0);
+  assert.equal(director.budget.reservations.size, 0);
+});
+
+test('chapter 7 mirrored stars and cross axes reserve two entities and split their damage', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.fallen_star_twins;
+  const pattern = profile.patterns.crossing_stars;
+  const source = sourceFor(profile, { id: 'fallen-star-source', damage: 100 });
+  const spawn = (actionIndex, projectiles = []) => spawnHostileActionEntities({
+    source,
+    profile,
+    pattern,
+    action: pattern.actions[actionIndex],
+    actionIndex,
+    state: { castId: `fallen-cast-${actionIndex}`, targetSnapshot: { x: 110, y: 210 }, history: [] },
+    frame: { player: { x: 100, y: 200, width: 20, height: 20 }, sources: [source], projectiles },
+    allocateEntityId: (() => {
+      let id = 0;
+      return () => ++id;
+    })()
+  });
+
+  const mirrored = spawn(0);
+  assert.equal(mirrored.length, 2);
+  assert.deepEqual(mirrored.map((entity) => entity.angularVelocity), [0.82, -0.82]);
+  assert.deepEqual(mirrored.map((entity) => entity.damagePerHit), [22.5, 22.5]);
+  assert.ok(mirrored.every((entity) => entity.plannedEntityCount === 2));
+  assert.equal(new Set(mirrored.map((entity) => entity.attackEntityId)).size, 2);
+  assert.equal(cancelHostileSpawnReservation(mirrored), true);
+
+  const cross = spawn(1);
+  assert.equal(cross.length, 2);
+  assert.deepEqual(cross.map((entity) => entity.crossIndex), [0, 1]);
+  assert.ok(cross.every((entity) => Math.abs(entity.damagePerHit - 27.5) < 1e-9));
+  assert.ok(cross.every((entity) => entity.plannedEntityCount === 2));
+  const [firstLine, secondLine] = cross.map((entity) => entity.collisionShapes[0]);
+  assertClose(
+    Math.abs((firstLine.x2 - firstLine.x1) * (secondLine.x2 - secondLine.x1)
+      + (firstLine.y2 - firstLine.y1) * (secondLine.y2 - secondLine.y1)),
+    0,
+    1e-6
+  );
+  assert.equal(cancelHostileSpawnReservation(cross), true);
+
+  const live = Array.from({ length: MAX_HOSTILE_ATTACK_ENTITIES - 1 }, (_, index) => ({
+    hostileAttack: true, attackEntityId: `chapter-7-live-${index}`, removed: false
+  }));
+  assert.equal(spawn(0, live), null);
+  assert.equal(spawn(1, live), null);
 });
 
 test('spatial action damage stays inside one budget and expiration notifies once', () => {

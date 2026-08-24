@@ -108,3 +108,98 @@ test('chapter 6 teaches recorded movement/stops/routes before the reverse-tide b
     ]
   );
 });
+
+test('chapter 7 teaches north pull/south return/polar split before the twin-star exam', () => {
+  assertChapter([
+    ['northstar_raider', '北极俯冲', ['north_dive'], ['dodge', 'reposition']],
+    ['southstar_dancer', '南弧回刃', ['south_arc'], ['parry', 'dodge']],
+    ['binary_shard', '极性裂生', ['polar_split'], ['parry', 'dodge']],
+    ['fallen_star_twins', '双极交替', ['north_tide', 'south_tide', 'crossing_stars'], ['parry', 'dodge', 'reposition']]
+  ]);
+  assert.deepEqual(
+    ['northstar_raider', 'southstar_dancer', 'binary_shard', 'fallen_star_twins']
+      .map((profileId) => [HOSTILE_ATTACK_PROFILES[profileId].boss, HOSTILE_ATTACK_PROFILES[profileId].initialCooldownMs]),
+    [[false, 600], [false, 600], [false, 600], [true, 600]]
+  );
+
+  assert.deepEqual(HOSTILE_ATTACK_PROFILES.northstar_raider.patterns.north_dive.actions, [
+    {
+      atMs: 0, primitive: 'charge', counterKind: 'dodge', visualKind: 'northstar_dive', damageShare: 0.7, maxHits: 1,
+      params: { speed: 440, durationMs: 480, width: 26, targetRule: 'snapshot', originRule: 'edge_top' }
+    },
+    {
+      atMs: 360, primitive: 'zone', counterKind: 'reposition', visualKind: 'north_pull', damageShare: 0.3, maxHits: 3,
+      params: { shape: 'circle', radius: 68, activeMs: 900, pulseMs: 300, targetRule: 'snapshot', pullY: -90 }
+    }
+  ]);
+  assert.deepEqual(
+    [
+      ['northstar_raider', 'north_dive'],
+      ['southstar_dancer', 'south_arc'],
+      ['binary_shard', 'polar_split'],
+      ['fallen_star_twins', 'north_tide'],
+      ['fallen_star_twins', 'south_tide'],
+      ['fallen_star_twins', 'crossing_stars']
+    ].map(([profileId, patternId]) => {
+      const pattern = HOSTILE_ATTACK_PROFILES[profileId].patterns[patternId];
+      return [patternId, pattern.telegraphMs, pattern.recoverMs, pattern.threatCost, pattern.telegraph, pattern.fullScreen];
+    }),
+    [
+      ['north_dive', 720, 1080, 3, { kind: 'path', color: '#ff6b45' }, false],
+      ['south_arc', 580, 1040, 2, { kind: 'path', color: '#7ffcff' }, false],
+      ['polar_split', 600, 1160, 2, { kind: 'cone', color: '#7ffcff' }, false],
+      ['north_tide', 820, 850, 3, { kind: 'lane', color: '#b86cff' }, false],
+      ['south_tide', 840, 900, 3, { kind: 'lane', color: '#b86cff' }, false],
+      ['crossing_stars', 920, 1250, 4, { kind: 'wall', color: '#ff6b45', safeGap: 90 }, true]
+    ]
+  );
+  assert.deepEqual(HOSTILE_ATTACK_PROFILES.southstar_dancer.patterns.south_arc.actions, [
+    {
+      atMs: 0, primitive: 'curve', counterKind: 'parry', visualKind: 'hollow_south_arc', damageShare: 0.45, maxHits: 1,
+      params: { speed: 290, angularVelocity: -1.05, lifeMs: 2300, size: 10, targetRule: 'snapshot', originRule: 'edge_bottom' }
+    },
+    {
+      atMs: 620, primitive: 'return', counterKind: 'dodge', visualKind: 'solid_south_return', damageShare: 0.55, maxHits: 1,
+      params: { speed: 270, returnAfterMs: 620, returnSpeed: 345, lifeMs: 2400, size: 14, targetRule: 'current', originRule: 'edge_bottom' }
+    }
+  ]);
+  assert.deepEqual(HOSTILE_ATTACK_PROFILES.binary_shard.patterns.polar_split.trigger, {
+    type: 'hurt', threshold: 1
+  });
+  assert.deepEqual(HOSTILE_ATTACK_PROFILES.binary_shard.patterns.polar_split.actions, [
+    {
+      atMs: 0, primitive: 'split', counterKind: 'parry', visualKind: 'binary_parent', damageShare: 0.3, maxHits: 1,
+      params: { speed: 190, splitAfterMs: 520, childCount: 2, childSpeed: 290, lifeMs: 2400, size: 13, targetRule: 'snapshot' }
+    },
+    {
+      atMs: 520, primitive: 'homing', counterKind: 'dodge', visualKind: 'north_position_shard', damageShare: 0.35, maxHits: 1,
+      params: { speed: 175, turnRate: 1.8, homingMs: 850, lifeMs: 2300, size: 12, targetRule: 'current', spawnFromSplitChild: 0 }
+    },
+    {
+      atMs: 520, primitive: 'curve', counterKind: 'dodge', visualKind: 'south_direction_shard', damageShare: 0.35, maxHits: 1,
+      params: { speed: 265, angularVelocity: 0.72, lifeMs: 2200, size: 12, targetRule: 'predicted', leadMs: 180, spawnFromSplitChild: 1 }
+    }
+  ]);
+  assert.deepEqual(HOSTILE_ATTACK_PROFILES.fallen_star_twins.phases, [
+    { minHealthRatio: 0.67, rotation: ['north_tide'] },
+    { minHealthRatio: 0.34, rotation: ['north_tide', 'south_tide'] },
+    { minHealthRatio: 0, rotation: ['north_tide', 'south_tide', 'crossing_stars'] }
+  ]);
+  assert.deepEqual(
+    ['north_tide', 'south_tide'].map((patternId) => HOSTILE_ATTACK_PROFILES.fallen_star_twins.patterns[patternId].actions[0].params),
+    [
+      { shape: 'half_field', radius: 300, activeMs: 900, pulseMs: 300, targetRule: 'edge_top', pullY: -78 },
+      { shape: 'half_field', radius: 300, activeMs: 900, pulseMs: 300, targetRule: 'edge_bottom', pullY: 78 }
+    ]
+  );
+  assert.deepEqual(HOSTILE_ATTACK_PROFILES.fallen_star_twins.patterns.crossing_stars.actions, [
+    {
+      atMs: 0, primitive: 'curve', counterKind: 'parry', visualKind: 'hollow_cross_star', damageShare: 0.45, maxHits: 1,
+      params: { speed: 305, angularVelocity: 0.82, lifeMs: 2600, size: 10, targetRule: 'snapshot', mirroredPair: true }
+    },
+    {
+      atMs: 300, primitive: 'beam', counterKind: 'dodge', visualKind: 'polar_cross_axis', damageShare: 0.55, maxHits: 1,
+      params: { length: 980, width: 16, activeMs: 420, targetRule: 'axis', cross: true }
+    }
+  ]);
+});

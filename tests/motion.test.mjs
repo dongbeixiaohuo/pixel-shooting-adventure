@@ -433,3 +433,43 @@ test('chapter 6 recorded and reverse tide paths are independent point-for-point 
     }
   }
 });
+
+test('chapter 7 north and south tides pull in opposite bounded directions for one second', () => {
+  const profile = HOSTILE_ATTACK_PROFILES.fallen_star_twins;
+  const simulate = (patternId, parts) => {
+    const pattern = profile.patterns[patternId];
+    const source = { id: `${patternId}-source`, x: 700, y: 260, w: 40, h: 40, damage: 100 };
+    const player = { x: 100, y: 200, width: 20, height: 20 };
+    const projectiles = [];
+    const entities = hostileAttackSystem.spawnHostileActionEntities({
+      source,
+      profile,
+      pattern,
+      action: pattern.actions[0],
+      actionIndex: 0,
+      state: { castId: `${patternId}-cast`, targetSnapshot: { x: 110, y: 210 }, history: [] },
+      frame: { player, sources: [source], projectiles },
+      allocateEntityId: () => `${patternId}-zone`
+    });
+    projectiles.push(...entities);
+    assert.equal(hostileAttackSystem.commitHostileSpawnReservation(entities), true);
+    for (const deltaMs of parts) {
+      updateProjectiles(projectiles, deltaMs, player, { projectiles });
+    }
+    return player.y - 200;
+  };
+
+  const northWhole = simulate('north_tide', [1000]);
+  const northPulses = simulate('north_tide', Array.from({ length: 10 }, () => 100));
+  const southWhole = simulate('south_tide', [1000]);
+  const southPulses = simulate('south_tide', Array.from({ length: 10 }, () => 100));
+
+  assert.ok(Number.isFinite(northWhole) && Number.isFinite(northPulses));
+  assert.ok(Number.isFinite(southWhole) && Number.isFinite(southPulses));
+  assert.ok(northWhole < 0 && northPulses < 0);
+  assert.ok(southWhole > 0 && southPulses > 0);
+  assert.ok(Math.abs(northWhole) <= 90 && Math.abs(northPulses) <= 90);
+  assert.ok(Math.abs(southWhole) <= 90 && Math.abs(southPulses) <= 90);
+  assert.ok(Math.abs(northWhole - northPulses) < 1e-9);
+  assert.ok(Math.abs(southWhole - southPulses) < 1e-9);
+});
