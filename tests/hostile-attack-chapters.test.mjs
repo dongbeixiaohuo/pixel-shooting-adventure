@@ -49,3 +49,16 @@ test('chapter 4 teaches action heat/shield debt/attack rings before Helion clear
     ['helion', '热债清算', ['heat_meter', 'furnace_gate', 'debt_clear'], ['dodge', 'reposition']]
   ]);
 });
+
+test('chapter 5 teaches tracks/double-speed spears/tethers before the seven-anchor replay', () => {
+  assertChapter([
+    ['anchor_skater', '锚轨横切', ['anchor_track'], ['reposition', 'dodge']],
+    ['echo_lancer', '双速锚矛', ['double_spear'], ['parry', 'dodge']],
+    ['mooring_warden', '系泊缆索', ['mooring_cable'], ['parry', 'dodge']],
+    ['seventh_anchor', '七锚回放', ['seven_lines', 'delayed_replay'], ['parry', 'dodge']]
+  ]);
+  assert.deepEqual(HOSTILE_ATTACK_PROFILES.seventh_anchor.phases, [
+    { minHealthRatio: 0.55, rotation: ['seven_lines'] },
+    { minHealthRatio: 0, rotation: ['seven_lines', 'delayed_replay'] }
+  ]);
+});

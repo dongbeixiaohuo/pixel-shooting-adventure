@@ -584,6 +584,39 @@ PROFILE_DEFINITIONS.push(
     { minHealthRatio: 0, rotation: ['heat_meter', 'furnace_gate', 'debt_clear'] }
   ])
 );
+PROFILE_DEFINITIONS.push(
+  profile('anchor_skater', '锚轨横切', false, ['anchor_track'], [
+    pattern('anchor_track', 720, 1100, 3, { kind: 'path', color: '#b86cff' }, [
+      action('attachment', 'reposition', 'anchor_rail', 0.25, { attachmentKind: 'anchor', health: 16, armMs: 0, activeMs: 2300, radius: 14, targetRule: 'snapshot', tag: 'anchor_rail' }),
+      action('charge', 'dodge', 'rail_skate_out', 0.4, { speed: 430, durationMs: 420, width: 26, targetRule: 'snapshot', requiresAliveTag: 'anchor_rail' }, 280),
+      action('return', 'dodge', 'rail_skate_back', 0.35, { speed: 430, returnAfterMs: 420, returnSpeed: 470, lifeMs: 1200, size: 24, targetRule: 'snapshot', requiresAliveTag: 'anchor_rail' }, 700)
+    ])
+  ]),
+  profile('echo_lancer', '双速锚矛', false, ['double_spear'], [
+    pattern('double_spear', 570, 980, 2, { kind: 'line', color: '#7ffcff' }, [
+      action('aimed', 'parry', 'hollow_fast_anchor_spear', 0.45, { speed: 430, lifeMs: 1900, size: 8, targetRule: 'snapshot' }),
+      action('aimed', 'dodge', 'solid_slow_anchor_spear', 0.55, { speed: 210, lifeMs: 3000, size: 15, targetRule: 'snapshot' }, 240)
+    ])
+  ]),
+  profile('mooring_warden', '系泊缆索', false, ['mooring_cable'], [
+    pattern('mooring_cable', 720, 1320, 3, { kind: 'circle', color: '#7ffcff' }, [
+      action('attachment', 'parry', 'hollow_mooring_anchor', 0.2, { attachmentKind: 'anchor', health: 20, armMs: 0, activeMs: 3000, radius: 15, targetRule: 'fixed', tag: 'mooring_anchor' }),
+      action('beam', 'dodge', 'rotating_mooring_cable', 0.8, { width: 12, activeMs: 2400, targetRule: 'nearest_ally', angularVelocity: 0.85, requiresAliveTag: 'mooring_anchor' })
+    ])
+  ]),
+  profile('seventh_anchor', '七锚回放', true, ['seven_lines', 'delayed_replay'], [
+    pattern('seven_lines', 820, 920, 3, { kind: 'lane', color: '#7ffcff' }, [
+      action('spread', 'parry', 'seven_hollow_marks', 1, { count: 7, spread: 1.48, speed: 345, lifeMs: 2400, size: 8, targetRule: 'snapshot' })
+    ]),
+    pattern('delayed_replay', 920, 1350, 4, { kind: 'path', color: '#ff6b45' }, [
+      action('spread', 'parry', 'anchor_first_echo', 0.4, { count: 7, spread: 1.48, speed: 330, lifeMs: 2400, size: 8, targetRule: 'snapshot' }),
+      action('spread', 'dodge', 'anchor_slow_replay', 0.6, { count: 7, spread: 1.48, speed: 180, lifeMs: 3400, size: 14, targetRule: 'snapshot' }, 520)
+    ], { fullScreen: true })
+  ], [
+    { minHealthRatio: 0.55, rotation: ['seven_lines'] },
+    { minHealthRatio: 0, rotation: ['seven_lines', 'delayed_replay'] }
+  ])
+);
 export const HOSTILE_ATTACK_PROFILES = createHostileAttackRegistry(PROFILE_DEFINITIONS);
 
 export function getHostileAttackProfile(sourceOrId) {

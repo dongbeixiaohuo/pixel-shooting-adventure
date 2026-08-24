@@ -3534,6 +3534,210 @@ test('chapter 4 player attack starts the full tax-ring telegraph and accelerates
   assert.equal(rings[0].lifeMs, 900);
 });
 
+function destroyChapterFiveAnchor({ anchor, director, frame }) {
+  let destroyedCount = 0;
+  resolvePlayerProjectileHits({
+    projectiles: [{
+      x: anchor.x,
+      y: anchor.y,
+      width: anchor.width,
+      height: anchor.height,
+      damage: anchor.remainingHealth,
+      pierceLeft: 1,
+      collides: true
+    }],
+    enemyProjectiles: frame.projectiles,
+    enemies: [],
+    boss: null,
+    onHostileAttachmentDestroyed: (entity) => {
+      destroyedCount += 1;
+      director.onEntityRemoved(entity);
+    }
+  });
+  assert.equal(destroyedCount, 1);
+  assert.equal(anchor.expiredReason, 'attachment-destroyed');
+  assert.equal(anchor.removed, true);
+}
+
+function createChapterFiveEncounter(profileId, sourceId) {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES[profileId];
+  const source = sourceFor(profile, { id: sourceId });
+  const frame = frameFor(source, { deltaMs: 600 });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+  director.update(frame);
+  const castId = source.attackState.castId;
+  assert.equal(director.budget.reservations.has(castId), true);
+  return { profile, source, frame, director, castId };
+}
+
+test('chapter 5 destroyed rail anchors suppress the 280ms charge and 700ms return and release each reservation', () => {
+  const beforeCharge = createChapterFiveEncounter('anchor_skater', 'chapter-five-rail-before-charge');
+  beforeCharge.frame.deltaMs = 720;
+  beforeCharge.director.update(beforeCharge.frame);
+  const firstAnchor = beforeCharge.frame.projectiles.find((entity) => entity.tag === 'anchor_rail');
+  assert.ok(firstAnchor);
+  beforeCharge.frame.deltaMs = 279;
+  beforeCharge.director.update(beforeCharge.frame);
+  destroyChapterFiveAnchor({ ...beforeCharge, anchor: firstAnchor });
+  beforeCharge.frame.deltaMs = 1;
+  beforeCharge.director.update(beforeCharge.frame);
+  assert.equal(beforeCharge.frame.projectiles.some((entity) => entity.visualKind === 'rail_skate_out'), false);
+  beforeCharge.frame.deltaMs = 420;
+  beforeCharge.director.update(beforeCharge.frame);
+  assert.equal(beforeCharge.frame.projectiles.some((entity) => entity.visualKind === 'rail_skate_back'), false);
+  beforeCharge.frame.deltaMs = 1100;
+  beforeCharge.director.update(beforeCharge.frame);
+  assert.equal(beforeCharge.director.budget.reservations.has(beforeCharge.castId), false);
+  assert.equal(beforeCharge.director.budget.reserved, 0);
+
+  const beforeReturn = createChapterFiveEncounter('anchor_skater', 'chapter-five-rail-before-return');
+  beforeReturn.frame.deltaMs = 720;
+  beforeReturn.director.update(beforeReturn.frame);
+  const secondAnchor = beforeReturn.frame.projectiles.find((entity) => entity.tag === 'anchor_rail');
+  assert.ok(secondAnchor);
+  beforeReturn.frame.deltaMs = 280;
+  beforeReturn.director.update(beforeReturn.frame);
+  const outbound = beforeReturn.frame.projectiles.find((entity) => entity.visualKind === 'rail_skate_out');
+  assert.ok(outbound);
+  beforeReturn.frame.deltaMs = 419;
+  beforeReturn.director.update(beforeReturn.frame);
+  destroyChapterFiveAnchor({ ...beforeReturn, anchor: secondAnchor });
+  assert.equal(outbound.expired, true);
+  assert.equal(outbound.expiredReason, 'required-alive-tag-missing');
+  beforeReturn.frame.deltaMs = 1;
+  beforeReturn.director.update(beforeReturn.frame);
+  assert.equal(beforeReturn.frame.projectiles.some((entity) => entity.visualKind === 'rail_skate_back'), false);
+  beforeReturn.frame.deltaMs = 1100;
+  beforeReturn.director.update(beforeReturn.frame);
+  assert.equal(beforeReturn.director.budget.reservations.has(beforeReturn.castId), false);
+  assert.equal(beforeReturn.director.budget.reserved, 0);
+});
+
+test('chapter 5 destroying the mooring anchor before beam release suppresses the cable and returns the budget', () => {
+  const encounter = createChapterFiveEncounter('mooring_warden', 'chapter-five-mooring-destroyed');
+  const backingProjectiles = [];
+  let anchor = null;
+  encounter.frame.projectiles = new Proxy(backingProjectiles, {
+    get(target, property, receiver) {
+      if (property !== 'push') return Reflect.get(target, property, receiver);
+      return (...entities) => {
+        const length = target.push(...entities);
+        anchor = entities.find((entity) => entity.tag === 'mooring_anchor') ?? anchor;
+        if (anchor && !anchor.removed) destroyChapterFiveAnchor({ ...encounter, anchor });
+        return length;
+      };
+    }
+  });
+  encounter.frame.deltaMs = 720;
+  encounter.director.update(encounter.frame);
+  assert.ok(anchor);
+  assert.equal(backingProjectiles.some((entity) => entity.visualKind === 'rotating_mooring_cable'), false);
+  encounter.frame.deltaMs = 1320;
+  encounter.director.update(encounter.frame);
+  assert.equal(encounter.director.budget.reservations.has(encounter.castId), false);
+  assert.equal(encounter.director.budget.reserved, 0);
+});
+
+test('chapter 5 keeps the hollow spear fast, delays the solid spear, and replays seven plus seven at 520ms', () => {
+  const lancer = createChapterFiveEncounter('echo_lancer', 'chapter-five-echo-lancer');
+  lancer.frame.deltaMs = 570;
+  lancer.director.update(lancer.frame);
+  const fast = lancer.frame.projectiles.find((entity) => entity.visualKind === 'hollow_fast_anchor_spear');
+  assert.ok(fast);
+  assert.equal(fast.counterKind, COUNTER_KIND.PARRY);
+  assert.equal(fast.parryable, true);
+  assertClose(Math.hypot(fast.vx, fast.vy), 430);
+  assertClose(fast.damage, lancer.source.damage * 0.45);
+  assert.equal(lancer.frame.projectiles.some((entity) => entity.visualKind === 'solid_slow_anchor_spear'), false);
+  lancer.frame.deltaMs = 239;
+  lancer.director.update(lancer.frame);
+  assert.equal(lancer.frame.projectiles.some((entity) => entity.visualKind === 'solid_slow_anchor_spear'), false);
+  lancer.frame.deltaMs = 1;
+  lancer.director.update(lancer.frame);
+  const slow = lancer.frame.projectiles.find((entity) => entity.visualKind === 'solid_slow_anchor_spear');
+  assert.ok(slow);
+  assert.equal(slow.counterKind, COUNTER_KIND.DODGE);
+  assert.equal(slow.parryable, false);
+  assertClose(Math.hypot(slow.vx, slow.vy), 210);
+  assertClose(slow.damage, lancer.source.damage * 0.55);
+
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.seventh_anchor;
+  const source = sourceFor(profile, {
+    id: 'chapter-five-seven-plus-seven',
+    health: 40,
+    attackState: { ...lockedAttackState(0), phaseIndex: 1, rotationIndex: 1 }
+  });
+  const frame = frameFor(source);
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+  director.update(frame);
+  frame.deltaMs = 920;
+  director.update(frame);
+  const firstEchoes = frame.projectiles.filter((entity) => entity.visualKind === 'anchor_first_echo');
+  assert.equal(firstEchoes.length, 7);
+  assert.ok(firstEchoes.every((entity) => entity.plannedEntityCount === 7));
+  assertClose(firstEchoes.reduce((sum, entity) => sum + entity.damage, 0), source.damage * 0.4);
+  assert.equal(frame.projectiles.some((entity) => entity.visualKind === 'anchor_slow_replay'), false);
+  frame.deltaMs = 519;
+  director.update(frame);
+  assert.equal(frame.projectiles.some((entity) => entity.visualKind === 'anchor_slow_replay'), false);
+  frame.deltaMs = 1;
+  director.update(frame);
+  const slowReplays = frame.projectiles.filter((entity) => entity.visualKind === 'anchor_slow_replay');
+  assert.equal(slowReplays.length, 7);
+  assert.ok(slowReplays.every((entity) => entity.plannedEntityCount === 7));
+  assertClose(slowReplays.reduce((sum, entity) => sum + entity.damage, 0), source.damage * 0.6);
+  assert.equal(frame.projectiles.filter((entity) => !entity.removed).length, 14);
+});
+
+test('chapter 5 fixed 40ms boss replay is identical after director reset with cast IDs normalized', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.seventh_anchor;
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+  director.setBossMode(true);
+
+  const runReplay = (sourceId) => {
+    const source = sourceFor(profile, {
+      id: sourceId,
+      health: 40,
+      attackState: { ...lockedAttackState(0), phaseIndex: 1, rotationIndex: 1 }
+    });
+    const frame = frameFor(source);
+    const seen = new Set();
+    const castIds = new Map();
+    const timeline = [];
+    director.update(frame);
+    for (let atMs = 40; atMs <= 1440; atMs += 40) {
+      frame.deltaMs = 40;
+      director.update(frame);
+      for (const entity of frame.projectiles) {
+        if (seen.has(entity)) continue;
+        seen.add(entity);
+        if (!castIds.has(entity.castId)) castIds.set(entity.castId, `cast-${castIds.size + 1}`);
+        timeline.push({
+          visualKind: entity.visualKind,
+          angle: Math.atan2(entity.vy, entity.vx),
+          atMs,
+          castId: castIds.get(entity.castId),
+          damage: entity.damage,
+          plannedEntityCount: entity.plannedEntityCount
+        });
+      }
+    }
+    return { source, frame, timeline };
+  };
+
+  const first = runReplay('chapter-five-determinism-first');
+  assert.deepEqual(first.timeline.map((entity) => entity.atMs), [
+    ...Array(7).fill(920),
+    ...Array(7).fill(1440)
+  ]);
+  director.clear({ sources: [first.source], projectiles: first.frame.projectiles, reason: 'reset' });
+  assert.equal(director.budget.reserved, 0);
+  assert.equal(first.frame.projectiles.length, 0);
+
+  const second = runReplay('chapter-five-determinism-second');
+  assert.deepEqual(second.timeline, first.timeline);
+});
+
 function changingIdDeathProfile(id) {
   const normal = definePattern({
     id: `${id}-normal`, telegraphMs: 550, recoverMs: 0, threatCost: 1, actions: [aimedAction()]
