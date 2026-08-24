@@ -1174,11 +1174,11 @@ test('authored paths are copied, mirrored, capped, and advanced by segment', () 
 
   assert.deepEqual(history, before);
   assert.equal(entity.path.length, 8);
-  assert.deepEqual(entity.path[0], { x: 720, y: 280 });
-  assert.deepEqual(entity.path.at(-1), { x: 790, y: 280 });
+  assert.deepEqual(entity.path[0], { x: 700, y: 280 });
+  assert.deepEqual(entity.path.at(-1), { x: 770, y: 280 });
   updateHostileAttackEntity(entity, 100, { x: 0, y: 0, width: 1, height: 1 });
-  assert.equal(entity.segmentIndex, 2);
-  assertClose(entity.x + entity.width / 2, 730);
+  assert.equal(entity.segmentIndex, 0);
+  assertClose(entity.x + entity.width / 2, 710);
   assertClose(entity.y + entity.height / 2, 280);
 });
 
@@ -5686,6 +5686,56 @@ test('history-ordered dependents bind same-cast tag providers by entity ID inste
   assert.equal(zones[1].expiredReason, 'required-alive-tag-missing');
 });
 
+test('history-ordered provider IDs survive first, middle, or last removal and projectile reordering', () => {
+  for (const removedIndex of [0, 1, 2]) {
+    const history = [{ x: 40, y: 50 }, { x: 40, y: 50 }, { x: 80, y: 90 }];
+    const state = {
+      castId: `direct-cast-${removedIndex}`, targetSnapshot: { x: 110, y: 210 }, history, liveTags: []
+    };
+    const projectiles = [];
+    const source = { id: 'delayed-source', x: 700, y: 260, w: 40, h: 40, damage: 100 };
+    const profile = { id: 'delayed-profile' };
+    const pattern = { id: 'delayed-pattern', threatCost: 1, fullScreen: false };
+    const frame = { projectiles };
+    let nextEntityId = 1;
+    const spawn = (action) => spawnHostileActionEntities({
+      source, profile, pattern, action, actionIndex: 0, state, frame,
+      allocateEntityId: () => `${removedIndex}-${nextEntityId++}`
+    });
+    const mines = spawn(primitiveAction(ATTACK_PRIMITIVE.ATTACHMENT, {
+      attachmentKind: 'mine', health: 10, armMs: 0, activeMs: 2800, radius: 14,
+      targetRule: 'history_three_stops', spawnAtEachHistoryPoint: true, tag: 'delayed-provider'
+    }));
+    projectiles.push(...mines);
+    assert.equal(commitHostileSpawnReservation(mines), true);
+
+    mines[removedIndex].remainingHealth = 0;
+    mines[removedIndex].removed = true;
+    projectiles.splice(projectiles.indexOf(mines[removedIndex]), 1);
+    projectiles.reverse();
+    const zones = spawn(primitiveAction(ATTACK_PRIMITIVE.ZONE, {
+      shape: 'circle', radius: 42, activeMs: 1200, pulseMs: 400,
+      orderFromHistory: true, requiresAliveTag: 'delayed-provider',
+      targetRule: 'history_three_stops'
+    }));
+    projectiles.push(...zones);
+    assert.equal(commitHostileSpawnReservation(zones), true);
+
+    assert.deepEqual(zones.map((zone) => zone.targetEntityId), mines.map((mine) => mine.attackEntityId));
+    for (const zone of zones) {
+      updateHostileAttackEntity(zone, 0, { x: 0, y: 0, width: 1, height: 1 }, [], { projectiles });
+    }
+    assert.deepEqual(zones.map((zone) => zone.expired === true), [0, 1, 2].map((index) => index === removedIndex));
+
+    if (removedIndex === 1) {
+      delete zones[0].targetEntityId;
+      updateHostileAttackEntity(zones[0], 0, { x: 0, y: 0, width: 1, height: 1 }, [], { projectiles });
+      assert.equal(zones[0].expired, true);
+      assert.equal(zones[0].expiredReason, 'required-alive-tag-missing');
+    }
+  }
+});
+
 test('chapter 6 caps all source histories at the last eight of twenty player samples', () => {
   const profileIds = ['memory_fry', 'recall_scribe', 'archive_maw', 'mnemosyne'];
   const sources = profileIds.map((profileId) => {
@@ -5749,6 +5799,11 @@ test('chapter 6 archive route skips only the destroyed middle mine pulse and rel
   director.update(frame);
   const mines = frame.projectiles.filter((entity) => entity.attachmentKind === 'mine');
   assert.equal(mines.length, 3);
+  mines[1].remainingHealth = 0;
+  director.onEntityRemoved(mines[1]);
+  updateProjectiles(frame.projectiles, 0, frame.player, {
+    onExpire: (entity) => director.onEntityRemoved(entity)
+  });
   frame.deltaMs = 450;
   director.update(frame);
   const zones = frame.projectiles.filter((entity) => entity.primitive === ATTACK_PRIMITIVE.ZONE);
@@ -5758,17 +5813,15 @@ test('chapter 6 archive route skips only the destroyed middle mine pulse and rel
   assert.deepEqual(zones.map((zone) => zone.order), [0, 1, 2]);
   assertClose(zones.reduce((sum, zone) => sum + zone.damagePerHit * zone.remainingHits, 0), 15);
 
-  mines[1].remainingHealth = 0;
-  director.onEntityRemoved(mines[1]);
+  updateProjectiles(frame.projectiles, 0, frame.player, {
+    onExpire: (entity) => director.onEntityRemoved(entity)
+  });
   assert.deepEqual(zones.map((zone) => zone.expired === true), [false, true, false]);
   assertClose(zones.filter((zone) => !zone.expired).reduce(
     (sum, zone) => sum + zone.damagePerHit * zone.remainingHits,
     0
   ), 10);
 
-  updateProjectiles(frame.projectiles, 0, frame.player, {
-    onExpire: (entity) => director.onEntityRemoved(entity)
-  });
   assert.equal(frame.projectiles.length, 4);
   assert.deepEqual(frame.projectiles.filter((entity) => entity.primitive === ATTACK_PRIMITIVE.ZONE)
     .map((zone) => zone.order), [0, 2]);

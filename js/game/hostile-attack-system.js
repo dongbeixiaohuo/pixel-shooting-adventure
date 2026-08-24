@@ -28,6 +28,7 @@ const AUTHORED_TARGET_ENTITY_ID = Symbol('authoredTargetEntityId');
 const authoredTargetSelectionByPoint = new WeakMap();
 const boundTargetByHostileEntity = new WeakMap();
 const castActionTargetsByState = new WeakMap();
+const orderedTagProvidersByState = new WeakMap();
 const relatedProjectilesByHostileEntity = new WeakMap();
 const NEAREST_ALLY_ATTACHMENT_KINDS = new Set(['tether', 'spore', 'broadcast']);
 
@@ -626,6 +627,7 @@ function sampleHistory(state, player, deltaMs) {
 
 function disableAttackState(state, disabledReason) {
   castActionTargetsByState.delete(state);
+  orderedTagProvidersByState.delete(state);
   state.phase = 'cooldown';
   state.elapsedMs = 0;
   state.cooldownMs = 0;
@@ -1787,10 +1789,9 @@ function hasLiveRequiredTag(entity, runtime) {
   }
   if (!Array.isArray(projectiles)) return false;
   try {
-    const requiredProviderId = entity.params?.orderFromHistory === true
-      && typeof entity.targetEntityId === 'string'
-      ? entity.targetEntityId
-      : null;
+    const orderedFromHistory = entity.params?.orderFromHistory === true;
+    if (orderedFromHistory && typeof entity.targetEntityId !== 'string') return false;
+    const requiredProviderId = orderedFromHistory ? entity.targetEntityId : null;
     return projectiles.some((candidate) => {
       if (candidate === entity) return false;
       const center = getCenter(candidate);
@@ -1815,20 +1816,36 @@ function hasLiveRequiredTag(entity, runtime) {
 
 function bindOrderedTagProviders(entities, params, context) {
   if (params.orderFromHistory !== true || typeof params.requiresAliveTag !== 'string') return;
-  const providers = context.projectiles.filter((candidate) => (
-    candidate?.hostileAttack
-    && candidate.primitive === ATTACK_PRIMITIVE.ATTACHMENT
-    && candidate.castId === context.state.castId
-    && candidate.tag === params.requiresAliveTag
-    && !candidate.removed
-    && !candidate.expired
-    && candidate.lifeMs > 0
-    && candidate.remainingHealth > 0
-  ));
+  const remembered = orderedTagProvidersByState.get(context.state)?.get(params.requiresAliveTag);
+  const providers = Array.isArray(remembered)
+    && remembered.every((candidate) => candidate.castId === context.state.castId)
+    ? remembered
+    : context.projectiles.filter((candidate) => (
+      candidate?.hostileAttack
+      && candidate.primitive === ATTACK_PRIMITIVE.ATTACHMENT
+      && candidate.castId === context.state.castId
+      && candidate.tag === params.requiresAliveTag
+      && !candidate.removed
+      && !candidate.expired
+      && candidate.lifeMs > 0
+      && candidate.remainingHealth > 0
+    ));
   for (const entity of entities) {
     const provider = providers[entity.order];
     if (typeof provider?.attackEntityId === 'string') entity.targetEntityId = provider.attackEntityId;
   }
+}
+
+function rememberOrderedTagProviders(entities, params, context) {
+  if (entities[0]?.primitive !== ATTACK_PRIMITIVE.ATTACHMENT
+    || params.spawnAtEachHistoryPoint !== true
+    || typeof params.tag !== 'string') return;
+  let providersByTag = orderedTagProvidersByState.get(context.state);
+  if (!providersByTag) {
+    providersByTag = new Map();
+    orderedTagProvidersByState.set(context.state, providersByTag);
+  }
+  providersByTag.set(params.tag, entities.slice());
 }
 
 function expireMissingRequiredTag(entity) {
@@ -1904,8 +1921,8 @@ function buildBoundedPath(params, context) {
       throw new TypeError('Recorded hostile path needs a bounded history array');
     }
     const reverse = params.reverseRecordedPath === true;
-    const start = reverse ? 0 : Math.max(0, history.length - 8);
-    const end = reverse ? Math.min(8, history.length) : history.length;
+    const start = Math.max(0, history.length - 8);
+    const end = history.length;
     for (let index = start; index < end; index += 1) {
       if (!Object.hasOwn(history, index) || !isFinitePoint(history[index])) {
         throw new TypeError('Recorded hostile path contains an invalid point');
@@ -2078,6 +2095,7 @@ export function spawnHostileActionEntities(input) {
       return routedTargets.flatMap((target) => handler({ ...spawnContext, targetSnapshot: target }));
     });
     expandMirroredPair(entities, params, context.allocateEntityId);
+    rememberOrderedTagProviders(entities, params, authoredContext);
     bindOrderedTagProviders(entities, params, authoredContext);
     applySharedModifiers(entities, params, authoredContext);
     const futureChildCount = entities.reduce((sum, entity) => (
@@ -3457,6 +3475,7 @@ export class HostileAttackDirector {
       state.castId = null;
       state.reservationCost = 0;
       castActionTargetsByState.delete(state);
+      orderedTagProvidersByState.delete(state);
       state.targetSnapshot = null;
       state.firedActionIndexes = [];
       state.liveTags = [];
@@ -3610,6 +3629,7 @@ export class HostileAttackDirector {
 
   finishCast(source, state, profile, pattern) {
     castActionTargetsByState.delete(state);
+    orderedTagProvidersByState.delete(state);
     state.rotationIndex += 1;
     state.phase = 'cooldown';
     state.elapsedMs = 0;
@@ -3715,6 +3735,7 @@ export class HostileAttackDirector {
     if (state?.castId) this.budget.release(state.castId);
     if (state) {
       castActionTargetsByState.delete(state);
+      orderedTagProvidersByState.delete(state);
       state.castId = null;
       state.patternId = null;
       state.reservationCost = 0;

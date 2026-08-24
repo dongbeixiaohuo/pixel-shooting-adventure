@@ -393,8 +393,9 @@ test('boss transition fade neither moves nor collides and expires at zero', () =
 });
 
 test('chapter 6 recorded and reverse tide paths are independent point-for-point copies', () => {
-  const history = Array.from({ length: 8 }, (_, index) => ({ x: 40 + index * 30, y: 60 + index * 20 }));
+  const history = Array.from({ length: 20 }, (_, index) => ({ x: 40 + index * 30, y: 60 + index * 20 }));
   const before = structuredClone(history);
+  const bounded = before.slice(-8);
   const profile = HOSTILE_ATTACK_PROFILES.mnemosyne;
   const state = { castId: 'memory-tide-cast', targetSnapshot: { x: 110, y: 210 }, history };
   const frame = { projectiles: [] };
@@ -415,19 +416,19 @@ test('chapter 6 recorded and reverse tide paths are independent point-for-point 
 
   const recorded = spawn('record_tide');
   const reversed = spawn('reverse_tide');
-  assert.deepEqual(recorded[0].path, before);
-  assert.deepEqual(reversed[0].path, before.toReversed());
+  assert.deepEqual(recorded[0].path, bounded);
+  assert.deepEqual(reversed[0].path, bounded.toReversed());
   assert.deepEqual(history, before);
   assert.notEqual(recorded[0].path, history);
   assert.notEqual(reversed[0].path, recorded[0].path);
-  for (let index = 0; index < history.length; index += 1) {
-    assert.notEqual(recorded[0].path[index], history[index]);
+  for (let index = 0; index < bounded.length; index += 1) {
+    assert.notEqual(recorded[0].path[index], history[history.length - bounded.length + index]);
     assert.notEqual(reversed[0].path[index], history[history.length - 1 - index]);
   }
   for (let entityIndex = 0; entityIndex < recorded.length; entityIndex += 1) {
     if (entityIndex > 0) assert.notEqual(recorded[entityIndex].path, recorded[0].path);
-    for (let pointIndex = 0; pointIndex < history.length; pointIndex += 1) {
-      assert.notEqual(recorded[entityIndex].path[pointIndex], history[pointIndex]);
+    for (let pointIndex = 0; pointIndex < bounded.length; pointIndex += 1) {
+      assert.notEqual(recorded[entityIndex].path[pointIndex], history[history.length - bounded.length + pointIndex]);
       if (entityIndex > 0) assert.notEqual(recorded[entityIndex].path[pointIndex], recorded[0].path[pointIndex]);
     }
   }
