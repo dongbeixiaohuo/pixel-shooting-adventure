@@ -3778,7 +3778,7 @@ export class HostileAttackDirector {
     const attackSources = Array.isArray(sources) ? sources : [];
     const liveCastIds = new Set();
     for (const entity of attackProjectiles) {
-      if (entity.hostileAttack && !entity.removed && entity.castId) liveCastIds.add(entity.castId);
+      if (entity.hostileAttack && !entity.removed && !entity.expired && entity.castId) liveCastIds.add(entity.castId);
     }
     for (const source of [...attackSources, ...this.detachedCasts.values()]) {
       const castId = source.attackState?.castId;
@@ -3794,7 +3794,10 @@ export class HostileAttackDirector {
     for (const [key, source] of this.detachedCasts) {
       if (source.attackState?.phase !== 'cooldown') continue;
       const hasLiveEntity = attackProjectiles.some((entity) => (
-        entity.hostileAttack && !entity.removed && (entity.sourceId === source.id || entity.castId === key)
+        entity.hostileAttack
+        && !entity.removed
+        && !entity.expired
+        && (entity.sourceId === source.id || entity.castId === key)
       ));
       if (!hasLiveEntity) this.detachedCasts.delete(key);
     }
