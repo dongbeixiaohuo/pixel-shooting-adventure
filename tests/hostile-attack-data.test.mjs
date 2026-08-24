@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  ALL_HOSTILE_SOURCE_IDS,
   ATTACK_PRIMITIVE,
   COUNTER_KIND,
+  HOSTILE_ATTACK_PROFILES,
   HostileAttackProfileError,
   createHostileAttackRegistry,
   defineAction,
@@ -11,7 +13,8 @@ import {
   definePattern,
   getAttackFingerprint,
   getHostileAttackProfile,
-  getPatternTelegraphMs
+  getPatternTelegraphMs,
+  validateHostileAttackProfiles
 } from '../js/game/hostile-attack-data.js';
 
 function validProfile(id = 'fixture') {
@@ -256,4 +259,150 @@ test('sparse action arrays are rejected with HostileAttackProfileError', () => {
     () => definePattern({ id: 'sparse', telegraphMs: 550, recoverMs: 0, threatCost: 1, actions }),
     HostileAttackProfileError
   );
+});
+
+test('fingerprints preserve non-finite params while unsupported values are rejected', () => {
+  const fingerprintWithSpeed = (speed) => {
+    const input = validProfile();
+    input.patterns[0].actions[0].params.speed = speed;
+    return getAttackFingerprint(defineAttackProfile(input));
+  };
+  assert.notEqual(fingerprintWithSpeed(NaN), fingerprintWithSpeed(null));
+  assert.notEqual(fingerprintWithSpeed(Infinity), fingerprintWithSpeed(null));
+  assert.notEqual(fingerprintWithSpeed(Infinity), fingerprintWithSpeed(-Infinity));
+
+  for (const value of [undefined, () => {}]) {
+    assert.throws(
+      () => defineAction({
+        primitive: ATTACK_PRIMITIVE.AIMED,
+        counterKind: COUNTER_KIND.PARRY,
+        visualKind: 'invalid-param',
+        damageShare: 1,
+        params: { speed: value }
+      }),
+      HostileAttackProfileError
+    );
+  }
+});
+
+test('cyclic nested action params fail with HostileAttackProfileError', () => {
+  const cadenceSequence = [];
+  cadenceSequence.push(cadenceSequence);
+
+  assert.throws(
+    () => defineAction({
+      primitive: ATTACK_PRIMITIVE.AIMED,
+      counterKind: COUNTER_KIND.PARRY,
+      visualKind: 'cyclic-param',
+      damageShare: 1,
+      params: { cadenceSequence }
+    }),
+    HostileAttackProfileError
+  );
+});
+
+test('cyclic telegraph and phase metadata fail with HostileAttackProfileError', () => {
+  const telegraph = {};
+  telegraph.self = telegraph;
+  assert.throws(
+    () => definePattern({
+      id: 'cyclic-telegraph',
+      telegraphMs: 550,
+      recoverMs: 0,
+      threatCost: 1,
+      telegraph,
+      actions: []
+    }),
+    HostileAttackProfileError
+  );
+
+  const phase = { rotation: ['shot'] };
+  phase.metadata = phase;
+  assert.throws(
+    () => defineAttackProfile({ ...validProfile(), phases: [phase] }),
+    HostileAttackProfileError
+  );
+});
+
+test('action params reject non-plain object instances without data loss', () => {
+  for (const value of [new Date(0), new Map(), new Set(), /attack/u, new (class Fixture {})()]) {
+    assert.throws(
+      () => defineAction({
+        primitive: ATTACK_PRIMITIVE.AIMED,
+        counterKind: COUNTER_KIND.PARRY,
+        visualKind: 'non-plain-param',
+        damageShare: 1,
+        params: { cadenceSequence: value }
+      }),
+      HostileAttackProfileError
+    );
+  }
+});
+
+test('revoked and hostile Proxy inputs fail with HostileAttackProfileError', () => {
+  const revocable = Proxy.revocable({}, {});
+  revocable.revoke();
+  assert.throws(() => defineAction(revocable.proxy), HostileAttackProfileError);
+
+  const hostileParams = new Proxy({}, {
+    ownKeys() {
+      throw new Error('hostile ownKeys trap');
+    }
+  });
+  assert.throws(
+    () => defineAction({
+      primitive: ATTACK_PRIMITIVE.AIMED,
+      counterKind: COUNTER_KIND.PARRY,
+      visualKind: 'hostile-proxy-param',
+      damageShare: 1,
+      params: hostileParams
+    }),
+    HostileAttackProfileError
+  );
+  assert.throws(() => createHostileAttackRegistry(hostileParams), HostileAttackProfileError);
+  assert.throws(() => validateHostileAttackProfiles(hostileParams), HostileAttackProfileError);
+
+  for (const key of ['patterns', 'phases']) {
+    const hostileCollection = new Proxy({}, {
+      ownKeys() {
+        throw new Error(`hostile ${key} ownKeys trap`);
+      }
+    });
+    assert.throws(
+      () => defineAttackProfile({ ...validProfile(), [key]: hostileCollection }),
+      HostileAttackProfileError
+    );
+  }
+});
+
+test('all 44 sources have complete, frozen, unique, fair attack profiles', () => {
+  assert.equal(ALL_HOSTILE_SOURCE_IDS.length, 44);
+  assert.deepEqual(Object.keys(HOSTILE_ATTACK_PROFILES), ALL_HOSTILE_SOURCE_IDS);
+  assert.doesNotThrow(() => createHostileAttackRegistry(Object.values(HOSTILE_ATTACK_PROFILES), { requireAll: true }));
+  assert.deepEqual(validateHostileAttackProfiles(), { profileCount: 44, fingerprintCount: 44, primitiveCount: 12 });
+  const primitives = new Set();
+  const fingerprints = new Set();
+  for (const profile of Object.values(HOSTILE_ATTACK_PROFILES)) {
+    assert.ok(Object.isFrozen(profile));
+    assert.ok(Object.isFrozen(profile.patterns));
+    const fingerprint = getAttackFingerprint(profile);
+    assert.equal(fingerprints.has(fingerprint), false, profile.id);
+    fingerprints.add(fingerprint);
+    for (const entry of Object.values(profile.patterns)) {
+      const counters = new Set(entry.actions.map((action) => action.counterKind));
+      const counterMinimum = counters.has('reposition') ? 700 : 550;
+      const firstUseMinimum = profile.boss ? 800 : counterMinimum;
+      assert.ok(entry.telegraphMs >= firstUseMinimum, `${profile.id}:${entry.id}`);
+      assert.ok(getPatternTelegraphMs(entry, false) >= counterMinimum, `${profile.id}:${entry.id}:repeat`);
+      assert.ok(entry.repeatTelegraphScale >= 0.75, `${profile.id}:${entry.id}`);
+      assert.ok(entry.actions.reduce((sum, action) => sum + action.damageShare, 0) <= 1.000001);
+      assert.ok(entry.threatCost >= 1 && entry.threatCost <= 4);
+      for (const action of entry.actions) {
+        primitives.add(action.primitive);
+        if (action.primitive === 'wall') assert.ok(action.params.gapSize >= 64);
+      }
+    }
+  }
+  assert.deepEqual(primitives, new Set(Object.values(ATTACK_PRIMITIVE)));
+  assert.equal(fingerprints.size, 44);
 });

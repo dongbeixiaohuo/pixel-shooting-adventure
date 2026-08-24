@@ -131,21 +131,51 @@ function fail(message) {
 }
 
 function isRecord(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
+  try {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+  } catch {
+    return false;
+  }
 }
 
-function deepClone(value) {
-  if (Array.isArray(value)) return value.map(deepClone);
-  if (!isRecord(value)) return value;
-  const clone = Object.create(Object.getPrototypeOf(value) === null ? null : Object.prototype);
+function withProfileError(label, operation) {
+  try {
+    return operation();
+  } catch (error) {
+    if (error instanceof HostileAttackProfileError) throw error;
+    fail(`${label} could not be validated`);
+  }
+}
+
+function deepClone(value, ancestors = new WeakSet()) {
+  return withProfileError('hostile attack value', () => deepCloneUnchecked(value, ancestors));
+}
+
+function deepCloneUnchecked(value, ancestors) {
+  if (value === null || ['string', 'boolean', 'number'].includes(typeof value)) return value;
+  if (typeof value !== 'object') fail('hostile attack value contains an unsupported value');
+  const isArray = Array.isArray(value);
+  const prototype = isArray ? Array.prototype : Object.getPrototypeOf(value);
+  if (!isArray && prototype !== null && prototype !== Object.prototype) {
+    fail('hostile attack value must contain only plain objects');
+  }
+  if (ancestors.has(value)) fail('hostile attack value must not contain cycles');
+  ancestors.add(value);
+  if (isArray) {
+    const clone = value.map((item) => deepCloneUnchecked(item, ancestors));
+    ancestors.delete(value);
+    return clone;
+  }
+  const clone = Object.create(prototype === null ? null : Object.prototype);
   for (const [key, item] of Object.entries(value)) {
     Object.defineProperty(clone, key, {
-      value: deepClone(item),
+      value: deepCloneUnchecked(item, ancestors),
       enumerable: true,
       writable: true,
       configurable: true
     });
   }
+  ancestors.delete(value);
   return clone;
 }
 
@@ -223,6 +253,10 @@ export function validateHostileAttackVocabulary({ primitive, params, trigger } =
 }
 
 export function defineAction(input = {}) {
+  return withProfileError('action', () => defineActionUnchecked(input));
+}
+
+function defineActionUnchecked(input) {
   requireRecord(input, 'action');
   const atMs = input.atMs === undefined ? 0 : input.atMs;
   const maxHits = input.maxHits === undefined ? 1 : input.maxHits;
@@ -251,6 +285,10 @@ export function defineAction(input = {}) {
 }
 
 export function definePattern(input = {}) {
+  return withProfileError('pattern', () => definePatternUnchecked(input));
+}
+
+function definePatternUnchecked(input) {
   requireRecord(input, 'pattern');
   const id = requireString(input.id, 'pattern.id');
   const actionsInput = input.actions === undefined ? [] : requireArray(input.actions, 'pattern.actions');
@@ -336,6 +374,10 @@ function assertPatternReferences(rotation, patterns, label) {
 }
 
 export function defineAttackProfile(input = {}) {
+  return withProfileError('attack profile', () => defineAttackProfileUnchecked(input));
+}
+
+function defineAttackProfileUnchecked(input) {
   requireRecord(input, 'attack profile');
   const id = requireString(input.id, 'profile.id');
   const name = requireString(input.name, 'profile.name');
@@ -376,11 +418,18 @@ export function defineAttackProfile(input = {}) {
 }
 
 function canonicalize(value) {
-  if (Array.isArray(value)) return value.map(canonicalize);
-  if (!isRecord(value)) return value;
-  return Object.fromEntries(
-    Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])
-  );
+  if (value === null) return ['null'];
+  if (typeof value === 'number') {
+    if (Number.isNaN(value)) return ['number', 'NaN'];
+    if (value === Infinity) return ['number', 'Infinity'];
+    if (value === -Infinity) return ['number', '-Infinity'];
+    return ['number', Object.is(value, -0) ? '-0' : value];
+  }
+  if (typeof value === 'string') return ['string', value];
+  if (typeof value === 'boolean') return ['boolean', value];
+  if (Array.isArray(value)) return ['array', value.map(canonicalize)];
+  if (!isRecord(value)) return [typeof value];
+  return ['object', Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])];
 }
 
 export function getAttackFingerprint(profile) {
@@ -413,6 +462,10 @@ export function getPatternTelegraphMs(pattern, firstUse) {
 }
 
 export function createHostileAttackRegistry(definitions, options = {}) {
+  return withProfileError('hostile attack registry', () => createHostileAttackRegistryUnchecked(definitions, options));
+}
+
+function createHostileAttackRegistryUnchecked(definitions, options) {
   const sourceDefinitions = Array.isArray(definitions)
     ? definitions
     : isRecord(definitions) ? Object.values(definitions) : null;
@@ -848,7 +901,18 @@ PROFILE_DEFINITIONS.push(
     { minHealthRatio: 0, rotation: ['gravity_gate_final', 'anchor_echo_final', 'memory_tide_final'] }
   ])
 );
-export const HOSTILE_ATTACK_PROFILES = createHostileAttackRegistry(PROFILE_DEFINITIONS);
+export const HOSTILE_ATTACK_PROFILES = createHostileAttackRegistry(PROFILE_DEFINITIONS, { requireAll: true });
+
+export function validateHostileAttackProfiles(registry = HOSTILE_ATTACK_PROFILES) {
+  return withProfileError('hostile attack registry', () => {
+    createHostileAttackRegistry(Object.values(registry), { requireAll: true });
+    const fingerprints = new Set(Object.values(registry).map(getAttackFingerprint));
+    const primitives = new Set(Object.values(registry).flatMap((profile) =>
+      Object.values(profile.patterns).flatMap((entry) => entry.actions.map((action) => action.primitive))
+    ));
+    return Object.freeze({ profileCount: Object.keys(registry).length, fingerprintCount: fingerprints.size, primitiveCount: primitives.size });
+  });
+}
 
 export function getHostileAttackProfile(sourceOrId) {
   if (typeof sourceOrId === 'string') {

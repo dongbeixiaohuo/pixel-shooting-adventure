@@ -2,10 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createEnemyShot, healNearbyEnemies, updateBoss, updateEnemies } from '../js/game/enemy-ai-system.js';
-import { HOSTILE_ATTACK_PROFILES } from '../js/game/hostile-attack-data.js';
+import { buildEncounter } from '../js/game/encounter-system.js';
+import { getHostileAttackProfile, HOSTILE_ATTACK_PROFILES } from '../js/game/hostile-attack-data.js';
 import { HostileAttackDirector, updateHostileAttackEntity } from '../js/game/hostile-attack-system.js';
 
 const threat = { modifiers: { enemyAggression: 1 } };
+
+test('every campaign source from levels 1 through 55 resolves a production attack profile', () => {
+  const sources = Array.from({ length: 55 }, (_, index) => buildEncounter({ level: index + 1, mode: 'normal' }))
+    .flatMap((encounter) => encounter.boss ? [...encounter.enemies, encounter.boss] : encounter.enemies);
+  assert.ok(sources.length > 44);
+  for (const source of sources) assert.equal(getHostileAttackProfile(source)?.id, source.attackProfileId, source.attackProfileId);
+});
 
 test('enemy shot is aimed from source center toward player center', () => {
   const shot = createEnemyShot(
