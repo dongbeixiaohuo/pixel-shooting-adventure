@@ -137,8 +137,14 @@ function finiteCenter(entity, fallback = { x: 0, y: 0 }) {
 
 function targetPointForEntity(entity, fallback) {
   const point = finiteCenter(entity, fallback);
-  if (typeof entity?.id === 'string') {
-    Object.defineProperty(point, AUTHORED_TARGET_ENTITY_ID, { value: entity.id });
+  let entityId;
+  try {
+    entityId = entity?.id;
+  } catch {
+    return point;
+  }
+  if (typeof entityId === 'string') {
+    Object.defineProperty(point, AUTHORED_TARGET_ENTITY_ID, { value: entityId });
   }
   return point;
 }
@@ -449,6 +455,20 @@ function buildTelegraphs(source, pattern, targetSnapshot, chargeMs = pattern.tel
     return [{ ...common, x1: 0, y1: targetSnapshot.y, x2: 800, y2: targetSnapshot.y }];
   }
   return [common];
+}
+
+function resolveInitialCastTarget(source, pattern, frame, playerCenter, state) {
+  const params = pattern.actions[0]?.params ?? {};
+  if (params.axisLock !== true) return { ...playerCenter };
+  return resolveAuthoredTarget(params.targetRule ?? TARGET_RULE.SNAPSHOT, {
+    source,
+    player: playerCenter,
+    state: { targetSnapshot: playerCenter, history: state.history },
+    params,
+    sources: frame.sources ?? [],
+    projectiles: frame.projectiles ?? [],
+    world: { width: WORLD_WIDTH, height: WORLD_HEIGHT }
+  });
 }
 
 function validateTelegraphGeometry(value) {
@@ -1639,6 +1659,7 @@ function applySharedModifiers(entities, params, context) {
     if (path.length > 0) {
       entity.path = path.map((point) => ({ ...point }));
       entity.segmentIndex = 0;
+      entity.pathCompleted = false;
     }
     if (params.lateralStep !== undefined) {
       if (!Number.isFinite(params.lateralStep)) throw new TypeError('lateralStep must be finite');
@@ -1716,10 +1737,9 @@ export function spawnHostileActionEntities(input) {
   const defaultTargetRule = params.orderFromHistory || params.spawnAtEachHistoryPoint
     ? TARGET_RULE.HISTORY_THREE_STOPS
     : TARGET_RULE.SNAPSHOT;
-  const targetContext = params.axisLock === true
-    ? { ...authoredContext, player: finitePoint(state.targetSnapshot) }
-    : authoredContext;
-  const targets = resolveActionTargets(params.targetRule ?? defaultTargetRule, targetContext);
+  const targets = params.axisLock === true
+    ? [finitePoint(state.targetSnapshot)]
+    : resolveActionTargets(params.targetRule ?? defaultTargetRule, authoredContext);
   const origins = Number.isInteger(params.spawnFromSplitChild)
     ? resolveSplitChildOrigins(params.spawnFromSplitChild, authoredContext)
     : resolveAuthoredOrigins(params.originRule ?? ORIGIN_RULE.SOURCE, authoredContext);
@@ -2031,15 +2051,15 @@ function updateChargeTrail(entity, startAgeMs, endAgeMs) {
   for (let index = firstKeptIndex; index < sampleCount; index += 1) {
     const sampleAge = firstSampleAge + index * cadenceMs;
     samples.push({
-      x: entity.chargeOriginX + entity.vx * sampleAge / 1000,
-      y: entity.chargeOriginY + entity.vy * sampleAge / 1000,
+      x: entity.chargeOriginX + entity.width / 2 + entity.vx * sampleAge / 1000,
+      y: entity.chargeOriginY + entity.height / 2 + entity.vy * sampleAge / 1000,
       tag: entity.trailTag
     });
   }
   entity.trail = [...entity.trail, ...samples].slice(-12);
 }
 
-function updateChargePathTrail(entity, startAgeMs, endAgeMs, speed, segments, endpoint) {
+function updateChargePathTrail(entity, startAgeMs, endAgeMs, segments, endpoint) {
   const cadenceMs = entity.trailEveryMs;
   if (cadenceMs === 0) return;
   const firstSampleAge = Math.floor(startAgeMs / cadenceMs) * cadenceMs + cadenceMs;
@@ -2049,19 +2069,21 @@ function updateChargePathTrail(entity, startAgeMs, endAgeMs, speed, segments, en
   const samples = [];
   for (let index = firstKeptIndex; index < sampleCount; index += 1) {
     const sampleAge = firstSampleAge + index * cadenceMs;
-    const sampleDistance = speed * (sampleAge - startAgeMs) / 1000;
-    let traveled = 0;
+    const sampleOffsetMs = sampleAge - startAgeMs;
+    let elapsedMs = 0;
     let point = endpoint;
     for (const segment of segments) {
-      if (sampleDistance <= traveled + segment.distance) {
-        const ratio = (sampleDistance - traveled) / segment.distance;
+      if (sampleOffsetMs <= elapsedMs + segment.durationMs) {
+        const ratio = segment.durationMs > 0
+          ? clamp((sampleOffsetMs - elapsedMs) / segment.durationMs, 0, 1)
+          : 1;
         point = {
           x: segment.start.x + (segment.end.x - segment.start.x) * ratio,
           y: segment.start.y + (segment.end.y - segment.start.y) * ratio
         };
         break;
       }
-      traveled += segment.distance;
+      elapsedMs += segment.durationMs;
     }
     samples.push({ x: point.x, y: point.y, tag: entity.trailTag });
   }
@@ -2601,15 +2623,26 @@ function updateSpatialEntity(entity, durationMs, player, targets = [], runtime =
   }
 
   const startAgeMs = entity.ageMs;
+  const startCenter = getCenter(entity);
   const advancedPath = advanceBoundedPath(entity, durationMs);
   if (entity.expired) return true;
   if (advancedPath && entity.primitive === ATTACK_PRIMITIVE.CHARGE) {
     if (!syncChargeSource(entity, targets, runtime)) return false;
   } else if (!advancedPath && entity.primitive === ATTACK_PRIMITIVE.CHARGE) {
-    advanceClock(entity, durationMs);
-    entity.x = entity.chargeOriginX + entity.vx * entity.ageMs / 1000;
-    entity.y = entity.chargeOriginY + entity.vy * entity.ageMs / 1000;
-    updateChargeTrail(entity, startAgeMs, entity.ageMs);
+    if (entity.pathCompleted === true && Array.isArray(entity.path)) {
+      advanceStraight(entity, durationMs);
+      const endCenter = getCenter(entity);
+      updateChargePathTrail(entity, startAgeMs, entity.ageMs, [{
+        start: startCenter,
+        end: endCenter,
+        durationMs
+      }], endCenter);
+    } else {
+      advanceClock(entity, durationMs);
+      entity.x = entity.chargeOriginX + entity.vx * entity.ageMs / 1000;
+      entity.y = entity.chargeOriginY + entity.vy * entity.ageMs / 1000;
+      updateChargeTrail(entity, startAgeMs, entity.ageMs);
+    }
     if (!syncChargeSource(entity, targets, runtime)) return false;
   } else if (!advancedPath && entity.primitive === ATTACK_PRIMITIVE.WALL) {
     if (entity.attachedToSource) advanceAttachedWall(entity, durationMs, targets, runtime);
@@ -2741,13 +2774,16 @@ function advanceBoundedPath(entity, durationMs) {
       expireInvalidMotion(entity);
       return true;
     }
-    if (entity.segmentIndex >= entity.path.length) return false;
+    if (entity.pathCompleted === true || entity.segmentIndex >= entity.path.length) {
+      entity.pathCompleted = true;
+      return false;
+    }
     const startAgeMs = entity.ageMs;
     const speed = Math.max(1, Math.hypot(entity.vx, entity.vy));
-    let remaining = speed * durationMs / 1000;
+    let remainingMs = durationMs;
     let center = getCenter(entity);
     const segments = [];
-    while (remaining > 0 && entity.segmentIndex < entity.path.length) {
+    while (remainingMs > 0 && entity.segmentIndex < entity.path.length) {
       const target = entity.path[entity.segmentIndex];
       if (!Object.hasOwn(entity.path, entity.segmentIndex) || !isFinitePoint(target)) {
         expireInvalidMotion(entity);
@@ -2756,25 +2792,41 @@ function advanceBoundedPath(entity, durationMs) {
       const dx = target.x - center.x;
       const dy = target.y - center.y;
       const distance = Math.hypot(dx, dy);
+      if (distance === 0) {
+        entity.segmentIndex += 1;
+        continue;
+      }
       const segmentStart = { ...center };
-      if (distance <= remaining) {
+      const segmentDurationMs = distance / speed * 1000;
+      const travelMs = Math.min(remainingMs, segmentDurationMs);
+      if (travelMs === segmentDurationMs) {
         center = { x: target.x, y: target.y };
-        remaining -= distance;
         entity.segmentIndex += 1;
       } else {
-        center.x += dx / distance * remaining;
-        center.y += dy / distance * remaining;
-        remaining = 0;
+        const ratio = travelMs / segmentDurationMs;
+        center.x += dx * ratio;
+        center.y += dy * ratio;
       }
-      if (distance > 0) {
-        segments.push({ start: segmentStart, end: { ...center }, distance: Math.hypot(center.x - segmentStart.x, center.y - segmentStart.y) });
+      segments.push({ start: segmentStart, end: { ...center }, durationMs: travelMs });
+      remainingMs = Math.max(0, remainingMs - travelMs);
+    }
+    if (entity.segmentIndex >= entity.path.length) {
+      entity.pathCompleted = true;
+      if (remainingMs > 0) {
+        const segmentStart = { ...center };
+        center = {
+          x: center.x + entity.vx * remainingMs / 1000,
+          y: center.y + entity.vy * remainingMs / 1000
+        };
+        segments.push({ start: segmentStart, end: { ...center }, durationMs: remainingMs });
+        remainingMs = 0;
       }
     }
     entity.x = center.x - entity.width / 2;
     entity.y = center.y - entity.height / 2;
     advanceClock(entity, durationMs);
     if (entity.primitive === ATTACK_PRIMITIVE.CHARGE) {
-      updateChargePathTrail(entity, startAgeMs, entity.ageMs, speed, segments, center);
+      updateChargePathTrail(entity, startAgeMs, entity.ageMs, segments, center);
     }
     return true;
   } catch {
@@ -3049,7 +3101,7 @@ export class HostileAttackDirector {
       state.patternId = pattern.id;
       state.castId = castId;
       state.reservationCost = pattern.threatCost;
-      state.targetSnapshot = Object.freeze({ ...playerCenter });
+      state.targetSnapshot = Object.freeze(resolveInitialCastTarget(source, pattern, frame, playerCenter, state));
       state.firedActionIndexes = [];
       state.liveTags = [];
       const attackTelegraphs = buildTelegraphs(source, pattern, state.targetSnapshot);

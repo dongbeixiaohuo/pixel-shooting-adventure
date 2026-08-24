@@ -640,6 +640,72 @@ test('overlapping lowest-health ties keep the first selected ally identity for s
   assert.equal(tiedLowest.health, 10);
 });
 
+test('lowest-health selection ignores a throwing entity id without mutating frozen sparse input', () => {
+  let idReads = 0;
+  const candidate = Object.freeze({
+    x: 110,
+    y: 200,
+    width: 20,
+    height: 20,
+    health: 10,
+    maxHealth: 100,
+    get id() {
+      idReads += 1;
+      throw new Error('poisoned id');
+    }
+  });
+  const descriptorsBefore = Object.getOwnPropertyDescriptors(candidate);
+  const sources = [];
+  sources[1] = candidate;
+  Object.freeze(sources);
+
+  const point = resolveAuthoredTarget(TARGET_RULE.LOWEST_HEALTH_ALLY, {
+    source: { id: 'selector-source', x: 700, y: 260, width: 40, height: 40, health: 100, maxHealth: 100 },
+    player: { x: 0, y: 0, width: 1, height: 1 },
+    sources
+  });
+
+  assert.deepEqual(point, { x: 120, y: 210 });
+  assert.equal(idReads, 1);
+  assert.deepEqual(Object.getOwnPropertySymbols(point), []);
+  assert.deepEqual(Object.getOwnPropertyDescriptors(candidate), descriptorsBefore);
+  assert.equal(Object.isFrozen(sources), true);
+});
+
+test('lowest-health selection reads an unstable entity id once and freezes that identity', () => {
+  let idReads = 0;
+  const candidate = Object.freeze({
+    x: 110,
+    y: 200,
+    width: 20,
+    height: 20,
+    health: 10,
+    maxHealth: 100,
+    get id() {
+      idReads += 1;
+      return `unstable-${idReads}`;
+    }
+  });
+  const descriptorsBefore = Object.getOwnPropertyDescriptors(candidate);
+  const sources = [];
+  sources[2] = candidate;
+  Object.freeze(sources);
+
+  const point = resolveAuthoredTarget(TARGET_RULE.LOWEST_HEALTH_ALLY, {
+    source: { id: 'selector-source', x: 700, y: 260, width: 40, height: 40, health: 100, maxHealth: 100 },
+    player: { x: 0, y: 0, width: 1, height: 1 },
+    sources
+  });
+  const identitySymbols = Object.getOwnPropertySymbols(point);
+
+  assert.deepEqual(point, { x: 120, y: 210 });
+  assert.equal(idReads, 1);
+  assert.equal(identitySymbols.length, 1);
+  assert.equal(point[identitySymbols[0]], 'unstable-1');
+  assert.deepEqual(Object.getOwnPropertyDescriptors(candidate), descriptorsBefore);
+  assert.equal(Object.isFrozen(sources), true);
+});
+
 test('broadcast cadence scales never stack below 0.72 and reset after 150ms', () => {
   const profile = attackProfile({ id: 'broadcast-host-profile', initialCooldownMs: 5000 });
   const ally = sourceFor(profile, { id: 'broadcast-host' });
@@ -776,6 +842,66 @@ test('authored path charges sample actual segment centers for later trail origin
     originRule: 'charge_trail'
   }, { frame: { projectiles: [charge] } }).entities;
   assert.deepEqual(routed.map((entity) => entity.sourceSnapshot), expectedTrail.map(({ x, y }) => ({ x, y })));
+});
+
+test('authored path completion is partition-stable and continues linearly without duplicate endpoints', () => {
+  const params = {
+    speed: 200,
+    durationMs: 2000,
+    width: 20,
+    trailEveryMs: 100,
+    segments: 2,
+    zigzagOffset: 40,
+    tag: 'path-continuation'
+  };
+  const state = { targetSnapshot: { x: 620, y: 280 } };
+  const single = spawnFixture(ATTACK_PRIMITIVE.CHARGE, params, { state }).entities[0];
+  const partitioned = spawnFixture(ATTACK_PRIMITIVE.CHARGE, params, { state }).entities[0];
+
+  updateHostileAttackEntity(single, 900, { x: 0, y: 0, width: 1, height: 1 });
+  for (const deltaMs of [400, 500]) {
+    updateHostileAttackEntity(partitioned, deltaMs, { x: 0, y: 0, width: 1, height: 1 });
+  }
+
+  const centerOf = (entity) => ({
+    x: entity.x + entity.width / 2,
+    y: entity.y + entity.height / 2
+  });
+  assertClose(centerOf(single).x, centerOf(partitioned).x);
+  assertClose(centerOf(single).y, centerOf(partitioned).y);
+  assert.equal(single.trail.length, partitioned.trail.length);
+  single.trail.forEach((point, index) => {
+    assertClose(point.x, partitioned.trail[index].x);
+    assertClose(point.y, partitioned.trail[index].y);
+    assert.equal(point.tag, partitioned.trail[index].tag);
+  });
+  assert.equal(new Set(single.trail.map((point) => `${point.x}:${point.y}`)).size, single.trail.length);
+
+  const beforeContinuation = centerOf(single);
+  updateHostileAttackEntity(single, 100, { x: 0, y: 0, width: 1, height: 1 });
+  assertClose(centerOf(single).x, beforeContinuation.x + single.vx * 0.1);
+  assertClose(centerOf(single).y, beforeContinuation.y + single.vy * 0.1);
+});
+
+test('straight charge trails sample the entity center for later authored origins', () => {
+  const charge = spawnFixture(ATTACK_PRIMITIVE.CHARGE, {
+    speed: 100,
+    durationMs: 500,
+    width: 20,
+    trailEveryMs: 100,
+    tag: 'centered-charge'
+  }, { state: { targetSnapshot: { x: 620, y: 280 } } }).entities[0];
+
+  updateHostileAttackEntity(charge, 100, { x: 0, y: 0, width: 1, height: 1 });
+  assert.deepEqual(charge.trail, [{ x: 710, y: 280, tag: 'centered-charge' }]);
+
+  const routed = spawnFixture(ATTACK_PRIMITIVE.AIMED, {
+    speed: 100,
+    lifeMs: 1000,
+    size: 8,
+    originRule: 'charge_trail'
+  }, { frame: { projectiles: [charge] } }).entities;
+  assert.deepEqual(routed.map((entity) => entity.sourceSnapshot), [{ x: 710, y: 280 }]);
 });
 
 test('authored world-edge motion bounces at most once', () => {
@@ -1164,13 +1290,18 @@ test('axisLock resolves release geometry from the frozen telegraph target', () =
 
   director.update(frame);
   const frozenTarget = { ...source.attackState.targetSnapshot };
+  const telegraphTarget = {
+    x: source.attackTelegraphs[0].x2,
+    y: source.attackTelegraphs[0].y2
+  };
   frame.player.x = 500;
   frame.player.y = 270;
   frame.deltaMs = 550;
   director.update(frame);
 
-  assert.deepEqual(frozenTarget, { x: 100, y: 100 });
-  assert.deepEqual(frame.projectiles[0].targetSnapshot, { x: 100, y: 280 });
+  assert.deepEqual(frozenTarget, { x: 100, y: 280 });
+  assert.deepEqual(telegraphTarget, frozenTarget);
+  assert.deepEqual(frame.projectiles[0].targetSnapshot, frozenTarget);
 });
 
 test('telegraph geometry follows the locked circle, cone, wall, path, and lane shapes', () => {
