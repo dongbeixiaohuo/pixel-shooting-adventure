@@ -48,7 +48,7 @@ function drawProfileCell(target, profile, index, x, y, width, height) {
   telegraphKinds.forEach((kind, kindIndex) => drawTelegraphGlyph(target, kind, x + width * 0.28, y + 19 + kindIndex * 7, Math.max(10, width * 0.3), border));
   const primitives = [...new Set(actions.map((entry) => entry.primitive))];
   primitives.forEach((primitive, primitiveIndex) => {
-    const columns = Math.max(1, Math.min(4, primitives.length));
+    const columns = height < 80 ? primitives.length : Math.max(1, Math.min(4, primitives.length));
     const gx = x + 9 + primitiveIndex % columns * Math.max(12, (width - 18) / columns);
     const gy = y + Math.max(36, height * 0.48) + Math.floor(primitiveIndex / columns) * 17;
     drawPrimitiveGlyph(target, PRIMITIVE_GLYPHS[primitive], gx, gy, COUNTER_COLORS[actions.find((entry) => entry.primitive === primitive).counterKind]);
