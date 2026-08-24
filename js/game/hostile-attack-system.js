@@ -420,6 +420,14 @@ function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function isArraySafely(value) {
+  try {
+    return Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+
 function hasValidRuntimeVocabulary(input) {
   try {
     validateHostileAttackVocabulary(input);
@@ -2901,7 +2909,7 @@ function applyBoundedCadence(sources, sequence, ageMs) {
     authoredScale = 1;
   }
   const scale = clamp(authoredScale, 0.72, 1);
-  if (!Array.isArray(sources)) return;
+  if (!isArraySafely(sources)) return;
   try {
     for (const source of sources) {
       if (!source || !Number.isFinite(source.health) || source.health <= 0) continue;
@@ -2944,7 +2952,7 @@ function clearBroadcastCadence(entity, projectiles) {
       // Frozen or hostile sources fail closed without escaping the removal hook.
     }
   }
-  if (!Array.isArray(projectiles)) return;
+  if (!isArraySafely(projectiles)) return;
   try {
     for (const candidate of projectiles) {
       try {
@@ -3162,8 +3170,8 @@ function updateSpatialEntity(entity, durationMs, player, targets = [], runtime =
   }
 
   const frame = {
-    sources: Array.isArray(runtime.sources) ? runtime.sources : targets,
-    projectiles: Array.isArray(runtime.projectiles) ? runtime.projectiles : [],
+    sources: isArraySafely(runtime.sources) ? runtime.sources : targets,
+    projectiles: isArraySafely(runtime.projectiles) ? runtime.projectiles : [],
     player,
     startAgeMs,
     deltaMs: durationMs,

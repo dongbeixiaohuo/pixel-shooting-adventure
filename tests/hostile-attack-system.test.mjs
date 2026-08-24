@@ -8583,6 +8583,45 @@ test('broadcast cleanup never throws for frozen sources, hostile source views, o
   assert.equal(mutableSource.attackCadenceMs, 0);
 });
 
+test('broadcast cleanup never throws for revoked source or projectile views', () => {
+  const stageBroadcast = () => {
+    const projectiles = [];
+    const source = { id: 'revoked-view-source', health: 100, maxHealth: 100 };
+    const fixture = spawnFixture(ATTACK_PRIMITIVE.ATTACHMENT, {
+      attachmentKind: 'broadcast', health: 14, armMs: 0, activeMs: 2200, radius: 16,
+      targetRule: 'current', tag: 'revoked-view-broadcast', cadenceSequence: [0.72]
+    }, { source, frame: { projectiles, sources: [source] } });
+    const [broadcast] = fixture.entities;
+    projectiles.push(broadcast);
+    assert.equal(commitHostileSpawnReservation(fixture.entities), true);
+    return { broadcast, projectiles, source };
+  };
+
+  const sourceViewCase = stageBroadcast();
+  const sourceView = Proxy.revocable([sourceViewCase.source], {});
+  sourceView.revoke();
+  assert.doesNotThrow(() => updateHostileAttackEntity(
+    sourceViewCase.broadcast, 0, { x: 0, y: 0, width: 1, height: 1 }, [sourceViewCase.source],
+    { sources: sourceView.proxy, projectiles: sourceViewCase.projectiles }
+  ));
+  assert.equal(sourceViewCase.source.attackCadenceScale, 0.72);
+
+  const projectileViewCase = stageBroadcast();
+  updateHostileAttackEntity(
+    projectileViewCase.broadcast, 0, { x: 0, y: 0, width: 1, height: 1 }, [projectileViewCase.source],
+    { sources: [projectileViewCase.source], projectiles: projectileViewCase.projectiles }
+  );
+  const projectileView = Proxy.revocable(projectileViewCase.projectiles, {});
+  projectileView.revoke();
+  projectileViewCase.broadcast.remainingHealth = 0;
+  assert.doesNotThrow(() => updateHostileAttackEntity(
+    projectileViewCase.broadcast, 0, { x: 0, y: 0, width: 1, height: 1 }, [projectileViewCase.source],
+    { sources: [projectileViewCase.source], projectiles: projectileView.proxy }
+  ));
+  assert.equal(projectileViewCase.source.attackCadenceScale, 1);
+  assert.equal(projectileViewCase.source.attackCadenceMs, 0);
+});
+
 test('broadcast cadence clears through real motion expiry and combat destruction callbacks', () => {
   const spawnBroadcast = (id, activeMs = 2200) => {
     const projectiles = [];
