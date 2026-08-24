@@ -2992,7 +2992,7 @@ test('boss phase drop cancels its cast, fades major entities, and pauses attacks
     definePattern({
       id: 'first', telegraphMs: 800, recoverMs: 700, threatCost: 4, fullScreen: true, actions: [aimedAction()]
     }),
-    definePattern({ id: 'second', telegraphMs: 840, recoverMs: 700, threatCost: 1, actions: [aimedAction()] })
+    definePattern({ id: 'second', telegraphMs: 840, recoverMs: 700, threatCost: 4, actions: [aimedAction()] })
   ];
   const profile = attackProfile({
     id: 'phase-boss',
@@ -3041,8 +3041,56 @@ test('boss phase drop cancels its cast, fades major entities, and pauses attacks
   director.update(frame);
   assert.equal(source.attackState.phaseTransitionMs, 0);
   assert.equal(source.attackState.phase, 'cooldown');
-  assert.equal(source.attackState.cooldownMs, 700);
+  assert.equal(source.attackState.cooldownMs, 0);
   assert.equal(source.attackState.castId, null);
+});
+
+test('boss phase reposition consumes one exact 700ms cooldown before the next major telegraph', () => {
+  const patterns = [
+    definePattern({
+      id: 'first-major', telegraphMs: 800, recoverMs: 700, threatCost: 4, fullScreen: true,
+      actions: [aimedAction()]
+    }),
+    definePattern({
+      id: 'second-major', telegraphMs: 840, recoverMs: 700, threatCost: 4, fullScreen: true,
+      actions: [aimedAction()]
+    })
+  ];
+  const profile = attackProfile({
+    id: 'exact-phase-reposition',
+    boss: true,
+    phases: [
+      { minHealthRatio: 0.67, rotation: ['first-major'] },
+      { minHealthRatio: 0, rotation: ['second-major'] }
+    ],
+    patterns
+  });
+  const source = sourceFor(profile, { attackState: lockedAttackState(0) });
+  const frame = frameFor(source);
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+  director.setBossMode(true);
+
+  director.update(frame);
+  assert.equal(source.attackState.patternId, 'first-major');
+  source.health = 50;
+  frame.deltaMs = 1;
+  director.update(frame);
+  assert.equal(source.attackState.phaseTransitionMs, 700);
+  assert.equal(source.attackState.cooldownMs, 700);
+
+  frame.deltaMs = 699;
+  director.update(frame);
+  assert.equal(source.attackState.phase, 'cooldown');
+  assert.equal(source.attackState.castId, null);
+  assert.equal(source.attackTelegraphs.length, 0);
+
+  frame.deltaMs = 1;
+  director.update(frame);
+  assert.equal(source.attackState.phaseTransitionMs, 0);
+  assert.equal(source.attackState.cooldownMs, 0);
+  assert.equal(source.attackState.phase, 'telegraph');
+  assert.equal(source.attackState.patternId, 'second-major');
+  assert.equal(source.attackTelegraphs.length, 1);
 });
 
 test('a released first-use pattern stays recorded when recovery is interrupted by a boss phase', () => {

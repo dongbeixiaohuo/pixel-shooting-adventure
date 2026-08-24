@@ -3657,8 +3657,10 @@ export class HostileAttackDirector {
       return;
     }
     if (state.phaseTransitionMs > 0) {
-      state.phaseTransitionMs = Math.max(0, state.phaseTransitionMs - deltaMs);
-      return;
+      const repositionMs = Math.min(state.phaseTransitionMs, deltaMs);
+      state.phaseTransitionMs = Math.max(0, state.phaseTransitionMs - repositionMs);
+      state.cooldownMs = Math.max(0, state.cooldownMs - repositionMs);
+      if (state.phaseTransitionMs > 0) return;
     }
     const pattern = state.phase === 'cooldown'
       ? selectPattern(profile, source, state)
