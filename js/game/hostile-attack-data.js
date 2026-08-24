@@ -518,6 +518,37 @@ PROFILE_DEFINITIONS.push(
     { minHealthRatio: 0, rotation: ['present_crown', 'past_crown'] }
   ])
 );
+PROFILE_DEFINITIONS.push(
+  profile('sunline_acolyte', '日线裁决', false, ['sunline'], [
+    pattern('sunline', 640, 1250, 3, { kind: 'line', color: '#ff6b45' }, [
+      action('beam', 'dodge', 'sunline_beam', 1, { length: 980, width: 13, activeMs: 260, targetRule: 'snapshot', lockAfterTelegraph: true })
+    ])
+  ]),
+  profile('heliostat_wisp', '棱镜折返', false, ['prism_return'], [
+    pattern('prism_return', 580, 980, 2, { kind: 'path', color: '#7ffcff' }, [
+      action('return', 'parry', 'hollow_prism_outbound', 0.45, { speed: 280, returnAfterMs: 620, returnSpeed: 335, lifeMs: 2100, size: 11, targetRule: 'snapshot', bounceAtWorldEdge: true }),
+      action('return', 'dodge', 'solid_prism_return', 0.55, { speed: 280, returnAfterMs: 620, returnSpeed: 335, lifeMs: 2100, size: 13, targetRule: 'current', originRule: 'world_bounce' }, 620)
+    ])
+  ]),
+  profile('flare_bloom', '耀斑花开', false, ['flare_petals'], [
+    pattern('flare_petals', 720, 1450, 3, { kind: 'circle', color: '#b86cff' }, [
+      action('attachment', 'parry', 'hollow_flare_orb', 0.2, { attachmentKind: 'mine', health: 14, armMs: 700, activeMs: 2600, radius: 16, targetRule: 'snapshot', tag: 'flare_core' }),
+      action('zone', 'reposition', 'flare_petal_zone', 0.8, { shape: 'petals', radius: 72, activeMs: 1500, pulseMs: 500, petals: 6, requiresAliveTag: 'flare_core', targetRule: 'snapshot' }, 700, 3)
+    ])
+  ]),
+  profile('solar_sniper_array', '旋转日冕格', true, ['solar_lines', 'rotating_grid'], [
+    pattern('solar_lines', 820, 900, 3, { kind: 'lane', color: '#ff6b45' }, [
+      action('beam', 'dodge', 'solar_lane_beam', 1, { length: 980, width: 12, activeMs: 320, targetRule: 'lane', lineCount: 3, safeLane: 1 })
+    ]),
+    pattern('rotating_grid', 920, 1280, 4, { kind: 'wall', color: '#b86cff', safeGap: 78 }, [
+      action('beam', 'dodge', 'rotating_corona_ray', 0.5, { length: 980, width: 15, activeMs: 1000, targetRule: 'axis', angularVelocity: 0.62 }),
+      action('zone', 'reposition', 'corona_safe_sector', 0.5, { shape: 'sector_complement', radius: 520, activeMs: 1000, pulseMs: 500, safeGap: 78, targetRule: 'current' }, 180, 2)
+    ], { fullScreen: true })
+  ], [
+    { minHealthRatio: 0.52, rotation: ['solar_lines'] },
+    { minHealthRatio: 0, rotation: ['solar_lines', 'rotating_grid'] }
+  ])
+);
 export const HOSTILE_ATTACK_PROFILES = createHostileAttackRegistry(PROFILE_DEFINITIONS);
 
 export function getHostileAttackProfile(sourceOrId) {

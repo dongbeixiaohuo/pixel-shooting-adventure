@@ -3248,6 +3248,120 @@ test('chapter 2 destroying sap_tether immediately stops its bound healing and be
   });
 });
 
+test('chapter 3 sunline locks its beam when the telegraph starts', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.sunline_acolyte;
+  const source = sourceFor(profile, { id: 'chapter-three-sunline-source' });
+  const frame = frameFor(source, { deltaMs: 600 });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  const telegraphTarget = {
+    x: source.attackTelegraphs[0].x2,
+    y: source.attackTelegraphs[0].y2
+  };
+  frame.player.x = 500;
+  frame.player.y = 390;
+  frame.deltaMs = 640;
+  director.update(frame);
+
+  const beam = frame.projectiles.find((entity) => entity.visualKind === 'sunline_beam');
+  assert.ok(beam);
+  assert.deepEqual(beam.targetSnapshot, telegraphTarget);
+  assertClose(angleDelta(
+    Math.atan2(beam.lineY2 - beam.lineY1, beam.lineX2 - beam.lineX1),
+    Math.atan2(telegraphTarget.y - beam.lineY1, telegraphTarget.x - beam.lineX1)
+  ), 0);
+});
+
+test('chapter 3 prism keeps its outbound shot parryable and its delayed return un-parryable', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.heliostat_wisp;
+  const source = sourceFor(profile, { id: 'chapter-three-prism-source' });
+  const frame = frameFor(source, { deltaMs: 600 });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  frame.deltaMs = 580;
+  director.update(frame);
+  const outbound = frame.projectiles.find((entity) => entity.visualKind === 'hollow_prism_outbound');
+  assert.ok(outbound);
+  assert.equal(outbound.parryable, true);
+  assert.equal(outbound.counterKind, COUNTER_KIND.PARRY);
+  assert.equal(frame.projectiles.some((entity) => entity.visualKind === 'solid_prism_return'), false);
+
+  updateHostileAttackEntity(outbound, 620, frame.player, frame.sources, {
+    sources: frame.sources,
+    projectiles: frame.projectiles
+  });
+  frame.deltaMs = 620;
+  director.update(frame);
+
+  const returning = frame.projectiles.find((entity) => entity.visualKind === 'solid_prism_return');
+  assert.ok(returning);
+  assert.equal(outbound.motionPhase, 'return');
+  assert.equal(returning.parryable, false);
+  assert.equal(returning.counterKind, COUNTER_KIND.DODGE);
+  assert.deepEqual(
+    { x: returning.sourceSnapshot.x, y: returning.sourceSnapshot.y },
+    { x: outbound.x + outbound.width / 2, y: outbound.y + outbound.height / 2 }
+  );
+});
+
+test('chapter 3 destroying the flare core before 700ms suppresses all six petal zones', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.flare_bloom;
+  const createEncounter = (sourceId) => {
+    const source = sourceFor(profile, { id: sourceId });
+    const frame = frameFor(source, { deltaMs: 600 });
+    const director = new HostileAttackDirector({ profileLookup: () => profile });
+    director.update(frame);
+    frame.deltaMs = 720;
+    director.update(frame);
+    return { director, frame, core: frame.projectiles.find((entity) => entity.tag === 'flare_core') };
+  };
+
+  const intact = createEncounter('chapter-three-intact-flare-source');
+  assert.ok(intact.core);
+  intact.frame.deltaMs = 700;
+  intact.director.update(intact.frame);
+  const intactPetals = intact.frame.projectiles.find((entity) => entity.visualKind === 'flare_petal_zone');
+  assert.ok(intactPetals);
+  updateHostileAttackEntity(intactPetals, 500, intact.frame.player, intact.frame.sources, {
+    sources: intact.frame.sources,
+    projectiles: intact.frame.projectiles
+  });
+  assert.equal(intactPetals.collisionShapes.length, 6);
+
+  const destroyed = createEncounter('chapter-three-destroyed-flare-source');
+  assert.ok(destroyed.core);
+  let destroyedCount = 0;
+  resolvePlayerProjectileHits({
+    projectiles: [{
+      x: destroyed.core.x,
+      y: destroyed.core.y,
+      width: destroyed.core.width,
+      height: destroyed.core.height,
+      damage: 14,
+      pierceLeft: 1,
+      collides: true
+    }],
+    enemyProjectiles: destroyed.frame.projectiles,
+    enemies: [],
+    boss: null,
+    onHostileAttachmentDestroyed: (entity) => {
+      destroyedCount += 1;
+      destroyed.director.onEntityRemoved(entity);
+    }
+  });
+  assert.equal(destroyedCount, 1);
+  assert.equal(destroyed.core.expiredReason, 'attachment-destroyed');
+
+  destroyed.frame.deltaMs = 700;
+  destroyed.director.update(destroyed.frame);
+  assert.equal(
+    destroyed.frame.projectiles.some((entity) => entity.visualKind === 'flare_petal_zone'),
+    false
+  );
+});
+
 function changingIdDeathProfile(id) {
   const normal = definePattern({
     id: `${id}-normal`, telegraphMs: 550, recoverMs: 0, threatCost: 1, actions: [aimedAction()]

@@ -31,3 +31,12 @@ test('chapter 2 teaches rings/pods/tethers before the afterimage boss exam', () 
     ['forest_guardian', '生命残像', ['present_crown', 'past_crown'], ['parry', 'dodge']]
   ]);
 });
+
+test('chapter 3 teaches locked beams/ricochets/petals before the solar-grid boss exam', () => {
+  assertChapter([
+    ['sunline_acolyte', '日线裁决', ['sunline'], ['dodge']],
+    ['heliostat_wisp', '棱镜折返', ['prism_return'], ['parry', 'dodge']],
+    ['flare_bloom', '耀斑花开', ['flare_petals'], ['parry', 'reposition']],
+    ['solar_sniper_array', '旋转日冕格', ['solar_lines', 'rotating_grid'], ['dodge', 'reposition']]
+  ]);
+});
