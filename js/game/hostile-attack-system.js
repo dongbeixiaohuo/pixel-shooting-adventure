@@ -1913,6 +1913,15 @@ function resolveSplitChildOrigins(childIndex, context) {
   return child ? [finiteCenter(child, finiteCenter(context.source))] : [];
 }
 
+function waitingForSplitChild(params, context) {
+  if (!Number.isInteger(params.spawnFromSplitChild)) return false;
+  const related = liveRelatedEntities(context);
+  if (findSplitChild(params.spawnFromSplitChild, related)) return false;
+  return related.some((entity) => (
+    entity.primitive === ATTACK_PRIMITIVE.SPLIT && !entity.splitDone
+  ));
+}
+
 function buildBoundedPath(params, context) {
   let points = [];
   if (params.pathRule === 'recorded_player_segment' || params.recordPath || params.reverseRecordedPath) {
@@ -3585,6 +3594,7 @@ export class HostileAttackDirector {
           state.firedActionIndexes.push(index);
           continue;
         }
+        if (waitingForSplitChild(action.params, { state, projectiles: frame.projectiles })) continue;
         const entities = spawnHostileActionEntities({
           source,
           profile,

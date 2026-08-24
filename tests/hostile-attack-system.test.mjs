@@ -1455,6 +1455,39 @@ test('split-child authored origins use one exact copied center', () => {
   assert.deepEqual(child, before);
 });
 
+test('split-child actions wait for a live parent to split and stop waiting when it disappears', () => {
+  const split = primitiveAction(ATTACK_PRIMITIVE.SPLIT, {
+    speed: 180, splitAfterMs: 520, childCount: 2, childSpeed: 260, lifeMs: 2200, size: 12
+  }, { damageShare: 0.5 });
+  const childShot = primitiveAction(ATTACK_PRIMITIVE.HOMING, {
+    speed: 180, turnRate: 1, homingMs: 600, lifeMs: 1800, size: 8,
+    spawnFromSplitChild: 0
+  }, { damageShare: 0.5 });
+  const pattern = definePattern({
+    id: 'deferred-split-child', telegraphMs: 550, recoverMs: 0, threatCost: 1,
+    actions: [split, childShot]
+  });
+  const profile = attackProfile({ id: 'deferred-split-child-profile', initialCooldownMs: 0, patterns: [pattern] });
+  const source = sourceFor(profile);
+  const frame = frameFor(source, { deltaMs: 0 });
+  const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+  director.update(frame);
+  frame.deltaMs = 550;
+  director.update(frame);
+
+  assert.equal(source.attackState.phase, 'release');
+  assert.deepEqual(source.attackState.firedActionIndexes, [0]);
+  assert.equal(frame.projectiles.length, 1);
+
+  frame.projectiles.splice(0, 1);
+  frame.deltaMs = 0;
+  director.update(frame);
+
+  assert.equal(source.attackState.phase, 'cooldown');
+  assert.deepEqual(source.attackState.firedActionIndexes, []);
+});
+
 test('attack state uses the locked serializable field names', () => {
   assert.deepEqual(Object.keys(hostileAttackSystem).sort(), [
     'HostileAttackDirector',
