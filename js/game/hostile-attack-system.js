@@ -270,6 +270,52 @@ function selectLowestHealthAlly(sources, source) {
   return selected;
 }
 
+function latestLiveWallGap(projectiles, sourceId = null) {
+  if (!Array.isArray(projectiles)) return null;
+  try {
+    for (let index = projectiles.length - 1; index >= 0; index -= 1) {
+      try {
+        const candidate = projectiles[index];
+        if (candidate?.hostileAttack
+          && candidate.primitive === ATTACK_PRIMITIVE.WALL
+          && (sourceId === null || candidate.sourceId === sourceId)
+          && !candidate.removed
+          && !candidate.expired
+          && Number.isFinite(candidate.gapCenter)) {
+          return { direction: candidate.direction, gapCenter: candidate.gapCenter };
+        }
+      } catch {
+        // Ignore one poisoned wall candidate and keep searching older live walls.
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function wallGapUsesXAxis(direction) {
+  return direction === 'up' || direction === 'down';
+}
+
+function resolveWallGapCenter(params, targetSnapshot, projectiles, sourceId) {
+  const gapUsesXAxis = wallGapUsesXAxis(params.direction);
+  const fieldSpan = gapUsesXAxis ? WORLD_WIDTH : WORLD_HEIGHT;
+  const gapSize = boundedFinite(params.gapSize, 72, 64, fieldSpan);
+  const authoredGapCenter = finiteOr(
+    params.gapCenter,
+    gapUsesXAxis ? targetSnapshot.x : targetSnapshot.y
+  );
+  const previousGap = params.invertPreviousGap
+    ? latestLiveWallGap(projectiles, sourceId)?.gapCenter
+    : null;
+  return clamp(
+    Number.isFinite(previousGap) ? fieldSpan - previousGap : authoredGapCenter,
+    gapSize / 2,
+    fieldSpan - gapSize / 2
+  );
+}
+
 export function resolveAuthoredTarget(rule, context = {}) {
   const player = finiteCenter(context.player);
   const source = finiteCenter(context.source, player);
@@ -299,19 +345,14 @@ export function resolveAuthoredTarget(rule, context = {}) {
     };
   }
   if (rule === TARGET_RULE.LANE) {
-    let openWall = null;
-    if (params.requireOpenWallGap && Array.isArray(context.projectiles)) {
-      try {
-        openWall = context.projectiles.find((entity) => (
-          entity?.hostileAttack
-          && entity.primitive === ATTACK_PRIMITIVE.WALL
-          && !entity.removed
-          && !entity.expired
-          && Number.isFinite(entity.gapCenter)
-        ));
-      } catch {
-        openWall = null;
-      }
+    const openWall = params.requireOpenWallGap
+      ? latestLiveWallGap(context.projectiles)
+      : null;
+    if (Number.isFinite(openWall?.gapCenter) && wallGapUsesXAxis(openWall.direction)) {
+      return {
+        x: clamp(openWall.gapCenter, -20, worldWidth + 20),
+        y: worldHeight / 2
+      };
     }
     const roleLane = { assault: 130, control: 300, support: 470 }[context.source?.ecosystemRole];
     const laneY = Number.isFinite(openWall?.gapCenter) ? openWall.gapCenter
@@ -434,7 +475,13 @@ function primaryCounter(pattern) {
   return pattern.actions[0]?.counterKind ?? COUNTER_KIND.DODGE;
 }
 
-function buildTelegraphs(source, pattern, targetSnapshot, chargeMs = pattern.telegraphMs) {
+function buildTelegraphs(
+  source,
+  pattern,
+  targetSnapshot,
+  chargeMs = pattern.telegraphMs,
+  resolvedWallGapCenter = null
+) {
   const origin = getCenter(source);
   const authored = pattern.telegraph ?? {};
   const action = pattern.actions[0] ?? { params: {} };
@@ -472,7 +519,9 @@ function buildTelegraphs(source, pattern, targetSnapshot, chargeMs = pattern.tel
   if (telegraphKind === 'wall') {
     const gapSize = authored.safeGap ?? params.gapSize;
     if (params.direction === 'left' || params.direction === 'right') {
-      const gapCenter = params.gapCenter ?? targetSnapshot.y;
+      const gapCenter = Number.isFinite(resolvedWallGapCenter)
+        ? resolvedWallGapCenter
+        : params.gapCenter ?? targetSnapshot.y;
       return [{
         ...common,
         x1: targetSnapshot.x,
@@ -486,7 +535,9 @@ function buildTelegraphs(source, pattern, targetSnapshot, chargeMs = pattern.tel
         safeGap: gapSize
       }];
     }
-    const gapCenter = params.gapCenter ?? targetSnapshot.x;
+    const gapCenter = Number.isFinite(resolvedWallGapCenter)
+      ? resolvedWallGapCenter
+      : params.gapCenter ?? targetSnapshot.x;
     return [{
       ...common,
       x1: 0,
@@ -551,16 +602,33 @@ function requiresFrozenTargetResolution(action) {
     || params.leadMs !== undefined
     || params.axisLock === true
     || params.lockAfterTelegraph === true
+    || params.requireOpenWallGap === true
     || params.lateralStep !== undefined;
 }
 
 function createCastActionTargetState(source, pattern, frame, state, rawSnapshot) {
-  const actionTargets = pattern.actions.map((action) => ({
-    trackedRawSnapshot: action.params?.trackUntilRelease === true ? rawSnapshot : null,
-    lockedTargets: requiresFrozenTargetResolution(action)
+  const actionTargets = pattern.actions.map((action) => {
+    const lockedTargets = requiresFrozenTargetResolution(action)
       ? resolveTargetsForAction(source, action, frame, state, rawSnapshot)
-      : null
-  }));
+      : null;
+    let wallGapCenter = null;
+    if (action.primitive === ATTACK_PRIMITIVE.WALL) {
+      const wallTarget = lockedTargets?.[0]
+        ?? resolveTargetsForAction(source, action, frame, state, rawSnapshot)[0]
+        ?? rawSnapshot;
+      wallGapCenter = resolveWallGapCenter(
+        action.params ?? {},
+        wallTarget,
+        frame.projectiles,
+        source.id
+      );
+    }
+    return {
+      trackedRawSnapshot: action.params?.trackUntilRelease === true ? rawSnapshot : null,
+      lockedTargets,
+      wallGapCenter
+    };
+  });
   const castTargets = { initialRawSnapshot: rawSnapshot, actionTargets };
   castActionTargetsByState.set(state, castTargets);
   return castTargets;
@@ -583,10 +651,13 @@ function actionTargetResolution(state, actionIndex) {
   const castTargets = castActionTargetsByState.get(state);
   const actionTarget = castTargets?.actionTargets[actionIndex];
   if (!actionTarget) return null;
-  if (actionTarget.trackedRawSnapshot === null && actionTarget.lockedTargets === null) return null;
+  if (actionTarget.trackedRawSnapshot === null
+    && actionTarget.lockedTargets === null
+    && actionTarget.wallGapCenter === null) return null;
   return {
     rawSnapshot: actionTarget.trackedRawSnapshot ?? castTargets.initialRawSnapshot,
-    lockedTargets: actionTarget.lockedTargets
+    lockedTargets: actionTarget.lockedTargets,
+    wallGapCenter: actionTarget.wallGapCenter
   };
 }
 
@@ -1452,33 +1523,19 @@ function positionAttachedWall(entity, sourceCenter) {
   }
 }
 
-function previousWallGap(context) {
-  for (let index = (context.frame.projectiles?.length ?? 0) - 1; index >= 0; index -= 1) {
-    const candidate = context.frame.projectiles[index];
-    if (candidate?.hostileAttack && candidate.primitive === ATTACK_PRIMITIVE.WALL
-      && candidate.sourceId === context.source.id
-      && !candidate.removed
-      && !candidate.expired
-      && Number.isFinite(candidate.gapCenter)) {
-      return candidate.gapCenter;
-    }
-  }
-  return null;
-}
-
 function spawnWallEntities(context) {
   const horizontalMotion = context.params.direction === 'left' || context.params.direction === 'right';
   const fieldSpan = horizontalMotion ? WORLD_HEIGHT : WORLD_WIDTH;
   const gapSize = clamp(context.params.gapSize, 64, fieldSpan);
-  const authoredGapCenter = finiteOr(
-    context.params.gapCenter,
-    horizontalMotion ? context.targetSnapshot.y : context.targetSnapshot.x
-  );
-  const previousGap = context.params.invertPreviousGap
-    ? previousWallGap(context)
-    : null;
   const gapCenter = clamp(
-    previousGap === null ? authoredGapCenter : fieldSpan - previousGap,
+    Number.isFinite(context.wallGapCenter)
+      ? context.wallGapCenter
+      : resolveWallGapCenter(
+          context.params,
+          context.targetSnapshot,
+          context.frame.projectiles,
+          context.attackSource.id
+        ),
     gapSize / 2,
     fieldSpan - gapSize / 2
   );
@@ -2051,6 +2108,7 @@ export function spawnHostileActionEntities(input) {
     params,
     origin,
     targetSnapshot,
+    wallGapCenter: targetResolution?.wallGapCenter ?? null,
     allocateEntityId: input.allocateEntityId ?? (() => nextStandaloneEntityId++)
   };
   const handler = ACTION_PARAM_HANDLERS[action.primitive];
@@ -3536,7 +3594,13 @@ export class HostileAttackDirector {
       state.liveTags = [];
       createCastActionTargetState(source, pattern, frame, state, rawSnapshot);
       const telegraphTarget = resolveTelegraphTarget(source, pattern, frame, state);
-      const attackTelegraphs = buildTelegraphs(source, pattern, telegraphTarget);
+      const attackTelegraphs = buildTelegraphs(
+        source,
+        pattern,
+        telegraphTarget,
+        pattern.telegraphMs,
+        actionTargetResolution(state, 0)?.wallGapCenter
+      );
       validateTelegraphGeometry(attackTelegraphs);
       source.attackTelegraphs = attackTelegraphs;
       frame.onCue?.({ stage: 'telegraph', counterKind: primaryCounter(pattern), profileId: profile.id });
@@ -3554,7 +3618,13 @@ export class HostileAttackDirector {
           const ages = (source.attackTelegraphs ?? []).map((telegraph) => telegraph.ageMs ?? 0);
           state.targetSnapshot = Object.freeze({ ...playerCenter });
           const telegraphTarget = resolveTelegraphTarget(source, pattern, frame, state);
-          const attackTelegraphs = buildTelegraphs(source, pattern, telegraphTarget);
+          const attackTelegraphs = buildTelegraphs(
+            source,
+            pattern,
+            telegraphTarget,
+            pattern.telegraphMs,
+            actionTargetResolution(state, 0)?.wallGapCenter
+          );
           attackTelegraphs.forEach((telegraph, index) => {
             telegraph.ageMs = ages[index] ?? ages[0] ?? 0;
           });

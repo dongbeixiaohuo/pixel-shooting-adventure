@@ -7023,6 +7023,187 @@ test('chapter 8 gap shots and lasers use the same live wall gap selected for the
   }
 });
 
+test('chapter 8 up/down wall gaps route gap-required shots on the horizontal axis', () => {
+  const gateProfile = hostileAttackData.HOSTILE_ATTACK_PROFILES.gate_bastion;
+  const gatePattern = gateProfile.patterns.three_gates;
+  const gateAction = gatePattern.actions[0];
+  const gateSource = sourceFor(gateProfile, { id: 'down-gate-source' });
+  const projectiles = [];
+  const priorGap = 214;
+  const walls = spawnHostileActionEntities({
+    source: gateSource,
+    profile: gateProfile,
+    pattern: gatePattern,
+    action: gateAction,
+    actionIndex: 0,
+    state: { castId: 'down-gate-cast', targetSnapshot: { x: priorGap, y: 270 }, history: [] },
+    frame: { player: { x: 100, y: 200, width: 20, height: 20 }, sources: [gateSource], projectiles },
+    targetResolution: {
+      rawSnapshot: { x: priorGap, y: 270 },
+      lockedTargets: [{ x: priorGap, y: 270 }]
+    },
+    allocateEntityId: (() => {
+      let id = 0;
+      return () => `down-gate-${++id}`;
+    })()
+  });
+  projectiles.push(...walls);
+  assert.equal(commitHostileSpawnReservation(walls), true);
+  assert.deepEqual(walls.map((wall) => wall.gapCenter), [priorGap, priorGap, priorGap]);
+
+  for (const [profileId, patternId] of [
+    ['lattice_marksman', 'gap_shot'],
+    ['atlas_gatekeeper', 'gap_laser']
+  ]) {
+    const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES[profileId];
+    const pattern = profile.patterns[patternId];
+    const source = sourceFor(profile, { id: `${profileId}-horizontal-gap-source` });
+    for (const [actionIndex, action] of pattern.actions.entries()) {
+      const entities = spawnHostileActionEntities({
+        source,
+        profile,
+        pattern,
+        action,
+        actionIndex,
+        state: { castId: `${profileId}-horizontal-gap`, targetSnapshot: { x: 110, y: 210 }, history: [] },
+        frame: { player: { x: 100, y: 200, width: 20, height: 20 }, sources: [source], projectiles },
+        allocateEntityId: () => `${profileId}-horizontal-gap-${actionIndex}`
+      });
+      assert.ok(entities.length > 0, `${profileId}.${patternId}.${actionIndex}`);
+      assert.ok(
+        entities.every((entity) => entity.targetSnapshot.x === priorGap && entity.targetSnapshot.y === 300),
+        `${profileId}.${patternId}.${actionIndex}`
+      );
+      cancelHostileSpawnReservation(entities);
+    }
+  }
+});
+
+test('chapter 8 return gate telegraph and collision use the same inverted newest live same-source gap', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.atlas_gatekeeper;
+  for (const [ecosystemRole, priorGap] of [['assault', 130], ['support', 470]]) {
+    const source = sourceFor(profile, {
+      id: `atlas-${ecosystemRole}`,
+      ecosystemRole,
+      health: 20,
+      maxHealth: 100,
+      attackState: { ...lockedAttackState(0), phaseIndex: 2, rotationIndex: 2 }
+    });
+    const priorWalls = [
+      {
+        hostileAttack: true,
+        primitive: ATTACK_PRIMITIVE.WALL,
+        sourceId: source.id,
+        castId: 'older-wall',
+        direction: 'left',
+        gapCenter: priorGap === 130 ? 210 : 390,
+        removed: false,
+        expired: false
+      },
+      {
+        hostileAttack: true,
+        primitive: ATTACK_PRIMITIVE.WALL,
+        sourceId: 'other-atlas',
+        castId: 'other-wall',
+        direction: 'left',
+        gapCenter: 300,
+        removed: false,
+        expired: false
+      },
+      {
+        hostileAttack: true,
+        primitive: ATTACK_PRIMITIVE.WALL,
+        sourceId: source.id,
+        castId: 'newest-live-wall',
+        direction: 'left',
+        gapCenter: priorGap,
+        removed: false,
+        expired: false
+      },
+      {
+        hostileAttack: true,
+        primitive: ATTACK_PRIMITIVE.WALL,
+        sourceId: source.id,
+        castId: 'newest-expired-wall',
+        direction: 'left',
+        gapCenter: 300,
+        removed: false,
+        expired: true
+      }
+    ];
+    const frame = frameFor(source, {
+      deltaMs: 0,
+      player: { x: 100, y: 200, width: 20, height: 20 },
+      projectiles: priorWalls
+    });
+    const director = new HostileAttackDirector({ profileLookup: () => profile });
+
+    director.update(frame);
+    assert.equal(source.attackState.patternId, 'return_gate');
+    const telegraph = source.attackTelegraphs[0];
+    const telegraphGapCenter = (telegraph.gapStartY + telegraph.gapEndY) / 2;
+    assert.equal(telegraphGapCenter, 600 - priorGap, `${ecosystemRole} telegraph`);
+
+    priorWalls[2].expired = true;
+    frame.deltaMs = 940;
+    director.update(frame);
+    const wall = frame.projectiles.find((entity) => (
+      entity.hostileAttack
+      && entity.primitive === ATTACK_PRIMITIVE.WALL
+      && entity.castId === source.attackState.castId
+    ));
+    assert.ok(wall, ecosystemRole);
+    assert.equal(wall.gapCenter, telegraphGapCenter, `${ecosystemRole} collision`);
+  }
+});
+
+test('chapter 8 fault ram charge follows its same-cast wall and expires instead of falling back when it disappears', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.fault_ram;
+  const pattern = profile.patterns.ram_wall;
+  const source = sourceFor(profile, { id: 'follow-wall-source' });
+  const projectiles = [];
+  const state = { castId: 'follow-wall-cast', targetSnapshot: { x: 110, y: 210 }, history: [] };
+  let nextId = 0;
+  const spawnAction = (actionIndex) => spawnHostileActionEntities({
+    source,
+    profile,
+    pattern,
+    action: pattern.actions[actionIndex],
+    actionIndex,
+    state,
+    frame: { player: { x: 100, y: 200, width: 20, height: 20 }, sources: [source], projectiles },
+    allocateEntityId: () => `follow-wall-${++nextId}`
+  });
+  const wallBatch = spawnAction(0);
+  projectiles.push(...wallBatch);
+  assert.equal(commitHostileSpawnReservation(wallBatch), true);
+  const chargeBatch = spawnAction(1);
+  projectiles.push(...chargeBatch);
+  assert.equal(commitHostileSpawnReservation(chargeBatch), true);
+  const wall = wallBatch[0];
+  const charge = chargeBatch[0];
+
+  updateHostileAttackEntity(wall, 100, { x: 0, y: 0, width: 1, height: 1 }, [source], {
+    sources: [source], projectiles
+  });
+  updateHostileAttackEntity(charge, 100, { x: 0, y: 0, width: 1, height: 1 }, [source], {
+    sources: [source], projectiles
+  });
+  assert.equal(charge.x + charge.width / 2, wall.x);
+  assert.equal(charge.y + charge.height / 2, wall.gapCenter);
+
+  wall.removed = true;
+  updateHostileAttackEntity(charge, 0, { x: 700, y: 500, width: 20, height: 20 }, [source], {
+    sources: [source], projectiles
+  });
+  assert.equal(charge.expired, true);
+  assert.notDeepEqual(
+    { x: charge.x + charge.width / 2, y: charge.y + charge.height / 2 },
+    { x: 710, y: 510 },
+    'missing wall must not retarget the charge to the player'
+  );
+});
+
 test('chapter 8 full-screen wall reservation makes a second source wait atomically and cast after release', () => {
   const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.fault_ram;
   const first = sourceFor(profile, { id: 'fault-first' });
