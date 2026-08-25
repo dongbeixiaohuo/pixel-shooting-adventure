@@ -636,6 +636,15 @@ test('chapter 1 profiles cross legacy cooldowns and only the director emits thei
     entity.castId === charge.castId && entity.visualKind === 'sprout_line'
   ));
   assert.ok(zone);
+  updateHostileAttackEntity(zone, 400, player, frame.sources, {
+    sources: frame.sources,
+    projectiles: enemyProjectiles,
+    timeState: frame.timeState
+  });
+  const sproutLine = zone.collisionShapes[0];
+  assert.equal(sproutLine.type, 'line');
+  assert.equal(Math.hypot(sproutLine.x2 - sproutLine.x1, sproutLine.y2 - sproutLine.y1), 180);
+  assert.equal(sproutLine.width, 10);
 
   const expectedProfileBySource = new Map([
     [minion.id, minion.attackProfileId],

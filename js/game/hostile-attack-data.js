@@ -510,7 +510,7 @@ PROFILE_DEFINITIONS.push(
   profile('thorn_hound', '棘跃扑杀', false, ['leap_sprout'], [
     pattern('leap_sprout', 700, 980, 3, { kind: 'path', color: '#78ef8f' }, [
       action('charge', 'dodge', 'thorn_leap', 0.55, { speed: 420, durationMs: 460, width: 30, targetRule: 'snapshot', trailEveryMs: 0 }),
-      action('zone', 'reposition', 'sprout_line', 0.45, { shape: 'line', radius: 22, activeMs: 1200, pulseMs: 400, targetRule: 'snapshot', originRule: 'charge_end' }, 420, 3)
+      action('zone', 'reposition', 'sprout_line', 0.45, { shape: 'line', radius: 22, length: 180, width: 10, activeMs: 1200, pulseMs: 400, targetRule: 'snapshot', originRule: 'charge_end' }, 420, 3)
     ])
   ]),
   profile('vine_duelist', '藤影剪步', false, ['cross_cut'], [

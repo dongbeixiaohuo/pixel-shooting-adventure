@@ -5,6 +5,7 @@ const MAX_TRAIL_POINTS = 12;
 const MAX_REDUCED_TRAIL_POINTS = 4;
 const MAX_ZONE_SHAPES = 8;
 const EDGE_INSET = 10;
+const MAX_TELEGRAPH_WIDTH = 4;
 
 export const COUNTER_VISUALS = Object.freeze({
   parry: Object.freeze({
@@ -60,7 +61,9 @@ export class HostileProjectileRenderer {
       const chargeMs = finiteOr(telegraph?.chargeMs, 1);
       const progress = clamp01(ageMs / Math.max(1, chargeMs));
       const authoredWidth = telegraph?.width;
-      const baseWidth = Number.isFinite(authoredWidth) && authoredWidth > 0 ? authoredWidth : 2;
+      const baseWidth = Number.isFinite(authoredWidth) && authoredWidth > 0
+        ? clamp(authoredWidth, 1, MAX_TELEGRAPH_WIDTH)
+        : 2;
       const authoredColor = typeof telegraph?.color === 'string' && telegraph.color.length > 0
         ? telegraph.color
         : null;
@@ -348,12 +351,13 @@ function drawBeam(ctx, entity, visual) {
   ctx.lineTo(x2, y2);
   ctx.strokeStyle = isHollowVisual(visual) ? visual.stroke : visual.fill;
   ctx.lineWidth = width;
+  ctx.globalAlpha = 0.22;
   ctx.stroke();
-  if (!isHollowVisual(visual)) {
-    ctx.strokeStyle = visual.stroke;
-    ctx.lineWidth = Math.min(width, 2);
-    ctx.stroke();
-  }
+  ctx.globalAlpha = 0.95;
+  ctx.strokeStyle = visual.stroke;
+  ctx.lineWidth = Math.min(width, 2);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
   return true;
 }
 
@@ -440,8 +444,7 @@ function drawCollisionShape(ctx, shape, visual) {
   }
   if (shape.type === 'line') {
     if (!Number.isFinite(shape.width) || shape.width <= 0) return false;
-    ctx.lineWidth = shape.width;
-    return drawLine(ctx, shape.x1, shape.y1, shape.x2, shape.y2);
+    return drawHazardLine(ctx, shape, visual);
   }
   if (shape.type === 'circle') {
     if (!finitePoint(shape.x, shape.y) || !Number.isFinite(shape.radius) || shape.radius < 0) return false;
@@ -483,6 +486,30 @@ function drawCollisionShape(ctx, shape, visual) {
     return true;
   }
   return false;
+}
+
+function drawHazardLine(ctx, shape, visual) {
+  const dx = shape.x2 - shape.x1;
+  const dy = shape.y2 - shape.y1;
+  const length = Math.hypot(dx, dy);
+  if (!Number.isFinite(length) || length <= 0) return false;
+
+  ctx.strokeStyle = isHollowVisual(visual) ? visual.stroke : visual.fill;
+  ctx.lineWidth = shape.width;
+  ctx.globalAlpha = 0.22;
+  drawLine(ctx, shape.x1, shape.y1, shape.x2, shape.y2);
+
+  const offsetX = -dy / length * shape.width / 2;
+  const offsetY = dx / length * shape.width / 2;
+  ctx.globalAlpha = 0.9;
+  ctx.strokeStyle = visual.stroke;
+  ctx.lineWidth = Math.min(2, shape.width);
+  ctx.setLineDash?.([6, 6]);
+  drawLine(ctx, shape.x1 + offsetX, shape.y1 + offsetY, shape.x2 + offsetX, shape.y2 + offsetY);
+  drawLine(ctx, shape.x1 - offsetX, shape.y1 - offsetY, shape.x2 - offsetX, shape.y2 - offsetY);
+  ctx.setLineDash?.([]);
+  ctx.globalAlpha = 1;
+  return true;
 }
 
 function drawWall(ctx, entity, visual) {

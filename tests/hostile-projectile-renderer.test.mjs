@@ -126,7 +126,7 @@ test('all six telegraph kinds draw real geometry with bounded charge presentatio
     kind: 'line', counterKind: 'parry', ageMs: 100, chargeMs: 100,
     width: 200, x1: 0, y1: 0, x2: 100, y2: 100
   });
-  assert.equal(wide.strokes[0].lineWidth, 202, 'large authored widths are not arbitrarily capped');
+  assert.equal(wide.strokes[0].lineWidth, 6, 'telegraph strokes remain readable even with polluted widths');
 
   for (const width of [0, -10, Number.NaN, Number.POSITIVE_INFINITY]) {
     const invalidWidth = createRecordingContext();
@@ -202,7 +202,15 @@ test('beam, zone, wall, attachment and ordinary projectile render from collision
     x1: 20, y1: 30, x2: 220, y2: 130, beamWidth: 14
   }), true);
   assert.ok(beam.lines.some((line) => line.x === 220 && line.y === 130));
-  assert.ok(beam.strokes.some((entry) => entry.lineWidth === 14));
+  const beamBody = beam.strokes.find((entry) => entry.lineWidth === 14);
+  assert.ok(beamBody);
+  assert.equal(beamBody.style, COUNTER_VISUALS.dodge.fill);
+  assert.ok(beamBody.alpha <= 0.24, 'the full collision width is a translucent danger core');
+  assert.equal(
+    beam.strokes.some((entry) => entry.lineWidth > 3 && entry.alpha === 1),
+    false,
+    'beams do not render as opaque slabs'
+  );
 
   const zone = createRecordingContext();
   const collisionShapes = [
@@ -224,6 +232,15 @@ test('beam, zone, wall, attachment and ordinary projectile render from collision
   assert.ok(zone.arcs.some((arc) => arc.radius === 18));
   assert.ok(zone.arcs.some((arc) => arc.radius === 35));
   assert.equal(zone.arcs.some((arc) => arc.x === 999), false, 'zone traversal is capped at eight shapes');
+  assert.ok(
+    zone.strokes.some((entry) => entry.style === COUNTER_VISUALS.reposition.fill && entry.lineWidth === 6),
+    'line zones use a translucent collision core'
+  );
+  assert.equal(
+    zone.strokes.some((entry) => entry.style === COUNTER_VISUALS.reposition.stroke && entry.lineWidth > 2),
+    false,
+    'line zones keep opaque violet strokes on their thin boundaries only'
+  );
 
   const wall = createRecordingContext();
   assert.equal(new HostileProjectileRenderer(wall.ctx).drawAttack({

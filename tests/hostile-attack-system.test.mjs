@@ -1558,7 +1558,7 @@ test('director advances cooldown through telegraph and releases at a frozen aim 
     color: undefined,
     ageMs: 0,
     chargeMs: 550,
-    width: 8,
+    width: 2,
     x1: 720,
     y1: 280,
     x2: 110,
@@ -2278,7 +2278,7 @@ test('telegraph geometry follows the locked circle, cone, wall, path, and lane s
     actions: [aimedAction({ radius: 64, width: 5 })]
   });
   assert.deepEqual(telegraphsFor(circle), [{
-    kind: 'circle', counterKind: 'parry', color: 'cyan', ageMs: 0, chargeMs: 550, width: 5,
+    kind: 'circle', counterKind: 'parry', color: 'cyan', ageMs: 0, chargeMs: 550, width: 2,
     x1: 720, y1: 280, x2: 110, y2: 210, x: 110, y: 210, radius: 64
   }]);
 
@@ -2308,7 +2308,7 @@ test('telegraph geometry follows the locked circle, cone, wall, path, and lane s
     actions: [wallAction]
   });
   assert.deepEqual(telegraphsFor(wall), [{
-    kind: 'wall', counterKind: 'reposition', color: undefined, ageMs: 0, chargeMs: 700, width: 3,
+    kind: 'wall', counterKind: 'reposition', color: undefined, ageMs: 0, chargeMs: 700, width: 2,
     x1: 110, y1: 0, x2: 110, y2: 600,
     gapStartX: 110, gapStartY: 170, gapEndX: 110, gapEndY: 250, safeGap: 80
   }]);
@@ -2327,6 +2327,18 @@ test('telegraph geometry follows the locked circle, cone, wall, path, and lane s
     (({ x1, y1, x2, y2 }) => ({ x1, y1, x2, y2 }))(telegraphsFor(lane)[0]),
     { x1: 0, y1: 210, x2: 800, y2: 210 }
   );
+});
+
+test('runtime telegraphs stay thin instead of inheriting projectile collision size', () => {
+  const profile = hostileAttackData.HOSTILE_ATTACK_PROFILES.rhythm_gatekeeper;
+  const source = sourceFor(profile);
+  const frame = frameFor(source, { deltaMs: profile.initialCooldownMs });
+
+  new HostileAttackDirector({ profileLookup: () => profile }).update(frame);
+
+  assert.equal(source.attackState.patternId, 'needle_rain');
+  assert.equal(profile.patterns.needle_rain.actions[0].params.size, 8);
+  assert.equal(source.attackTelegraphs[0].width, 2);
 });
 
 test('a non-finite line width is isolated before the first telegraph cue', () => {
