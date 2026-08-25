@@ -504,7 +504,7 @@ function buildTelegraphs(
     color: authored.color,
     ageMs: 0,
     chargeMs,
-    width: params.width ?? params.size ?? 3,
+    width: 2,
     x1: origin.x,
     y1: origin.y,
     x2: targetSnapshot.x,
