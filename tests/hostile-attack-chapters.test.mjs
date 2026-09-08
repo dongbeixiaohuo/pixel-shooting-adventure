@@ -89,9 +89,9 @@ test('chapter 6 teaches recorded movement/stops/routes before the reverse-tide b
       targetRule: action.params.targetRule
     })),
     [
-      { atMs: 0, historyIndex: 0, speed: 265, lifeMs: 2600, size: 9, targetRule: 'history_three_stops' },
-      { atMs: 180, historyIndex: 1, speed: 285, lifeMs: 2400, size: 9, targetRule: 'history_three_stops' },
-      { atMs: 360, historyIndex: 2, speed: 305, lifeMs: 2200, size: 9, targetRule: 'history_three_stops' }
+      { atMs: 0, historyIndex: 0, speed: 265, lifeMs: 2600, size: 9, targetRule: 'stop_history' },
+      { atMs: 180, historyIndex: 1, speed: 285, lifeMs: 2400, size: 9, targetRule: 'stop_history' },
+      { atMs: 360, historyIndex: 2, speed: 305, lifeMs: 2200, size: 9, targetRule: 'stop_history' }
     ]
   );
   assert.deepEqual(
@@ -102,7 +102,7 @@ test('chapter 6 teaches recorded movement/stops/routes before the reverse-tide b
         targetRule: 'history_three_stops', spawnAtEachHistoryPoint: true, tag: 'archive_route'
       },
       {
-        shape: 'circle', radius: 42, activeMs: 1200, pulseMs: 400,
+        shape: 'circle', radius: 42, activeMs: 1600, pulseMs: 400,
         orderFromHistory: true, requiresAliveTag: 'archive_route', targetRule: 'history_three_stops'
       }
     ]
@@ -273,11 +273,11 @@ test('chapter 11 profiles preserve every authored axis, beat, echo, phase, and f
     boss: false, initialCooldownMs: 600, rotation: ['silent_beats'], phases: [],
     patterns: [pattern('silent_beats', 760, 1380, 3, { kind: 'circle', color: '#b86cff' }, [
       action(0, 'zone', 'reposition', 'silent_ring_one', 0.34,
-        { shape: 'ring', radius: 54, activeMs: 250, pulseMs: 250, targetRule: 'current', beat: 1 }),
+        { shape: 'ring', radius: 54, activeMs: 500, pulseMs: 250, targetRule: 'current', beat: 1 }),
       action(360, 'zone', 'reposition', 'silent_ring_two', 0.33,
-        { shape: 'ring', radius: 92, activeMs: 250, pulseMs: 250, targetRule: 'current', beat: 2 }),
+        { shape: 'ring', radius: 92, activeMs: 500, pulseMs: 250, targetRule: 'current', beat: 2 }),
       action(720, 'zone', 'reposition', 'silent_ring_three', 0.33,
-        { shape: 'ring', radius: 132, activeMs: 250, pulseMs: 250, targetRule: 'current', beat: 3 })
+        { shape: 'ring', radius: 132, activeMs: 500, pulseMs: 250, targetRule: 'current', beat: 3 })
     ])]
   });
   assert.deepEqual(contract('whiteout_mimic'), {
@@ -294,7 +294,7 @@ test('chapter 11 profiles preserve every authored axis, beat, echo, phase, and f
         action(0, 'beam', 'dodge', 'mimic_sunline', 0.5,
           { length: 980, width: 13, activeMs: 320, targetRule: 'history_recent' }),
         action(260, 'zone', 'reposition', 'mimic_memory_lane', 0.5,
-          { shape: 'ordered_lanes', radius: 48, activeMs: 1200, pulseMs: 400, targetRule: 'history_three_stops' }, 3)
+          { shape: 'ordered_lanes', radius: 48, activeMs: 1600, pulseMs: 400, orderFromHistory: true, targetRule: 'history_three_stops' }, 3)
       ], true)
     ]
   });
@@ -325,7 +325,7 @@ test('chapter 11 profiles preserve every authored axis, beat, echo, phase, and f
         action(260, 'curve', 'parry', 'regent_mirror_crown', 0.25,
           { speed: 275, angularVelocity: 0.76, lifeMs: 2600, size: 9, targetRule: 'history_recent', mirroredPair: true }),
         action(360, 'zone', 'reposition', 'regent_memory_floor', 0.3,
-          { shape: 'ordered_lanes', radius: 50, activeMs: 1200, pulseMs: 400, targetRule: 'history_three_stops' }, 3)
+          { shape: 'ordered_lanes', radius: 50, activeMs: 1600, pulseMs: 400, orderFromHistory: true, targetRule: 'history_three_stops' }, 3)
       ], true)
     ]
   });

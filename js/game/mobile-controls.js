@@ -4,25 +4,30 @@ export class MobileControls {
     this.input = input;
     this.eventTarget = options.eventTarget ?? globalThis.window;
     this.documentTarget = options.documentTarget ?? globalThis.document;
+    this.orientationTarget = options.orientationTarget ?? globalThis.screen?.orientation;
+    this.getState = options.getState;
+    this.onCancel = options.onCancel;
     this.joystick = root?.querySelector?.('[data-mobile-joystick]') ?? null;
     this.knob = root?.querySelector?.('.mobile-stick-knob') ?? null;
+    this.buttons = [...(root?.querySelectorAll?.('[data-input-code]') ?? [])];
     this.joystickPointerId = null;
     this.buttonPointers = new Map();
     this.listeners = [];
+    this.updateState(this.getState?.() ?? { enabled: true });
     this.attach();
   }
 
   attach() {
     if (this.joystick) {
       this.listen(this.joystick, 'pointerdown', (event) => {
-        if (this.joystickPointerId !== null) return;
+        if (!this.syncState() || this.joystickPointerId !== null) return;
         event.preventDefault?.();
         this.joystickPointerId = getPointerId(event);
         capturePointer(this.joystick, event.pointerId);
         this.updateJoystick(event);
       });
       this.listen(this.joystick, 'pointermove', (event) => {
-        if (this.joystickPointerId !== getPointerId(event)) return;
+        if (!this.syncState() || this.joystickPointerId !== getPointerId(event)) return;
         event.preventDefault?.();
         this.updateJoystick(event);
       });
@@ -35,9 +40,10 @@ export class MobileControls {
       }
     }
 
-    for (const button of this.root?.querySelectorAll?.('[data-input-code]') ?? []) {
+    for (const button of this.buttons) {
       const code = button.dataset.inputCode;
       this.listen(button, 'pointerdown', (event) => {
+        if (!this.syncState() || button.hidden || button.disabled) return;
         event.preventDefault?.();
         const pointerId = getPointerId(event);
         if (this.buttonPointers.has(pointerId)) return;
@@ -52,22 +58,48 @@ export class MobileControls {
           event.preventDefault?.();
           this.buttonPointers.delete(pointerId);
           if (![...this.buttonPointers.values()].includes(code)) {
-            this.input.setVirtualButton(code, false);
+            const cancel = type !== 'pointerup';
+            this.input.setVirtualButton(code, false, { cancel });
+            if (cancel && code === 'Space' && !this.input.wantsShoot()) this.onCancel?.();
           }
         });
       }
     }
 
     this.listen(this.eventTarget, 'blur', () => this.releaseAll());
+    this.listen(this.eventTarget, 'orientationchange', () => this.releaseAll());
+    this.listen(this.orientationTarget, 'change', () => this.releaseAll());
     this.listen(this.documentTarget, 'visibilitychange', () => {
       if (this.documentTarget?.visibilityState === 'hidden') this.releaseAll();
     });
+  }
+
+  updateState(state) {
+    const enabled = state.enabled !== false;
+    const assistedFireEnabled = state.assistedFireEnabled === true;
+    if (!enabled || (this.state && this.state.assistedFireEnabled !== assistedFireEnabled)) this.releaseAll();
+    this.state = { enabled, assistedFireEnabled };
+    for (const button of this.buttons) {
+      const hidden = state.availableCodes ? !state.availableCodes.includes(button.dataset.inputCode) : false;
+      if (button.hidden !== hidden) button.hidden = hidden;
+      if (button.disabled !== (!enabled || hidden)) button.disabled = !enabled || hidden;
+    }
+  }
+
+  syncState() {
+    if (this.getState) this.updateState(this.getState());
+    if (this.documentTarget?.visibilityState === 'hidden') {
+      this.releaseAll();
+      return false;
+    }
+    return this.state.enabled;
   }
 
   updateJoystick(event) {
     const rect = this.joystick.getBoundingClientRect();
     const movement = normalizeJoystickVector(event.clientX, event.clientY, rect);
     this.input.setVirtualMovement(movement.x, movement.y);
+    this.input.setAssistedFire(this.state.assistedFireEnabled && (movement.x !== 0 || movement.y !== 0));
     const travel = Math.max(0, Math.min(rect.width, rect.height) / 2 - 28);
     this.knob?.style?.setProperty('--stick-x', `${Math.round(movement.x * travel)}px`);
     this.knob?.style?.setProperty('--stick-y', `${Math.round(movement.y * travel)}px`);
@@ -76,14 +108,18 @@ export class MobileControls {
   resetJoystick() {
     this.joystickPointerId = null;
     this.input.setVirtualMovement(0, 0);
+    this.input.setAssistedFire(false);
     this.knob?.style?.setProperty('--stick-x', '0px');
     this.knob?.style?.setProperty('--stick-y', '0px');
   }
 
   releaseAll() {
+    const hadGesture = this.joystickPointerId !== null || this.buttonPointers.size > 0;
     this.joystickPointerId = null;
+    for (const code of this.buttonPointers.values()) this.input.setVirtualButton(code, false, { cancel: true });
     this.buttonPointers.clear();
     this.input.releaseVirtualControls();
+    if (hadGesture && !this.input.wantsShoot()) this.onCancel?.();
     this.knob?.style?.setProperty('--stick-x', '0px');
     this.knob?.style?.setProperty('--stick-y', '0px');
   }

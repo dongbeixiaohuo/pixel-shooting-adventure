@@ -25,6 +25,7 @@ export const TARGET_RULE = Object.freeze({
   HISTORY_OLDEST: 'history_oldest',
   HISTORY_RECENT: 'history_recent',
   HISTORY_THREE_STOPS: 'history_three_stops',
+  STOP_HISTORY: 'stop_history',
   PREDICTED: 'predicted',
   LANE: 'lane',
   AXIS: 'axis',
@@ -116,7 +117,7 @@ const ALLOWED_ACTION_PARAM_KEYS = new Set([
   'mirroredPair', 'mirrorX', 'order', 'orderFromHistory', 'originRule', 'pathRule', 'petals', 'pierce',
   'pullOppositeCharge', 'pullY', 'pulseMs', 'radius', 'radiusStep', 'recordPath',
   'requireOpenWallGap', 'requiresAliveTag', 'requiresTagEvent', 'returnAfterMs', 'returnSpeed',
-  'reverseRecordedPath', 'safeGap', 'safeLane', 'segments', 'shape', 'size',
+  'replayRecordedPath', 'reverseRecordedPath', 'safeGap', 'safeLane', 'segments', 'shape', 'size',
   'spawnAtEachHistoryPoint', 'spawnFromSplitChild', 'speed', 'speedBuff', 'splitAfterMs',
   'spread', 'tag', 'targetRule', 'thickness', 'trackUntilRelease', 'trailEveryMs',
   'turnRate', 'wallCount', 'width', 'zigzagOffset',
@@ -678,15 +679,15 @@ PROFILE_DEFINITIONS.push(
   ]),
   profile('recall_scribe', '三刻回忆弹', false, ['three_stops'], [
     pattern('three_stops', 580, 1080, 2, { kind: 'line', color: '#7ffcff' }, [
-      action('aimed', 'parry', 'oldest_memory_bolt', 0.34, { speed: 265, lifeMs: 2600, size: 9, targetRule: 'history_three_stops', historyIndex: 0 }),
-      action('aimed', 'parry', 'middle_memory_bolt', 0.33, { speed: 285, lifeMs: 2400, size: 9, targetRule: 'history_three_stops', historyIndex: 1 }, 180),
-      action('aimed', 'parry', 'recent_memory_bolt', 0.33, { speed: 305, lifeMs: 2200, size: 9, targetRule: 'history_three_stops', historyIndex: 2 }, 360)
+      action('aimed', 'parry', 'oldest_memory_bolt', 0.34, { speed: 265, lifeMs: 2600, size: 9, targetRule: 'stop_history', historyIndex: 0 }),
+      action('aimed', 'parry', 'middle_memory_bolt', 0.33, { speed: 285, lifeMs: 2400, size: 9, targetRule: 'stop_history', historyIndex: 1 }, 180),
+      action('aimed', 'parry', 'recent_memory_bolt', 0.33, { speed: 305, lifeMs: 2200, size: 9, targetRule: 'stop_history', historyIndex: 2 }, 360)
     ])
   ]),
   profile('archive_maw', '路径封存', false, ['archive_route'], [
     pattern('archive_route', 740, 1480, 3, { kind: 'path', color: '#b86cff' }, [
       action('attachment', 'reposition', 'memory_route_mines', 0.25, { attachmentKind: 'mine', health: 10, armMs: 450, activeMs: 2800, radius: 14, targetRule: 'history_three_stops', spawnAtEachHistoryPoint: true, tag: 'archive_route' }),
-      action('zone', 'reposition', 'ordered_memory_blast', 0.75, { shape: 'circle', radius: 42, activeMs: 1200, pulseMs: 400, orderFromHistory: true, requiresAliveTag: 'archive_route', targetRule: 'history_three_stops' }, 450, 3)
+      action('zone', 'reposition', 'ordered_memory_blast', 0.75, { shape: 'circle', radius: 42, activeMs: 1600, pulseMs: 400, orderFromHistory: true, requiresAliveTag: 'archive_route', targetRule: 'history_three_stops' }, 450, 3)
     ])
   ]),
   profile('mnemosyne', '潮汐回卷', true, ['record_tide', 'reverse_tide', 'mirror_tide'], [
@@ -697,8 +698,8 @@ PROFILE_DEFINITIONS.push(
       action('return', 'dodge', 'reverse_memory_wave', 1, { speed: 220, returnAfterMs: 520, returnSpeed: 310, lifeMs: 2600, size: 13, targetRule: 'history_oldest', reverseRecordedPath: true })
     ]),
     pattern('mirror_tide', 940, 1320, 4, { kind: 'wall', color: '#b86cff', safeGap: 88 }, [
-      action('spread', 'parry', 'memory_mirror_wave', 0.45, { count: 6, spread: 1.35, speed: 250, lifeMs: 2800, size: 9, targetRule: 'history_recent', mirrorX: true }),
-      action('zone', 'reposition', 'tidal_memory_floor', 0.55, { shape: 'ordered_lanes', radius: 54, activeMs: 1500, pulseMs: 500, targetRule: 'history_three_stops' }, 260, 3)
+      action('spread', 'parry', 'memory_mirror_wave', 0.45, { count: 6, spread: 1.35, speed: 250, lifeMs: 2800, size: 9, targetRule: 'history_recent', mirrorX: true, replayRecordedPath: true }),
+      action('zone', 'reposition', 'tidal_memory_floor', 0.55, { shape: 'ordered_lanes', radius: 54, activeMs: 2000, pulseMs: 500, orderFromHistory: true, targetRule: 'history_three_stops' }, 260, 3)
     ], { fullScreen: true })
   ], [
     { minHealthRatio: 0.67, rotation: ['record_tide'] },
@@ -866,9 +867,9 @@ PROFILE_DEFINITIONS.push(
   ]),
   profile('zero_cantor', '静默节拍', false, ['silent_beats'], [
     pattern('silent_beats', 760, 1380, 3, { kind: 'circle', color: '#b86cff' }, [
-      action('zone', 'reposition', 'silent_ring_one', 0.34, { shape: 'ring', radius: 54, activeMs: 250, pulseMs: 250, targetRule: 'current', beat: 1 }),
-      action('zone', 'reposition', 'silent_ring_two', 0.33, { shape: 'ring', radius: 92, activeMs: 250, pulseMs: 250, targetRule: 'current', beat: 2 }, 360),
-      action('zone', 'reposition', 'silent_ring_three', 0.33, { shape: 'ring', radius: 132, activeMs: 250, pulseMs: 250, targetRule: 'current', beat: 3 }, 720)
+      action('zone', 'reposition', 'silent_ring_one', 0.34, { shape: 'ring', radius: 54, activeMs: 500, pulseMs: 250, targetRule: 'current', beat: 1 }),
+      action('zone', 'reposition', 'silent_ring_two', 0.33, { shape: 'ring', radius: 92, activeMs: 500, pulseMs: 250, targetRule: 'current', beat: 2 }, 360),
+      action('zone', 'reposition', 'silent_ring_three', 0.33, { shape: 'ring', radius: 132, activeMs: 500, pulseMs: 250, targetRule: 'current', beat: 3 }, 720)
     ])
   ]),
   profile('whiteout_mimic', '残响拼接', false, ['thorn_anchor_echo', 'solar_memory_echo'], [
@@ -878,7 +879,7 @@ PROFILE_DEFINITIONS.push(
     ]),
     pattern('solar_memory_echo', 760, 1280, 4, { kind: 'wall', color: '#b86cff', safeGap: 86 }, [
       action('beam', 'dodge', 'mimic_sunline', 0.5, { length: 980, width: 13, activeMs: 320, targetRule: 'history_recent' }),
-      action('zone', 'reposition', 'mimic_memory_lane', 0.5, { shape: 'ordered_lanes', radius: 48, activeMs: 1200, pulseMs: 400, targetRule: 'history_three_stops' }, 260, 3)
+      action('zone', 'reposition', 'mimic_memory_lane', 0.5, { shape: 'ordered_lanes', radius: 48, activeMs: 1600, pulseMs: 400, orderFromHistory: true, targetRule: 'history_three_stops' }, 260, 3)
     ], { fullScreen: true })
   ]),
   profile('null_regent', '王庭终局', true, ['gravity_gate_final', 'anchor_echo_final', 'memory_tide_final'], [
@@ -893,7 +894,7 @@ PROFILE_DEFINITIONS.push(
     pattern('memory_tide_final', 960, 1380, 4, { kind: 'wall', color: '#b86cff', safeGap: 92 }, [
       action('return', 'dodge', 'regent_reverse_tide', 0.45, { speed: 230, returnAfterMs: 520, returnSpeed: 330, lifeMs: 2800, size: 13, targetRule: 'history_oldest', reverseRecordedPath: true }),
       action('curve', 'parry', 'regent_mirror_crown', 0.25, { speed: 275, angularVelocity: 0.76, lifeMs: 2600, size: 9, targetRule: 'history_recent', mirroredPair: true }, 260),
-      action('zone', 'reposition', 'regent_memory_floor', 0.3, { shape: 'ordered_lanes', radius: 50, activeMs: 1200, pulseMs: 400, targetRule: 'history_three_stops' }, 360, 3)
+      action('zone', 'reposition', 'regent_memory_floor', 0.3, { shape: 'ordered_lanes', radius: 50, activeMs: 1600, pulseMs: 400, orderFromHistory: true, targetRule: 'history_three_stops' }, 360, 3)
     ], { fullScreen: true })
   ], [
     { minHealthRatio: 0.67, rotation: ['gravity_gate_final'] },
@@ -902,6 +903,22 @@ PROFILE_DEFINITIONS.push(
   ])
 );
 export const HOSTILE_ATTACK_PROFILES = createHostileAttackRegistry(PROFILE_DEFINITIONS, { requireAll: true });
+
+// The hidden trial reuses the seven-anchor artwork, not its ordinary chapter moves.
+// Keep this encounter-only variant separate from the 44-source campaign catalogue.
+export const HIDDEN_TRIAL_ATTACK_PROFILE = profile('rift_trial_anchor', '镜中回声', true, ['rift_echo', 'rift_crossfire'], [
+  pattern('rift_echo', 820, 1040, 3, { kind: 'line', color: '#f07cff' }, [
+    action('aimed', 'parry', 'rift_old_memory', 0.3, { speed: 285, lifeMs: 2600, size: 9, targetRule: 'stop_history', historyIndex: 0 }),
+    action('aimed', 'parry', 'rift_recent_memory', 0.3, { speed: 285, lifeMs: 2600, size: 9, targetRule: 'stop_history', historyIndex: 2 }),
+    action('aimed', 'dodge', 'rift_present', 0.4, { speed: 340, lifeMs: 2400, size: 11, targetRule: 'snapshot', lockAfterTelegraph: true })
+  ]),
+  pattern('rift_crossfire', 900, 1180, 4, { kind: 'radial', color: '#e2b5ff' }, [
+    action('radial', 'parry', 'rift_open_ring', 1, { count: 12, gapRadians: 0.9, speed: 265, lifeMs: 2600, size: 9, targetRule: 'snapshot' })
+  ], { fullScreen: true })
+], [
+  { minHealthRatio: 0.55, rotation: ['rift_echo'] },
+  { minHealthRatio: 0, rotation: ['rift_echo', 'rift_crossfire'] }
+]);
 
 export function validateHostileAttackProfiles(registry = HOSTILE_ATTACK_PROFILES) {
   return withProfileError('hostile attack registry', () => {
@@ -916,6 +933,7 @@ export function validateHostileAttackProfiles(registry = HOSTILE_ATTACK_PROFILES
 
 export function getHostileAttackProfile(sourceOrId) {
   if (typeof sourceOrId === 'string') {
+    if (sourceOrId === HIDDEN_TRIAL_ATTACK_PROFILE.id) return HIDDEN_TRIAL_ATTACK_PROFILE;
     return Object.prototype.hasOwnProperty.call(HOSTILE_ATTACK_PROFILES, sourceOrId)
       ? HOSTILE_ATTACK_PROFILES[sourceOrId]
       : null;
@@ -929,7 +947,5 @@ export function getHostileAttackProfile(sourceOrId) {
       break;
     }
   }
-  return typeof candidate === 'string' && Object.prototype.hasOwnProperty.call(HOSTILE_ATTACK_PROFILES, candidate)
-    ? HOSTILE_ATTACK_PROFILES[candidate]
-    : null;
+  return typeof candidate === 'string' ? getHostileAttackProfile(candidate) : null;
 }

@@ -12,7 +12,7 @@ import {
   calculateHiddenTrialStake
 } from '../js/game/hidden-trial-system.js';
 import { CAMPAIGN_ENDING, HIDDEN_TRIAL_ENDING } from '../js/game/narrative-data.js';
-import { UIController } from '../js/game/ui-controller.js';
+import { createUiControllerFixture } from './helpers/ui-controller-fixture.mjs';
 
 test('campaign finale content defines a complete normal and hidden ending', () => {
   assert.ok(CAMPAIGN_ENDING.lines.length >= 3);
@@ -222,7 +222,7 @@ test('hidden trial builder produces two gauntlets and a dedicated final boss', (
   }
 });
 
-test('rift trial boss telegraphs and fires its dedicated echo pattern', () => {
+test('legacy rift trial fallback telegraphs and fires when no shared attack profile is supplied', () => {
   const { boss } = buildHiddenTrialStage(3);
   const enemyProjectiles = [];
   const options = {
@@ -283,7 +283,7 @@ test('legacy collection profiles receive safe campaign and hidden trial defaults
 });
 
 test('finale UI exposes the locked trial requirement and the enabled risk choice', () => {
-  const ui = Object.create(UIController.prototype);
+  const ui = createUiControllerFixture();
   ui.refs = createFinaleRefs();
 
   ui.showFinale(true, {

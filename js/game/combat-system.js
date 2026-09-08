@@ -813,7 +813,7 @@ export function resolveIncomingDamage(options) {
     }
 
     const outcome = applyPlayerDamage({ player, progression, amount: projectile.damage });
-    notifyDamageOutcome(outcome, { player, onDamage, onShielded });
+    notifyDamageOutcome(outcome, { player, onDamage, onShielded, source: { kind: 'projectile', entity: projectile } });
     dead ||= outcome.result === 'dead';
     if (outcome.result === 'ignored') {
       if (!hostileAttack) {
@@ -844,7 +844,7 @@ export function resolveIncomingDamage(options) {
   for (const enemy of enemies) {
     if (rectsIntersect(player, enemy)) {
       const outcome = applyPlayerDamage({ player, progression, amount: enemy.damage });
-      notifyDamageOutcome(outcome, { player, onDamage, onShielded });
+      notifyDamageOutcome(outcome, { player, onDamage, onShielded, source: { kind: 'enemy', entity: enemy } });
       if (outcome.result !== 'ignored') onContactAttack?.({ source: enemy, target: player, outcome });
       dead ||= outcome.result === 'dead';
       pushPlayerAway(player, enemy);
@@ -853,7 +853,7 @@ export function resolveIncomingDamage(options) {
 
   if (boss && rectsIntersect(player, boss)) {
     const outcome = applyPlayerDamage({ player, progression, amount: boss.damage });
-    notifyDamageOutcome(outcome, { player, onDamage, onShielded });
+    notifyDamageOutcome(outcome, { player, onDamage, onShielded, source: { kind: 'boss', entity: boss } });
     if (outcome.result !== 'ignored') onContactAttack?.({ source: boss, target: player, outcome });
     dead ||= outcome.result === 'dead';
   }
@@ -876,11 +876,11 @@ function isPerfectDodge({ player, projectile, movementDistance }) {
   return rectsIntersect(graceBox, projectile);
 }
 
-function notifyDamageOutcome(outcome, { player, onDamage, onShielded }) {
+function notifyDamageOutcome(outcome, { player, onDamage, onShielded, source }) {
   if (outcome.result === 'shielded') {
     onShielded?.(player, outcome);
   } else if (outcome.result === 'damaged' || outcome.result === 'dead') {
-    onDamage?.(player, outcome);
+    onDamage?.(player, outcome, source);
   }
 }
 

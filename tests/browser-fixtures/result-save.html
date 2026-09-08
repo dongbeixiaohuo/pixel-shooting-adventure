@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>结算保存状态 · 本地测试样例</title>
+<link rel="stylesheet" href="/style.css">
+<main id="gameShell">
+  <section id="gameOverMenu" class="overlay" role="dialog" aria-modal="true" aria-labelledby="gameOverTitle" tabindex="-1">
+    <div class="panel compact">
+      <h2 id="gameOverTitle">结算保存状态测试</h2>
+      <p>此页仅复用真实 UIController 验证结算状态，不代表实际战斗通关。</p>
+      <p id="resultSaveStatus" role="status"></p>
+      <button id="gameOverRestartBtn" class="primary">再来一局（测试）</button>
+      <div class="result-save-actions">
+        <button id="resultRetryUploadBtn" type="button">重试公网提交</button>
+        <button id="resultRetryLocalBtn" type="button">重试本机保存</button>
+      </div>
+      <button id="confirmReceiptBtn" type="button">模拟已收到成功回执</button>
+    </div>
+  </section>
+</main>
+<script type="module" src="./result-save.js"></script>
+</html>

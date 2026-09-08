@@ -12,7 +12,7 @@ import {
   resolvePlayerWeaponFrame
 } from '../js/game/weapon-presentation-data.js';
 import { Renderer } from '../js/game/renderer.js';
-import { UIController } from '../js/game/ui-controller.js';
+import { createUiControllerFixture } from './helpers/ui-controller-fixture.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -47,11 +47,11 @@ test('player frame selection changes by weapon and combat pose', () => {
 });
 
 test('new weapon reveal uses generated illustration and inherited level copy', () => {
-  const ui = Object.create(UIController.prototype);
+  const ui = createUiControllerFixture();
   ui.dismissedLootKeys = new Set();
   ui.visibleLootKey = null;
   ui.refs = {
-    lootRevealPanel: { classList: { remove() {} }, style: { setProperty() {} } },
+    lootRevealPanel: { classList: { remove() {}, toggle() {} }, style: { setProperty() {} } },
     lootRevealImage: { src: '', hidden: true },
     lootRevealRarity: { textContent: '' },
     lootRevealTitle: { textContent: '' },
@@ -269,7 +269,7 @@ test('renderer routes death visuals without drawing a legacy fallback', () => {
 });
 
 test('armory cards use the generated weapon icon atlas', () => {
-  const ui = Object.create(UIController.prototype);
+  const ui = createUiControllerFixture();
   ui.refs = {
     armoryPanel: { classList: { contains: () => false } },
     armorySummary: { innerHTML: '' },

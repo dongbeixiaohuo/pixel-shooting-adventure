@@ -2,6 +2,7 @@ import { clamp } from '../core/math.js';
 import { BattlefieldBackgroundRenderer } from './battlefield-background-renderer.js';
 import { CharacterSpriteRenderer } from './character-sprite-renderer.js';
 import { HostileProjectileRenderer } from './hostile-projectile-renderer.js';
+import { WarningOverlayLayout } from './warning-overlay-layout.js';
 import { getBossSprite, getEnemySprite, getPlayerSprite } from './sprite-assets.js';
 import { drawWeaponEffects, drawWeaponProjectile, drawWeaponProjectileLinks } from './weapon-effect-renderer.js';
 import { resolvePlayerWeaponFrame, resolveWeaponIconFrame } from './weapon-presentation-data.js';
@@ -18,6 +19,7 @@ export class Renderer {
     this.battlefieldBackgrounds = new BattlefieldBackgroundRenderer();
     this.characterSprites = new CharacterSpriteRenderer();
     this.hostileProjectileRenderer = new HostileProjectileRenderer(this.ctx);
+    this.warningOverlayLayout = new WarningOverlayLayout(canvas);
     this.playerWeaponAtlas = createImage('assets/sprites/player-weapons.png');
     this.weaponIconAtlas = createImage('assets/sprites/weapon-icons.png');
     this.backgroundGradients = new Map();
@@ -36,7 +38,7 @@ export class Renderer {
     const particles = Array.isArray(state.particles) ? state.particles : [];
     const floaters = Array.isArray(state.floaters) ? state.floaters : [];
     const rings = Array.isArray(state.rings) ? state.rings : [];
-    this.reducedEffects = (
+    this.reducedEffects = state.presentation?.reduceFlashes === true || (
       enemyProjectiles.length
       + playerProjectiles.length
       + enemies.length
@@ -45,7 +47,8 @@ export class Renderer {
     const impactRatio = state.impact?.remainingMs > 0
       ? clamp(state.impact.remainingMs / Math.max(1, state.impact.durationMs), 0, 1)
       : 0;
-    const shake = Math.max(state.threat.visuals.shake, (state.impact?.intensity ?? 0) * impactRatio);
+    const shake = state.presentation?.reduceShake ? 0
+      : Math.max(state.threat.visuals.shake, (state.impact?.intensity ?? 0) * impactRatio);
     const offsetX = shake ? (Math.random() - 0.5) * shake : 0;
     const offsetY = shake ? (Math.random() - 0.5) * shake : 0;
 
@@ -55,6 +58,7 @@ export class Renderer {
     this.drawFocusField(state);
     drawWeaponEffects(ctx, weaponEffects, 'ground');
     this.drawTelegraphs(state);
+    if (state.tutorial?.projectile) this.drawEnemyProjectile(state.tutorial.projectile);
     this.drawGems(gemsOnMap);
     this.drawProjectiles(enemyProjectiles);
     this.drawEnemies(enemies);
@@ -68,7 +72,7 @@ export class Renderer {
     this.drawParticles(particles, floaters, rings);
     this.drawHostileEdgeIndicators(enemyProjectiles);
     ctx.restore();
-    this.drawScreenImpact(state.impact);
+    if (!state.presentation?.reduceFlashes) this.drawScreenImpact(state.impact);
   }
 
   drawScreenImpact(impact) {
@@ -87,6 +91,7 @@ export class Renderer {
   drawBackground(state) {
     const { ctx, width, height } = this;
     const theme = state.theme;
+    const backgroundTime = state.presentation?.reduceBackgroundMotion ? 0 : state.worldTimeMs;
     const authoredBackground = this.battlefieldBackgrounds?.draw(ctx, state, width, height) ?? false;
 
     if (!authoredBackground) {
@@ -107,7 +112,7 @@ export class Renderer {
       ctx.strokeStyle = theme.grid;
       ctx.lineWidth = 1;
       const gridSize = 32;
-      const offset = Math.floor((state.worldTimeMs / 60) % gridSize);
+      const offset = Math.floor((backgroundTime / 60) % gridSize);
       for (let x = -gridSize + offset; x < width + gridSize; x += gridSize) {
         ctx.beginPath();
         ctx.moveTo(x, 0);
@@ -126,7 +131,7 @@ export class Renderer {
       ctx.globalAlpha = 0.14;
       ctx.strokeStyle = theme.enemyColor ?? theme.grid;
       ctx.lineWidth = 2;
-      const drift = (state.worldTimeMs / 7) % 180;
+      const drift = (backgroundTime / 7) % 180;
       for (let index = -1; index < 7; index += 1) {
         const y = index * 96 + drift;
         ctx.beginPath();
@@ -270,7 +275,12 @@ export class Renderer {
     const legacyTelegraphs = new Set(telegraphs);
     const hostileTelegraphs = [...new Set([
       ...enemies.flatMap((enemy) => Array.isArray(enemy?.attackTelegraphs) ? enemy.attackTelegraphs : []),
-      ...bossAttackTelegraphs
+      ...bossAttackTelegraphs,
+      ...(Array.isArray(state.enemyProjectiles) ? state.enemyProjectiles : [])
+        .filter(entity => entity?.hostileAttack && !entity.expired && !entity.removed
+          && entity.fadeMs === undefined && !entity.damageExhausted && entity.remainingHits > 0)
+        .map(entity => entity.attackTelegraph),
+      state.tutorial?.telegraph
     ])].filter((telegraph) => telegraph && !legacyTelegraphs.has(telegraph));
 
     for (const telegraph of telegraphs) {
@@ -294,11 +304,12 @@ export class Renderer {
       this.ctx.restore();
     }
 
-    for (const telegraph of hostileTelegraphs) {
-      this.hostileProjectileRenderer.drawTelegraph(telegraph, {
-        reducedEffects: this.reducedEffects
-      });
-    }
+    const warningOcclusions = hostileTelegraphs.some(w => w.entryCue?.paths?.length)
+      ? this.warningOverlayLayout?.read() : undefined;
+    const warningOptions = { reducedEffects: this.reducedEffects };
+    if (warningOcclusions) warningOptions.warningOcclusions = warningOcclusions;
+    for (const telegraph of hostileTelegraphs)
+      this.hostileProjectileRenderer.drawTelegraph(telegraph, warningOptions);
   }
 
   drawProjectiles(projectiles = []) {

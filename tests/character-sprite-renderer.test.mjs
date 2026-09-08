@@ -3,6 +3,22 @@ import assert from 'node:assert/strict';
 
 import { CharacterSpriteRenderer } from '../js/game/character-sprite-renderer.js';
 
+test('character images load only for drawn subjects, with repeat frames deduplicated', () => {
+  const requests = [];
+  const renderer = new CharacterSpriteRenderer((url) => {
+    requests.push(url);
+    return { complete: false };
+  });
+  assert.equal(requests.length, 0);
+  renderer.measure({ kind: 'player', weaponId: 'basic_knife' });
+  assert.equal(requests.length, 0);
+  renderer.draw({}, {}, { kind: 'player', weaponId: 'basic_knife' });
+  renderer.draw({}, {}, { kind: 'player', weaponId: 'basic_knife' });
+  assert.equal(requests.length, 1);
+  renderer.draw({}, {}, { kind: 'boss', id: 'rhythm_gatekeeper' });
+  assert.equal(requests.length, 2);
+});
+
 test('draws an integer-pixel attack frame and mirrors a left-facing player', () => {
   const image = { complete: true, naturalWidth: 288 };
   const renderer = new CharacterSpriteRenderer(() => image);

@@ -2,11 +2,14 @@ import { ComboTracker } from '../core/combo-tracker.js';
 import { getActionTimeMs } from '../core/action-cost-table.js';
 import { calculateThreat } from '../core/threat-system.js';
 import { TimeController } from '../core/time-controller.js';
-import { applyUpgrade, createPlayerProgression, createUpgradeDraft, getUpgradeQuote } from '../core/progression.js';
+import { applyUpgrade, createPlayerProgression, createUpgradeDraft, getUpgradeQuote, UPGRADE_DEFINITIONS } from '../core/progression.js';
 import { applyWeaponGemPickup, createFinisherProjectile, createProjectiles, getNextWeaponId, getWeaponStats, tryEvolveWeapon, WEAPON_MASTERIES, WEAPON_ORDER, WEAPONS } from '../core/weapon-system.js';
 import { getWeaponEffectProfile } from '../core/weapon-effect-profiles.js';
 import { clamp, distance, normalize } from '../core/math.js';
 import { resolveIncomingDamage, resolvePlayerProjectileHits, resolveProjectileParries } from './combat-system.js';
+import { normalizeVisualSettings, VISUAL_SETTING_KEYS } from './visual-settings.js';
+import { describeDeath } from './death-feedback.js';
+import { RANKING_RULE_VERSION, LEGACY_RULE_VERSION, getWeeklyChallenge, calculateWeeklyRankScore, matchesLeaderboardSelection, normalizeLeaderboardSelection, sortLeaderboardEntries, trimLeaderboardArchive } from '../shared/leaderboard-rules.js';
 import { advanceCharacterVisual, advanceDeathVisuals, createCharacterVisual, createDeathVisual, setCharacterVisualState } from './character-visual-system.js';
 import { updateBoss as updateBossBehavior, updateEnemies as updateEnemyBehaviors } from './enemy-ai-system.js';
 import { buildEncounter, getThemeForLevel } from './encounter-system.js';
@@ -25,6 +28,15 @@ import { AudioFeedback } from './audio-system.js';
 import { getMusicKeyForScene } from './music-data.js';
 import { WeaponEffectSystem } from './weapon-effect-system.js';
 import { WeaponTriggerSystem } from './weapon-trigger-system.js';
+import { applyQuickUpgrade, buildQuickEncounter, createQuickRun, getQuickStageProgress, QUICK_STAGE_LEVELS, QUICK_UPGRADES, readQuickProgress, saveQuickProgress } from './quick-run-system.js';
+import { getQuickAttackProfile } from './quick-attack-data.js';
+import { normalizeDailyChallenge } from './daily-challenge.js';
+import { getDailyRecord, loadDailyRecords, saveDailyResult } from './daily-records.js';
+import { getKeepsakesView, updateKeepsakes } from './keepsakes.js';
+import { captureCampaignCheckpoint, normalizeCampaignCheckpoint, restoreCampaignCheckpoint } from './campaign-checkpoint.js';
+import { readCampaignSave, writeCampaignSave } from './campaign-save.js';
+import { ActivePlayClock } from './active-play-clock.js';
+import { advanceTutorial, createTutorial, getTutorialView, skipTutorial, tutorialBlocksCombat } from './tutorial-system.js';
 import {
   CAMPAIGN_COMPLETION_SCORE_BONUS,
   CAMPAIGN_FINAL_LEVEL,
@@ -75,24 +87,46 @@ export class GameEngine {
     this.ui = ui;
     this.storage = options.storage ?? getDefaultStorage();
     this.leaderboardClient = options.leaderboardClient ?? null;
+    this.experience = options.experienceClient ?? null;
     this.sharedLeaderboard = [];
     this.leaderboardSource = 'local';
     this.leaderboardBoard = 'weekly';
+    this.leaderboardMode = 'normal';
+    this.leaderboardRuleVersion = RANKING_RULE_VERSION;
+    this.leaderboardLoadSequence = 0;
     this.leaderboardMeta = null;
     this.leaderboardRun = null;
     this.pendingLeaderboardRun = null;
     this.pendingLeaderboardSubmission = null;
     this.profile = readPersistentProfile(this.storage);
     this.savedLeaderboard = readSavedLeaderboard(this.storage);
+    this.quickProgress = readQuickProgress(this.storage);
+    this.dailyRecords = loadDailyRecords(this.storage);
+    this.dailySaveFailed = !this.dailyRecords.readable;
+    this.keepsakes = updateKeepsakes(this.storage, null, { quick: this.quickProgress, daily: this.dailyRecords });
+    this.savedCampaign = readCampaignSave(this.storage);
     this.random = options.random ?? Math.random;
-    this.hostileAttackDirector = new HostileAttackDirector({ random: this.random });
+    this.hostileAttackDirector = new HostileAttackDirector({ random: this.random,
+      profileLookup: (source) => getQuickAttackProfile(source) ?? getHostileAttackProfile(source)
+    });
     this.audio = options.audio ?? new AudioFeedback();
     this.musicEnabled = this.profile.settings?.musicEnabled !== false;
+    this.visualSettings = normalizeVisualSettings(this.profile.settings);
+    this.visualSettingsSaveFailed = false;
+    this.oneHandEnabled = this.profile.settings?.oneHandEnabled === true;
+    this.controlSettingsSaveFailed = false;
     this.audio?.setMusicEnabled?.(this.musicEnabled);
-    this.input = options.input ?? new InputManager();
+    this.input = options.input ?? new InputManager(globalThis.window, {
+      canCaptureKey: (code, event) => this.state === 'playing'
+        && (code === 'Escape' || (event?.target === canvas && this.areGameplayControlsEnabled()))
+    });
     this.particles = new ParticleSystem();
     this.fps = 0;
     this.lastFrameAt = 0;
+    this.nowMonotonic = options.nowMonotonic ?? (() => performance.now());
+    this.playClock = new ActivePlayClock();
+    this.pageVisible = globalThis.document?.visibilityState !== 'hidden';
+    this.frameTimestamp = null;
     this.lastShotAt = -Infinity;
     this.skillReadyAt = 0;
     this.lastForgeReady = false;
@@ -113,7 +147,34 @@ export class GameEngine {
   }
 
   frame(timestamp) {
+    this.frameTimestamp = timestamp;
+    try {
+      this.runFrame(timestamp);
+    } finally {
+      this.frameTimestamp = null;
+    }
+  }
+
+  syncQuickPlayTime(timestamp) {
+    if (!this.quickRun && !this.experience?.enabled) return;
+    const active = this.pageVisible && globalThis.document?.visibilityState !== 'hidden'
+      && this.areGameplayControlsEnabled();
+    const at = timestamp ?? this.frameTimestamp ?? this.nowMonotonic();
+    this.experience?.sample(at, active, tutorialBlocksCombat(this.tutorial) ? 0 : this.quickRun?.stage ?? this.level);
+    if (this.quickRun) this.quickRun.activeMs += this.playClock.sample(at, active);
+  }
+
+  setPageVisible(visible) {
+    this.pageVisible = Boolean(visible);
+    if (!this.pageVisible) this.hostileAttackDirector.observePlayerStop({ active: false });
+    this.syncQuickPlayTime();
+    this.lastFrameAt = 0;
+  }
+
+  runFrame(timestamp) {
+    this.syncQuickPlayTime(timestamp);
     if (globalThis.document?.visibilityState === 'hidden') {
+      this.hostileAttackDirector.observePlayerStop({ active: false });
       this.lastFrameAt = timestamp;
       requestAnimationFrame((time) => this.frame(time));
       return;
@@ -124,18 +185,26 @@ export class GameEngine {
     this.fps = this.fps * 0.9 + (1000 / deltaMs) * 0.1;
 
     this.handleGlobalInput();
+    this.syncQuickPlayTime(timestamp);
 
     if (!this.areGameplayControlsEnabled()) {
+      this.hostileAttackDirector.observePlayerStop({ active: false });
+      this.mobileControls?.releaseAll();
       this.input.releaseVirtualControls?.();
     }
 
     if (this.areGameplayControlsEnabled()) {
-      this.update(deltaMs);
+      const acted = this.update(deltaMs);
+      if (this.experience?.enabled && acted) {
+        this.experience.markFirstInput(this.nowMonotonic());
+      }
     } else if (this.state === 'gameover') {
       advanceDeathVisuals(this.deathVisuals, deltaMs);
     }
+    this.syncQuickPlayTime(timestamp);
 
     const snapshot = this.getSnapshot();
+    this.mobileControls?.updateState(snapshot.controls);
     this.renderer.render(snapshot);
     this.ui.updateHud(snapshot);
     this.ui.updateArmory?.(snapshot.armory);
@@ -145,9 +214,15 @@ export class GameEngine {
     requestAnimationFrame((time) => this.frame(time));
   }
 
-  start(mode = 'normal', playerName = this.currentPlayerName) {
+  start(mode = 'normal', playerName = this.currentPlayerName, options = {}) {
+    const challenge = options.dailyChallenge ? normalizeDailyChallenge(options.dailyChallenge) : null;
+    if (options.dailyChallenge && (!challenge || mode !== 'quick')) return false;
+    const checkpoint = options.checkpoint ? normalizeCampaignCheckpoint(options.checkpoint) : null;
+    if (options.checkpoint && (!checkpoint || mode !== 'normal')) return false;
+    this.mobileControls?.releaseAll();
     this.currentPlayerName = sanitizePlayerName(playerName);
-    this.resetRun(mode);
+    this.resetRun(mode, { ...options, dailyChallenge: challenge });
+    if (checkpoint) restoreCampaignCheckpoint(this, checkpoint);
     this.state = 'playing';
     this.activateAudio();
     this.paused = false;
@@ -159,8 +234,63 @@ export class GameEngine {
     this.ui.showUpgrade(false);
     this.ui.showArmory?.(false);
     this.ui.showFinale?.(false);
-    this.spawnLevel();
+    this.ui.showQuickChoice?.(false);
+    this.ui.updateLootReveal?.(null);
+    this.input?.releaseAll?.();
+    if (!tutorialBlocksCombat(this.tutorial)) this.spawnLevel();
+    this.experience?.startRun(checkpoint ? 'resumed' : challenge ? 'daily' : mode, this.nowMonotonic());
     this.beginLeaderboardRun(mode);
+    this.ui.updateCampaignSave?.(this.getCampaignSaveView());
+    this.ui.focusGameplay?.();
+    this.syncQuickPlayTime();
+  }
+
+  startCampaign(playerName = this.currentPlayerName, options = {}) {
+    this.refreshCampaignSave();
+    const saved = this.savedCampaign;
+    if (['ready', 'invalid'].includes(saved.status) && options.replaceCheckpoint !== saved.raw) {
+      return { started: false, confirmReplacement: true, expectedRaw: saved.raw };
+    }
+    this.start('normal', playerName, { campaignSave: { expectedRaw: saved.raw } });
+    return { started: true };
+  }
+
+  refreshCampaignSave() {
+    this.savedCampaign = readCampaignSave(this.storage);
+    if (this.campaignSave && !this.savedCampaign.error && this.savedCampaign.raw !== this.campaignSave.expectedRaw) {
+      this.campaignSave.error = 'conflict';
+    }
+    this.ui.updateCampaignSave?.(this.getCampaignSaveView());
+  }
+
+  getCampaignSaveView() {
+    const saved = this.savedCampaign;
+    const error = this.campaignSave?.error ?? saved.error;
+    return {
+      status: saved.status, level: saved.checkpoint?.level, playerName: saved.checkpoint?.playerName,
+      active: Boolean(this.campaignSave), completed: this.campaignSave?.completed === true,
+      retryLevel: this.campaignSave && !this.campaignSave.completed ? this.campaignCheckpoint?.level : null,
+      error, canRetry: Boolean(this.campaignSave && error && error !== 'conflict' && error !== 'invalid-checkpoint')
+    };
+  }
+
+  resumeSavedCampaign() {
+    this.refreshCampaignSave();
+    if (!this.savedCampaign.checkpoint) return false;
+    return this.resumeCampaignCheckpoint(this.savedCampaign.checkpoint, {
+      campaignSave: { expectedRaw: this.savedCampaign.raw }
+    });
+  }
+
+  retryCampaignSave() {
+    if (!this.campaignSave) return false;
+    const result = writeCampaignSave(this.storage,
+      this.campaignSave.completed ? null : this.campaignCheckpoint, this.campaignSave.expectedRaw);
+    this.savedCampaign = result;
+    this.campaignSave.error = result.error;
+    if (!result.error) this.campaignSave.expectedRaw = result.raw;
+    this.ui.updateCampaignSave?.(this.getCampaignSaveView());
+    return !result.error;
   }
 
   activateAudio() {
@@ -171,18 +301,176 @@ export class GameEngine {
   }
 
   restart() {
-    this.start(this.mode);
+    if (this.campaignSave && this.campaignCheckpoint && this.runStage === 'campaign') {
+      return this.resumeCampaignCheckpoint(this.campaignCheckpoint, {
+        campaignSave: { expectedRaw: this.campaignSave.expectedRaw }
+      });
+    }
+    if (this.resumedCampaign && this.campaignCheckpoint) return this.resumeCampaignCheckpoint(this.campaignCheckpoint);
+    this.start(this.mode, this.currentPlayerName, { dailyChallenge: this.quickRun?.challenge });
+  }
+
+  getCampaignCheckpoint() {
+    if (this.mode !== 'normal' || this.runStage !== 'campaign' || this.state !== 'playing') return null;
+    return normalizeCampaignCheckpoint(this.campaignCheckpoint);
+  }
+
+  resumeCampaignCheckpoint(input, options = {}) {
+    const checkpoint = normalizeCampaignCheckpoint(input);
+    if (!checkpoint) return false;
+    this.start('normal', checkpoint.playerName, { ...options, checkpoint });
+    this.setMessage('检查点续玩：从本关开头开始，不参与本机或公网排名。', 4000);
+    return true;
+  }
+
+  saveQuickProgress() {
+    this.quickSaveFailed = !saveQuickProgress(this.storage, this.quickProgress);
+    this.ui.updateQuickBest?.(this.quickProgress, this.quickSaveFailed);
+  }
+
+  getDailyBest(challenge) {
+    return { record: getDailyRecord(this.dailyRecords, challenge), available: !this.dailySaveFailed };
+  }
+
+  updateTutorial(deltaMs, movementDistance) {
+    if (!this.quickRun || !this.tutorial.active) return;
+    const wasBlocked = tutorialBlocksCombat(this.tutorial);
+    advanceTutorial(this.tutorial, {
+      deltaMs, movementDistance, worldDeltaMs: this.timeState.worldDeltaMs,
+      attackOrdinal: this.attackOrdinal, player: this.player,
+      actionsReleased: !this.input.isMoving() && !this.input.wantsShoot()
+    });
+    if (wasBlocked && !tutorialBlocksCombat(this.tutorial)) {
+      this.cancelAttack();
+      this.input.releaseAll?.();
+      this.player.x = 96;
+      this.player.y = 290;
+      this.player.invulnerableMs = 650;
+      this.spawnLevel();
+      this.setMessage('躲开了！练习完成，第一波开始。你行动，世界才行动。', 2600);
+    }
+    if (!this.tutorial.active) {
+      this.quickProgress.tutorialComplete = true;
+      this.saveQuickProgress();
+    }
+  }
+
+  skipTutorial() {
+    if (this.mode !== 'quick' || this.state !== 'playing' || !this.tutorial.active) return;
+    const wasBlocked = tutorialBlocksCombat(this.tutorial);
+    skipTutorial(this.tutorial);
+    this.quickProgress.tutorialComplete = true;
+    this.saveQuickProgress();
+    if (wasBlocked) this.spawnLevel();
+    this.ui.focusGameplay?.();
+  }
+
+  chooseQuickUpgrade(id) {
+    if (this.state !== 'playing' || this.paused || !this.quickRun?.awaitingChoice) return false;
+    if (!applyQuickUpgrade(id, this.progression, this.player)) return false;
+    this.quickRun.choices.push(id);
+    this.quickRun.awaitingChoice = false;
+    this.quickRun.stage += 1;
+    this.quickRun.pack = 0;
+    this.level = QUICK_STAGE_LEVELS[this.quickRun.stage - 1];
+    this.ui.showQuickChoice?.(false);
+    this.input.releaseAll?.();
+    // Start each stage with room to read the next threat, never on an enemy spawn.
+    this.player.x = 96;
+    this.player.y = 290;
+    this.player.invulnerableMs = 650;
+    this.spawnLevel();
+    this.audio?.playUpgrade?.();
+    this.ui.focusGameplay?.();
+    this.syncQuickPlayTime();
+    return true;
+  }
+
+  finishQuickRun(victory) {
+    this.cancelAttack();
+    this.runStage = victory ? 'quick_victory' : 'quick_failed';
+    this.state = 'gameover';
+    this.quickRun.awaitingChoice = false;
+    this.syncQuickPlayTime();
+    this.ui.showQuickChoice?.(false);
+    this.ui.updateTutorial?.(null);
+    this.recordRunResult();
+    this.syncMusic({ fadeMs: 520 });
+    if (victory) this.audio?.playClear?.(true);
+    const seconds = Math.floor(this.quickRun.activeMs / 1000);
+    const duration = `${Math.floor(seconds / 60)}分${seconds % 60}秒`;
+    const challenge = this.quickRun.challenge;
+    const dailyBest = this.dailyResult?.best;
+    const storageNote = challenge ? this.dailyResult?.saved
+      ? `本机最佳 ${dailyBest.bestScore} · 已保存${this.dailyResult.newBest ? ' · 刷新纪录' : ''} · ${dailyBest.completed ? '本挑战曾通关' : '尚未通关'}`
+      : `本机保存失败${dailyBest ? ` · 本页最佳 ${dailyBest.bestScore}` : ''}，本次结果未确认保存`
+      : this.quickSaveFailed ? '本机保存失败，本次成绩仅在当前页面保留' : `本机最佳 ${this.quickProgress.bestScore}`;
+    const result = victory ? '短局通关' : `短局止步 ${this.quickRun.stage}/4`;
+    const label = challenge ? `每日挑战 ${challenge.day} · ${challenge.ruleVersion} · ${result}` : result;
+    this.ui.showGameOver(true, `${label} · 分数 ${this.score} · 游玩 ${duration} · 最大连击 ${this.combo.maxCombo} · ${storageNote}。短局不上公网榜。`, victory ? '漂亮！时间掌握在你手里' : '歇一口气，再来一局', this.getResultFeedback(victory));
+  }
+
+  getResultFeedback(victory = false) {
+    const choices = (this.quickRun?.choices ?? []).map((id) => QUICK_UPGRADES.find((choice) => choice.id === id)?.title).filter(Boolean);
+    const weapon = this.getWeaponDisplay();
+    const growth = this.quickRun
+      ? choices.length ? `本局成长：${choices.join(' → ')}` : '本局尚未选择强化'
+      : `本局构筑：${weapon.name} Lv.${weapon.level} · ${this.resumedCampaign ? '检查点续玩，不参与排名' : `同规则本机最佳 ${this.getRunPersonalBest()}`}`;
+    const keepsakes = this.getKeepsakesView();
+    const rewards = keepsakes.items.filter(item => this.resultKeepsakeIds.includes(item.id)).map(item => item.title);
+    return { cause: '', hint: '', ...(!victory && this.deathFeedback), growth: `${growth} · 完美闪避 ${this.perfectDodges} 次`,
+      keepsake: keepsakes.selected,
+      rewardNotice: rewards.length ? `新纪念：${rewards.join('、')} · 仅外观，无属性加成。${keepsakes.saved ? '已存本机，可在菜单佩戴。' : '尚未保存，仅本页有效；可在菜单重试。'}` : '',
+      checkpointLevel: (this.campaignSave || this.resumedCampaign) && this.runStage === 'campaign' ? this.campaignCheckpoint?.level : null,
+      challenge: this.quickRun?.challenge ? { ...this.quickRun.challenge } : null };
+  }
+
+  getKeepsakesView() {
+    return getKeepsakesView(this.keepsakes);
+  }
+
+  refreshKeepsakes(selection, announce = false) {
+    this.keepsakes = updateKeepsakes(this.storage, this.keepsakes, { quick: this.quickProgress, daily: this.dailyRecords }, selection);
+    if (announce) this.resultKeepsakeIds = [...this.keepsakes.newlyUnlocked];
+    this.ui.updateKeepsakes?.(this.getKeepsakesView());
+  }
+
+  selectKeepsake(id) {
+    if (this.state !== 'menu' || (id !== '' && !this.keepsakes.unlocked.includes(id))) return false;
+    this.refreshKeepsakes(id);
+    return true;
+  }
+
+  setPaused(paused) {
+    this.paused = Boolean(paused);
+    if (this.paused) this.hostileAttackDirector.observePlayerStop({ active: false });
+    this.syncQuickPlayTime();
+    if (this.paused) this.cancelAttack();
+    this.audio?.setMusicPaused?.(this.paused);
+    this.ui.showPause(this.paused);
+    if (!this.paused) this.ui.focusGameplay?.();
   }
 
   resume() {
-    this.paused = false;
-    this.audio?.setMusicPaused?.(false);
-    this.ui.showPause(false);
+    this.setPaused(false);
   }
 
   quit() {
+    this.syncQuickPlayTime();
+    this.experience?.endRun('quit', tutorialBlocksCombat(this.tutorial) ? 0 : this.quickRun?.stage ?? this.level, this.nowMonotonic());
+    this.mobileControls?.releaseAll();
     this.cancelAttack();
+    this.hostileAttackDirector?.clear?.({
+      sources: this.boss ? [...this.enemies, this.boss] : this.enemies,
+      projectiles: this.enemyProjectiles,
+      reason: 'quit'
+    });
+    this.enemyProjectiles = [];
+    this.playerProjectiles = [];
+    this.weaponEffects.clear();
+    this.weaponTriggers.clear();
     this.state = 'menu';
+    this.syncQuickPlayTime();
     this.paused = false;
     this.audio?.setMusicPaused?.(false);
     this.syncMusic({ fadeMs: 700 });
@@ -199,6 +487,10 @@ export class GameEngine {
     this.ui.showUpgrade(false);
     this.ui.showArmory?.(false);
     this.ui.showFinale?.(false);
+    this.ui.showQuickChoice?.(false);
+    this.ui.updateTutorial?.(null);
+    this.ui.updateQuickBest?.(this.quickProgress, this.quickSaveFailed);
+    this.refreshCampaignSave();
   }
 
   setMusicEnabled(enabled) {
@@ -213,9 +505,32 @@ export class GameEngine {
     return this.musicEnabled;
   }
 
+  setVisualSetting(key, enabled) {
+    if (!VISUAL_SETTING_KEYS.includes(key) || typeof enabled !== 'boolean') return false;
+    this.visualSettings = { ...this.visualSettings, [key]: enabled };
+    const profile = this.getPersistentProfile();
+    profile.settings = { ...profile.settings, ...this.visualSettings };
+    this.visualSettingsSaveFailed = !writePersistentProfile(this.storage, profile);
+    this.ui.updateVisualSettings?.({ ...this.visualSettings, settingsSaved: !this.visualSettingsSaveFailed });
+    return true;
+  }
+
+  setOneHandEnabled(enabled) {
+    if (typeof enabled !== 'boolean') return false;
+    this.oneHandEnabled = enabled;
+    this.mobileControls?.releaseAll();
+    const profile = this.getPersistentProfile();
+    profile.settings.oneHandEnabled = enabled;
+    this.controlSettingsSaveFailed = !writePersistentProfile(this.storage, profile);
+    this.mobileControls?.updateState(this.getMobileControlState());
+    this.ui.updateControlSettings?.(this.getMobileControlState());
+    return true;
+  }
+
   syncMusic(options = {}) {
     const key = getMusicKeyForScene({
       state: this.state,
+      runStage: this.runStage,
       level: this.level,
       boss: this.boss
     });
@@ -226,10 +541,20 @@ export class GameEngine {
   closeUpgrade() {
     this.upgradeOpen = false;
     this.ui.showUpgrade(false);
+    if (this.firstUpgradeGuideOpen) {
+      this.firstUpgradeGuideOpen = false;
+      if (this.state !== 'playing') return;
+      this.input.releaseAll?.();
+      this.level += 1;
+      this.upgradeDraft = createUpgradeDraft(this.level, this.progression);
+      this.spawnLevel();
+      this.setMessage('之后可随时按 U 强化；清关获得新的选择机会。', 3000);
+      this.ui.focusGameplay?.();
+    }
   }
 
   openUpgrade() {
-    if (this.state !== 'playing' || this.paused || this.armoryOpen) {
+    if (this.mode === 'quick' || this.state !== 'playing' || this.paused || this.armoryOpen) {
       return;
     }
 
@@ -250,7 +575,7 @@ export class GameEngine {
   }
 
   openArmory() {
-    if (this.state !== 'playing' || this.paused || this.upgradeOpen) {
+    if (this.mode === 'quick' || this.state !== 'playing' || this.paused || this.upgradeOpen) {
       return;
     }
 
@@ -260,13 +585,22 @@ export class GameEngine {
     this.ui.showArmory?.(true);
   }
 
-  resetRun(mode) {
+  resetRun(mode, options = {}) {
     this.hostileAttackDirector?.clear?.({
       sources: this.boss ? [...(this.enemies ?? []), this.boss] : (this.enemies ?? []),
       projectiles: this.enemyProjectiles ?? [],
       reason: 'run-reset'
     });
     this.mode = mode;
+    this.resumedCampaign = false;
+    this.campaignCheckpoint = null;
+    this.campaignSave = mode === 'normal' && options.campaignSave
+      ? { expectedRaw: options.campaignSave.expectedRaw, completed: false, error: null } : null;
+    this.quickRun = mode === 'quick' ? createQuickRun(options.dailyChallenge) : null;
+    this.playClock?.reset();
+    this.dailyResult = null;
+    this.resultKeepsakeIds = [];
+    this.tutorial = createTutorial(mode === 'quick' && !this.quickRun.challenge && (options.tutorial || !this.quickProgress?.tutorialComplete));
     this.level = 1;
     this.score = 0;
     this.worldTimeMs = 0;
@@ -279,18 +613,20 @@ export class GameEngine {
     this.skillReadyAt = 0;
     this.lastForgeReady = false;
     this.messagePriorityMs = 0;
-    this.time = new TimeController();
+    this.time = new TimeController(mode === 'quick' ? { maxPressure: 0 } : {});
     this.combo = new ComboTracker();
     this.progression = createPlayerProgression();
     this.gems = { normal: 0, ultimate: 0, advanced: 0, shield: 0, relic: 0 };
     this.upgradeDraft = [];
     this.upgradeDraftCharges = 0;
     this.upgradeDraftLevel = 1;
+    this.firstUpgradeGuideOpen = false;
+    this.firstUpgradeGuideShown = false;
     this.weaponLevels = Object.fromEntries(WEAPON_ORDER.map((id) => [id, 1]));
     this.weaponEvolutions = {};
     this.weaponMasteries = {};
     this.profile ??= readPersistentProfile(this.storage);
-    this.unlockedWeapons = [...this.profile.unlockedWeapons];
+    this.unlockedWeapons = mode === 'quick' ? ['basic_knife'] : [...this.profile.unlockedWeapons];
     this.hiddenRift = { ...this.profile.hiddenRift };
     this.hiddenDiscoveries = this.profile.discoveries.map((entry) => ({ ...entry }));
     this.buildHighlights = [];
@@ -299,10 +635,13 @@ export class GameEngine {
     this.lootRevealOpen = false;
     this.perfectDodges = 0;
     this.runRecorded = false;
+    this.deathFeedback = null;
+    this.leaderboardRunStatus = 'local';
     this.leaderboardRun = null;
     this.pendingLeaderboardRun = null;
     this.pendingLeaderboardSubmission = null;
-    this.runStage = 'campaign';
+    this.runStage = mode === 'quick' ? 'quick_play' : 'campaign';
+    this.leaderboardResult = null;
     this.hiddenTrialRun = null;
     this.finalResult = null;
     this.lastMovementDistance = 0;
@@ -324,6 +663,7 @@ export class GameEngine {
     this.threat = calculateThreat({ level: 1, enemies: [], projectiles: [], boss: null, timePressure: 0 });
     this.timeState = this.time.getState();
     this.setMessage(mode === 'survival' ? '生存模式：波次会持续增强。' : '普通模式：每 5 关出现 Boss。');
+    if (mode === 'quick') this.setMessage('轻松短局：三波敌人，一个 Boss。停下来思考没有额外压力。');
   }
 
   createPlayer() {
@@ -357,16 +697,13 @@ export class GameEngine {
       return;
     }
 
-    if (this.input.consume('Escape')) {
+    if (this.input.consume('Escape') && !this.quickRun?.awaitingChoice) {
       if (this.upgradeOpen) {
         this.closeUpgrade();
       } else if (this.armoryOpen) {
         this.closeArmory();
       } else {
-        this.paused = !this.paused;
-        if (this.paused) this.cancelAttack();
-        this.audio?.setMusicPaused?.(this.paused);
-        this.ui.showPause(this.paused);
+        this.setPaused(!this.paused);
       }
     }
 
@@ -399,6 +736,8 @@ export class GameEngine {
       return;
     }
 
+    if (this.mode === 'quick') return;
+
     if (this.input.consume('KeyQ')) {
       this.switchWeapon();
     }
@@ -417,7 +756,7 @@ export class GameEngine {
       }
     }
 
-    if (this.input.consume('Tab')) {
+    if (this.input.consume('Backquote')) {
       this.diagnosticsVisible = !this.diagnosticsVisible;
       this.ui.showDiagnostics(this.diagnosticsVisible);
     }
@@ -428,14 +767,24 @@ export class GameEngine {
   }
 
   update(deltaMs) {
+    const attackOrdinal = this.attackOrdinal;
     this.fireClockMs += deltaMs;
     this.updateScreenImpact(deltaMs);
     const movementDistance = this.movePlayer(deltaMs);
     this.lastMovementDistance = movementDistance;
+    this.hostileAttackDirector.observePlayerStop({
+      player: this.player,
+      movementDistance,
+      active: this.areGameplayControlsEnabled()
+        && this.pageVisible
+        && globalThis.document?.visibilityState !== 'hidden'
+    });
     this.messagePriorityMs = Math.max(0, this.messagePriorityMs - deltaMs);
 
     this.attackTimeActive = false;
     this.processAttackInput();
+    const acted = movementDistance > 0 || this.attackOrdinal > attackOrdinal;
+    if (this.experience?.enabled && acted) this.experience.recordGameplayAction();
 
     this.updatePlayerPose(deltaMs, movementDistance);
 
@@ -446,6 +795,7 @@ export class GameEngine {
     });
 
     this.worldTimeMs = this.time.worldTimeMs;
+    this.updateTutorial(deltaMs, movementDistance);
     this.recalculateThreat();
 
     const worldDeltaMs = this.timeState.worldDeltaMs;
@@ -457,7 +807,8 @@ export class GameEngine {
     });
     if (worldDeltaMs <= 0) {
       this.handlePlayerProjectiles();
-      return;
+      this.advanceLevelIfClear(0);
+      return acted;
     }
 
     advanceCharacterVisual(this.player, worldDeltaMs);
@@ -474,7 +825,7 @@ export class GameEngine {
       deltaMs: worldDeltaMs,
       enemyProjectiles: this.enemyProjectiles,
       timeState: this.timeState,
-      hasHostileAttackProfile: (source) => Boolean(getHostileAttackProfile(source)),
+      hasHostileAttackProfile: (source) => Boolean(this.hostileAttackDirector.profileLookup(source)),
       onHealText: (enemy) => this.particles.text(enemy.x, enemy.y, '+12', '#7dff9b'),
       onStatusTick: (enemy, kind) => this.handleStatusTick(enemy, kind),
       onCurseExpire: (enemy) => this.handleCurseExpire(enemy)
@@ -491,7 +842,7 @@ export class GameEngine {
       level: this.level,
       theme: this.getTheme(),
       timeState: this.timeState,
-      hasHostileAttackProfile: (source) => Boolean(getHostileAttackProfile(source)),
+      hasHostileAttackProfile: (source) => Boolean(this.hostileAttackDirector.profileLookup(source)),
       onStatusTick: (boss, kind) => this.handleStatusTick(boss, kind),
       onCurseExpire: (boss) => this.handleCurseExpire(boss)
     });
@@ -522,6 +873,7 @@ export class GameEngine {
     this.combo.update(this.worldTimeMs);
     this.handleCollisions();
     this.advanceLevelIfClear(worldDeltaMs);
+    return acted;
   }
 
   getHostileTimeState() {
@@ -559,7 +911,25 @@ export class GameEngine {
       && !this.paused
       && !this.upgradeOpen
       && !this.armoryOpen
-      && !this.lootRevealOpen;
+      && !this.lootRevealOpen
+      && !this.quickRun?.awaitingChoice;
+  }
+
+  getMobileControlState() {
+    const availableCodes = ['Escape', 'Space'];
+    if (this.mode !== 'quick') {
+      // These abilities already exist from the start; do not invent new progression gates.
+      availableCodes.push('KeyE', 'KeyR', 'KeyI');
+      if (this.unlockedWeapons.length > 1) availableCodes.push('KeyQ');
+      const readiness = this.getUpgradeReadiness();
+      if (readiness.draftCharges > 0 || readiness.forgeReady) availableCodes.push('KeyU');
+    }
+    return {
+      enabled: this.areGameplayControlsEnabled(), availableCodes,
+      oneHandEnabled: this.oneHandEnabled,
+      assistedFireEnabled: this.oneHandEnabled && !tutorialBlocksCombat(this.tutorial),
+      settingsSaved: !this.controlSettingsSaveFailed
+    };
   }
 
   updatePlayerPose(deltaMs, movementDistance) {
@@ -597,10 +967,11 @@ export class GameEngine {
   }
 
   getResonanceModifiers(weaponId) {
-    return getResonanceBonuses(this.profile?.resonance?.[weaponId] ?? 0).modifiers;
+    return getResonanceBonuses(this.mode === 'quick' ? 0 : this.profile?.resonance?.[weaponId] ?? 0).modifiers;
   }
 
   processAttackInput() {
+    if (this.input.consumeAttackCancellation?.()) this.cancelAttack();
     const stats = this.getActiveWeaponStats();
     const shoot = this.input.getShootSignal();
     const previousPhase = this.attackState?.phase;
@@ -1079,17 +1450,20 @@ export class GameEngine {
     this.boss = null;
     this.nextLevelDelayMs = 0;
 
-    const encounter = buildEncounter({ level: this.level, mode: this.mode });
+    const encounter = this.quickRun ? buildQuickEncounter(this.quickRun.stage, this.quickRun.pack, this.player, this.quickRun.challenge) : buildEncounter({ level: this.level, mode: this.mode });
     const chapter = getChapterForLevel(this.level);
     this.enemies = encounter.enemies;
     this.boss = encounter.boss;
     this.setMessage(this.getLevelMessage(encounter, chapter), 2200);
     this.syncMusic({ fadeMs: this.boss ? 460 : 680 });
     if (this.boss) this.audio?.playBossEnter?.();
+    if (this.quickRun) this.setMessage(getQuickStageProgress(this.quickRun).hint, 2600);
 
     if (this.level === 1) {
       this.dropGem(210, this.player.y + 2, 'weapon', { weaponId: this.activeWeaponId });
     }
+    this.campaignCheckpoint = captureCampaignCheckpoint(this);
+    if (this.campaignSave && this.campaignCheckpoint) this.retryCampaignSave();
   }
 
   handleCollisions() {
@@ -1299,10 +1673,11 @@ export class GameEngine {
       movementDistance: this.lastMovementDistance,
       nowMs: this.worldTimeMs,
       onHostileRemoved: (entity) => this.hostileAttackDirector.onEntityRemoved(entity),
-      onDamage: (_player, damageOutcome) => {
+      onDamage: (_player, damageOutcome, source) => {
         this.particles.burst(this.player.x, this.player.y, '#ff3d5a', 16);
         this.audio?.playPlayerHit?.();
         if (damageOutcome.result === 'dead') {
+          this.deathFeedback ??= describeDeath(source);
           this.queuePlayerDeathVisual();
         } else {
           setCharacterVisualState(this.player, 'hurt', 160, { restart: true });
@@ -1333,12 +1708,16 @@ export class GameEngine {
         this.runStage = 'hidden_trial_failed';
       }
       this.state = 'gameover';
+      if (this.quickRun) {
+        this.finishQuickRun(false);
+        return;
+      }
       this.syncMusic({ fadeMs: 820 });
       this.recordRunResult();
       const outcomeLabel = this.runStage === 'hidden_trial_failed'
         ? `隐藏试炼第 ${this.hiddenTrialRun?.stage ?? 1} 阶段失败`
         : `等级 ${this.level}`;
-      this.ui.showGameOver(true, `${this.currentPlayerName} / ${outcomeLabel} / 分数 ${this.score} / 最大连击 ${this.combo.maxCombo}`);
+      this.ui.showGameOver(true, `${this.currentPlayerName} / ${outcomeLabel} / 分数 ${this.score} / 最大连击 ${this.combo.maxCombo}`, '游戏结束', this.getResultFeedback());
     }
   }
 
@@ -1554,6 +1933,7 @@ export class GameEngine {
   }
 
   dropGem(x, y, type, options = {}) {
+    if (this.quickRun) return;
     if (type === 'weapon') {
       this.gemsOnMap.push(createWeaponGemDrop(x, y, options.weaponId ?? this.activeWeaponId));
       return;
@@ -1747,6 +2127,59 @@ export class GameEngine {
       return;
     }
 
+    if (this.quickRun) {
+      if (tutorialBlocksCombat(this.tutorial) || this.quickRun.awaitingChoice) return;
+      if (this.quickRun.pack + 1 < getQuickStageProgress(this.quickRun).totalPacks) {
+        this.cancelAttack();
+        this.quickRun.pack += 1;
+        this.spawnLevel();
+        return;
+      }
+      this.cancelAttack();
+      this.hostileAttackDirector.clear({ sources: [], projectiles: this.enemyProjectiles, reason: 'quick-clear' });
+      this.enemyProjectiles = [];
+      this.playerProjectiles = [];
+      this.weaponEffects.clear();
+      this.weaponTriggers.clear();
+      if (this.quickRun.stage === QUICK_STAGE_LEVELS.length) {
+        this.finishQuickRun(true);
+      } else {
+        this.quickRun.awaitingChoice = true;
+        this.syncQuickPlayTime();
+        this.input.releaseAll?.();
+        this.audio?.playClear?.(false);
+        this.ui.showQuickChoice?.(true, QUICK_UPGRADES, this.quickRun.stage);
+      }
+      return;
+    }
+
+    if (this.firstUpgradeGuideOpen) return;
+    if (this.level === 1 && !this.firstUpgradeGuideShown) {
+      this.firstUpgradeGuideShown = true;
+      this.firstUpgradeGuideOpen = true;
+      this.cancelAttack();
+      this.input.releaseAll?.();
+      this.time.pendingActionTimeMs = 0;
+      this.hostileAttackDirector.clear({ sources: [], projectiles: this.enemyProjectiles, reason: 'first-upgrade' });
+      this.enemyProjectiles = [];
+      this.playerProjectiles = [];
+      this.weaponEffects.clear();
+      this.weaponTriggers.clear();
+      // Gather earned normal drops, then guarantee one affordable opening choice. Leave rare pickups alone.
+      this.gemsOnMap = this.gemsOnMap.filter((gem) => {
+        if (gem.type !== 'normal') return true;
+        this.gems.normal += 1;
+        return false;
+      });
+      this.gems.normal = Math.max(3, this.gems.normal);
+      this.grantUpgradeDraft(2);
+      this.upgradeDraft = ['speed', 'bulletSize'];
+      this.openUpgrade();
+      this.ui.setUpgradeFeedback?.('已清场，下一波尚未开始。常规晶体已收集，首次清场保底 3 枚：选一项变强，或稍后再选。', 'idle');
+      this.audio?.playUpgradeReady?.();
+      return;
+    }
+
     const campaignFinalClear = this.mode === 'normal'
       && this.runStage === 'campaign'
       && this.level >= CAMPAIGN_FINAL_LEVEL;
@@ -1778,8 +2211,8 @@ export class GameEngine {
         return;
       }
       this.level += 1;
-      this.spawnLevel();
       this.grantUpgradeDraft(this.level);
+      this.spawnLevel();
       this.setMessage('协议强化已就绪，按 U 选择。', 1600);
       this.audio?.playUpgradeReady?.();
       this.refreshUpgradeOptions();
@@ -1798,6 +2231,10 @@ export class GameEngine {
     this.score += CAMPAIGN_COMPLETION_SCORE_BONUS;
     this.runStage = 'campaign_victory';
     this.state = 'finale';
+    if (this.campaignSave) {
+      this.campaignSave.completed = true;
+      this.retryCampaignSave();
+    }
     this.nextLevelDelayMs = 0;
     const profile = this.getPersistentProfile();
     profile.campaign.completions += 1;
@@ -2004,6 +2441,7 @@ export class GameEngine {
     return {
       charges: this.upgradeDraftCharges ?? 0,
       level: this.upgradeDraftLevel ?? this.level,
+      firstGuide: this.firstUpgradeGuideOpen === true,
       options: [...(this.upgradeDraft ?? [])]
     };
   }
@@ -2096,7 +2534,7 @@ export class GameEngine {
       this.setMessage(feedback, 1200);
       if (Number.isFinite(this.upgradeDraftCharges)) {
         this.upgradeDraftCharges = Math.max(0, this.upgradeDraftCharges - 1);
-        this.upgradeDraft = createUpgradeDraft(this.level + 1, this.progression);
+        if (!this.firstUpgradeGuideOpen) this.upgradeDraft = createUpgradeDraft(this.level + 1, this.progression);
       }
       this.audio?.playUpgrade?.();
     }
@@ -2145,12 +2583,13 @@ export class GameEngine {
   }
 
   refreshUpgradeOptions() {
+    if (this.quickRun) return;
     this.syncActiveWeaponProgression();
     const weaponUpgrade = this.getWeaponUpgradeState();
     this.ui.updateUpgradeOptions(
       this.gems,
       this.progression,
-      weaponUpgrade,
+      this.firstUpgradeGuideOpen ? null : weaponUpgrade,
       this.getUpgradeDraftState()
     );
     const readiness = this.getUpgradeReadiness(weaponUpgrade);
@@ -2249,10 +2688,29 @@ export class GameEngine {
     return evolution ? { ...base, name: evolution.name, color: evolution.color } : base;
   }
 
-  getUpgradeReadiness(weaponUpgrade = this.getWeaponUpgradeState()) {
+  getUpgradeReadiness(weaponUpgrade) {
+    if (this.quickRun) return { draftCharges: 0, forgeReady: false };
+    let forgeReady;
+    if (weaponUpgrade !== undefined) {
+      forgeReady = isWeaponActionReady(weaponUpgrade, this.gems ?? {});
+    } else {
+      // The HUD needs eligibility, not weapon statistics, route copy or mastery cards.
+      const id = this.activeWeaponId;
+      const level = this.weaponLevels[id];
+      const evolution = this.weaponEvolutions[id];
+      const mastery = this.weaponMasteries?.[id];
+      const definition = UPGRADE_DEFINITIONS.weapon;
+      const canForge = level < definition.maxLevel && (this.gems.ultimate ?? 0) >= definition.costs[level - 1];
+      if (evolution && !mastery) {
+        forgeReady = WEAPON_MASTERIES.some((item) => (this.gems.advanced ?? 0) >= item.cost);
+      } else {
+        const canEvolve = !evolution && tryEvolveWeapon(id, Math.min(level + 1, definition.maxLevel), this.catalysts);
+        forgeReady = Boolean(canForge || (canEvolve && level >= definition.maxLevel));
+      }
+    }
     return {
       draftCharges: this.upgradeDraftCharges ?? 0,
-      forgeReady: isWeaponActionReady(weaponUpgrade, this.gems ?? {})
+      forgeReady
     };
   }
 
@@ -2413,6 +2871,33 @@ export class GameEngine {
       return null;
     }
 
+    this.syncQuickPlayTime();
+    this.experience?.endRun(['quick_victory', 'campaign_victory', 'hidden_victory'].includes(this.runStage) ? 'victory' : 'death',
+      tutorialBlocksCombat(this.tutorial) ? 0 : this.quickRun?.stage ?? this.level, this.nowMonotonic());
+    if (this.quickRun) {
+      this.runRecorded = true;
+      if (this.quickRun.challenge) {
+        this.dailyResult = saveDailyResult(this.storage, this.dailyRecords, this.quickRun.challenge,
+          { score: this.score, completed: this.runStage === 'quick_victory' });
+        this.dailyRecords = this.dailyResult.state;
+        this.dailySaveFailed = !this.dailyResult.saved;
+        this.refreshKeepsakes(undefined, true);
+        return { mode: 'quick', challenge: { ...this.quickRun.challenge }, score: this.score, outcome: this.runStage };
+      }
+      this.quickProgress.bestScore = Math.max(this.quickProgress.bestScore, this.score);
+      this.quickProgress.runs += 1;
+      if (this.runStage === 'quick_victory') this.quickProgress.completions += 1;
+      this.saveQuickProgress();
+      this.refreshKeepsakes(undefined, true);
+      return { mode: 'quick', score: this.score, outcome: this.runStage };
+    }
+
+    if (this.resumedCampaign) {
+      this.runRecorded = true;
+      this.persistCollectionProfile();
+      return { mode: 'normal', score: this.score, ranked: false, outcome: this.runStage };
+    }
+
     const entry = {
       name: sanitizePlayerName(this.currentPlayerName),
       build: this.getLeaderboardBuildLabel(),
@@ -2426,101 +2911,200 @@ export class GameEngine {
         : this.runStage === 'campaign_victory'
           ? 'campaign_victory'
           : this.runStage === 'hidden_trial_failed' ? 'hidden_trial_failed' : 'gameover',
-      createdAt: Date.now()
+      createdAt: Date.now(),
+      ruleVersion: RANKING_RULE_VERSION
     };
     const profile = this.getPersistentProfile();
     recordLongTermRun(profile, entry);
     this.persistCollectionProfile();
     this.ui?.updateLongTermChallenges?.(this.getLongTermState());
-    const entries = [entry, ...this.getSavedLeaderboard()]
-      .sort((a, b) => b.score - a.score)
-      .slice(0, PLAYER_LEADERBOARD_LIMIT);
+    const entries = trimLeaderboardArchive([entry, ...this.getSavedLeaderboard()], PLAYER_LEADERBOARD_LIMIT);
     this.savedLeaderboard = entries;
-    writeSavedLeaderboard(this.storage, entries);
-    this.ui?.updateStartLeaderboard?.(entries, 'local');
-    if (this.leaderboardClient) {
-      this.pendingLeaderboardSubmission = this.submitLeaderboardEntry(entry)
-        .then((result) => {
-          this.sharedLeaderboard = Array.isArray(result.entries) ? result.entries : [];
-          this.leaderboardSource = 'shared';
-          this.leaderboardMeta = result;
-          this.ui?.updateStartLeaderboard?.(this.sharedLeaderboard, 'shared', result);
-          return result;
-        })
-        .catch(() => {
-          this.leaderboardSource = 'local';
-          this.leaderboardMeta = null;
-          this.ui?.updateStartLeaderboard?.(entries, 'local');
-          return null;
-        });
-    }
+    const ticket = this.leaderboardRun ?? (this.leaderboardRunStatus === 'pending' ? this.pendingLeaderboardRun : null);
+    this.resultSequence = (this.resultSequence ?? 0) + 1;
+    this.leaderboardResult = {
+      id: this.resultSequence,
+      entry: Object.freeze({ ...entry }),
+      ticket,
+      uploadEntry: null,
+      payload: null,
+      localSaved: writeSavedLeaderboard(this.storage, entries, entry),
+      uploadStatus: this.leaderboardClient?.submit && (!this.leaderboardClient.startRun || ticket) ? 'idle' : 'unavailable'
+    };
+    if (this.leaderboardSource !== 'shared') this.showLocalLeaderboard();
     this.runRecorded = true;
     return entry;
   }
 
+  retryLocalResultSave() {
+    if (!this.leaderboardResult) return false;
+    this.leaderboardResult.localSaved = writeSavedLeaderboard(this.storage, this.getSavedLeaderboard(), this.leaderboardResult.entry);
+    return this.leaderboardResult.localSaved;
+  }
+
+  confirmLeaderboardSubmission({ name, resultId } = {}) {
+    const run = this.leaderboardResult;
+    if (!run || run.id !== resultId) return null;
+    if (run.uploadStatus === 'submitting') return this.pendingLeaderboardSubmission;
+    if (run.uploadStatus !== 'idle' || run.uploadEntry) return null;
+    // Capture the chosen public name before waiting for a ticket or response.
+    // The local record remains unchanged, and uncertain retries reuse this entry.
+    run.uploadEntry = Object.freeze({ ...run.entry, name: sanitizePlayerName(name) });
+    return this.retryLeaderboardSubmission(resultId);
+  }
+
+  retryLeaderboardSubmission(resultId = this.leaderboardResult?.id) {
+    const run = this.leaderboardResult;
+    if (!run || run.id !== resultId || !run.uploadEntry || !['idle', 'failed', 'submitting'].includes(run.uploadStatus)) return null;
+    if (run.uploadStatus === 'submitting') return this.pendingLeaderboardSubmission;
+    run.uploadStatus = 'submitting';
+    this.leaderboardRunStatus = 'submitting';
+    // Capture this run before any await. Restarting must never change its ticket,
+    // score or build, and retries must not award progression a second time.
+    const submission = this.submitLeaderboardEntry(run)
+      .then((result) => {
+        if (this.leaderboardResult !== run) return result;
+        run.uploadStatus = 'submitted';
+        this.leaderboardRunStatus = 'submitted';
+        if (matchesLeaderboardSelection(run.entry, this.getLeaderboardSelection())) {
+          if (this.leaderboardBoard !== 'all_time') {
+            this.leaderboardLoadSequence += 1;
+            this.sharedLeaderboard = Array.isArray(result.entries) ? result.entries : [];
+            this.leaderboardSource = 'shared';
+            this.leaderboardMeta = { ...result, board: 'weekly', ...this.getLeaderboardSelection() };
+            this.ui?.updateStartLeaderboard?.(this.sharedLeaderboard, 'shared', this.leaderboardMeta);
+          } else if (this.leaderboardClient.load) this.refreshLeaderboard();
+        }
+        return result;
+      })
+      .catch((error) => {
+        if (this.leaderboardResult !== run) return null;
+        run.uploadStatus = error.code === 'NO_RUN_TICKET' ? 'unavailable'
+          : [400, 403, 409, 410, 422].includes(error.statusCode) ? 'rejected' : 'failed';
+        run.errorStatus = error.statusCode ?? null;
+        this.leaderboardRunStatus = 'local';
+        return null;
+      });
+    this.pendingLeaderboardSubmission = submission;
+    return submission;
+  }
+
   beginLeaderboardRun(mode = this.mode) {
-    if (!this.leaderboardClient?.startRun) {
+    if (this.resumedCampaign || mode === 'quick' || !this.leaderboardClient?.startRun) {
       this.leaderboardRun = null;
       this.pendingLeaderboardRun = null;
+      this.leaderboardRunStatus = this.resumedCampaign ? 'checkpoint' : 'local';
       return null;
     }
     const profile = this.getPersistentProfile();
     profile.deviceId ||= createDeviceId();
     writePersistentProfile(this.storage, profile);
-    this.pendingLeaderboardRun = this.leaderboardClient.startRun({
+    this.leaderboardRunStatus = 'pending';
+    const request = this.leaderboardClient.startRun({
       mode,
+      ruleVersion: RANKING_RULE_VERSION,
       deviceId: profile.deviceId
     }).then((ticket) => {
-      this.leaderboardRun = ticket;
+      if (this.pendingLeaderboardRun === request) {
+        this.leaderboardRun = ticket;
+        if (!this.runRecorded) this.leaderboardRunStatus = 'ready';
+        settleLeaderboardResultTicket(this.leaderboardResult, request, ticket);
+      }
       return ticket;
-    }).catch(() => {
-      this.leaderboardRun = null;
+    }).catch((error) => {
+      if (error?.statusCode === 429) this.experience?.rateLimited(mode);
+      if (this.pendingLeaderboardRun === request) {
+        this.leaderboardRun = null;
+        if (!this.runRecorded) this.leaderboardRunStatus = 'local';
+        settleLeaderboardResultTicket(this.leaderboardResult, request, null);
+      }
       return null;
     });
+    this.pendingLeaderboardRun = request;
     return this.pendingLeaderboardRun;
   }
 
-  async submitLeaderboardEntry(entry) {
-    if (!this.leaderboardClient?.submit) return null;
-    if (!this.leaderboardClient.startRun) return this.leaderboardClient.submit(entry);
-    const ticket = this.leaderboardRun ?? await this.pendingLeaderboardRun;
-    if (!ticket?.runId || !ticket?.challengeId) {
-      throw new Error('Leaderboard run ticket unavailable');
+  async submitLeaderboardEntry(run) {
+    if (!run?.uploadEntry) {
+      throw Object.assign(new Error('Leaderboard upload not confirmed'), { code: 'UPLOAD_NOT_CONFIRMED' });
     }
-    return this.leaderboardClient.submit({
-      ...entry,
-      runId: ticket.runId,
-      challengeId: ticket.challengeId
-    });
+    if (!run.payload) {
+      const ticket = await run.ticket;
+      if (this.leaderboardClient.startRun && (!ticket?.runId || !ticket?.challengeId)) {
+        throw Object.assign(new Error('Leaderboard run ticket unavailable'), { code: 'NO_RUN_TICKET' });
+      }
+      run.payload = Object.freeze({
+        ...run.uploadEntry,
+        ...(ticket ? { runId: ticket.runId, challengeId: ticket.challengeId } : {})
+      });
+    }
+    return this.leaderboardClient.submit(run.payload);
   }
 
   async refreshLeaderboard() {
-    if (!this.leaderboardClient) {
-      const localEntries = this.getSavedLeaderboard();
-      this.ui?.updateStartLeaderboard?.(localEntries, 'local');
-      return localEntries;
-    }
+    const sequence = ++this.leaderboardLoadSequence;
+    const selection = this.getLeaderboardSelection();
+    const board = this.leaderboardBoard;
+    if (!this.leaderboardClient?.load) return this.showLocalLeaderboard();
+    const sameBoard = this.leaderboardMeta?.board === board
+      && matchesLeaderboardSelection(this.leaderboardMeta, selection);
+    if (!sameBoard) this.sharedLeaderboard = [];
+    this.leaderboardSource = 'loading';
+    this.leaderboardMeta = { board, ...selection };
+    this.ui?.updateStartLeaderboard?.(this.sharedLeaderboard, 'loading', this.leaderboardMeta);
 
     try {
-      const result = await this.leaderboardClient.load(this.leaderboardBoard);
+      const result = await this.leaderboardClient.load(board, selection);
+      if (sequence !== this.leaderboardLoadSequence) return [];
       this.sharedLeaderboard = Array.isArray(result) ? result : result.entries;
       this.leaderboardSource = 'shared';
-      this.leaderboardMeta = Array.isArray(result) ? null : result;
+      this.leaderboardMeta = { ...(!Array.isArray(result) && result), board, ...selection };
       this.ui?.updateStartLeaderboard?.(this.sharedLeaderboard, 'shared', this.leaderboardMeta);
       this.ui?.updateLongTermChallenges?.(this.getLongTermState());
       return this.sharedLeaderboard;
     } catch {
-      this.leaderboardSource = 'local';
-      this.leaderboardMeta = null;
-      const localEntries = this.getSavedLeaderboard();
-      this.ui?.updateStartLeaderboard?.(localEntries, 'local');
-      return localEntries;
+      if (sequence !== this.leaderboardLoadSequence) return [];
+      return this.showLocalLeaderboard();
     }
   }
 
   setLeaderboardBoard(board) {
     this.leaderboardBoard = board === 'all_time' ? 'all_time' : 'weekly';
     return this.refreshLeaderboard();
+  }
+
+  getLeaderboardSelection() {
+    return { mode: this.leaderboardMode ?? 'normal', ruleVersion: this.leaderboardRuleVersion ?? RANKING_RULE_VERSION };
+  }
+
+  setLeaderboardSelection(selection) {
+    const normalized = normalizeLeaderboardSelection({ ...this.getLeaderboardSelection(), ...selection });
+    this.leaderboardMode = normalized.mode;
+    this.leaderboardRuleVersion = normalized.ruleVersion;
+    return this.refreshLeaderboard();
+  }
+
+  getLocalBoardEntries() {
+    const entries = this.getSavedLeaderboard().map((entry) => ({
+      ...entry,
+      challengeId: getWeeklyChallenge(entry.createdAt).id,
+      rankScore: calculateWeeklyRankScore(entry)
+    }));
+    return sortLeaderboardEntries(entries, this.leaderboardBoard, getWeeklyChallenge().id, this.getLeaderboardSelection());
+  }
+
+  showLocalLeaderboard() {
+    this.leaderboardLoadSequence += 1;
+    this.leaderboardSource = 'local';
+    this.leaderboardMeta = { board: this.leaderboardBoard, ...this.getLeaderboardSelection() };
+    const entries = this.getLocalBoardEntries();
+    this.ui?.updateStartLeaderboard?.(entries, 'local', this.leaderboardMeta);
+    return entries;
+  }
+
+  getRunPersonalBest() {
+    return this.getSavedLeaderboard().filter((entry) => matchesLeaderboardSelection(entry, { mode: this.mode, ruleVersion: RANKING_RULE_VERSION }))
+      .reduce((best, entry) => Math.max(best, entry.score), 0);
   }
 
   getLongTermState() {
@@ -2549,7 +3133,7 @@ export class GameEngine {
   }
 
   getLeaderboardEntries() {
-    return this.sharedLeaderboard?.length ? this.sharedLeaderboard : this.getSavedLeaderboard();
+    return this.leaderboardSource === 'shared' ? this.sharedLeaderboard : this.getLocalBoardEntries();
   }
 
   getSavedLeaderboard() {
@@ -2592,8 +3176,22 @@ export class GameEngine {
       mode: this.mode,
       state: this.state,
       runStage: this.runStage,
+      quickRun: this.quickRun ? { stage: this.quickRun.stage, totalStages: 4, score: this.score,
+        challenge: this.quickRun.challenge ? { ...this.quickRun.challenge } : null, ...getQuickStageProgress(this.quickRun) } : null,
+      leaderboardRunStatus: this.quickRun ? null : this.leaderboardRunStatus,
+      leaderboardResult: this.leaderboardResult ? {
+        id: this.leaderboardResult.id,
+        publicName: this.leaderboardResult.uploadEntry?.name ?? this.leaderboardResult.entry.name,
+        canSubmit: this.leaderboardResult.uploadStatus === 'idle' && !this.leaderboardResult.uploadEntry,
+        localSaved: this.leaderboardResult.localSaved,
+        uploadStatus: this.leaderboardResult.uploadStatus,
+        errorStatus: this.leaderboardResult.errorStatus,
+        canRetry: this.leaderboardResult.uploadStatus === 'failed'
+      } : null,
+      nextSceneLevel: this.quickRun ? QUICK_STAGE_LEVELS[this.quickRun.stage] ?? this.level : this.level + 1,
+      tutorial: this.areGameplayControlsEnabled() ? getTutorialView(this.tutorial) : null,
       level: this.level,
-      levelLabel: this.runStage === 'hidden_trial'
+      levelLabel: this.quickRun ? `${this.quickRun.stage}/4` : this.runStage === 'hidden_trial'
         ? `试炼 ${this.hiddenTrialRun?.stage ?? 1}/${HIDDEN_TRIAL_STAGE_COUNT}`
         : String(this.level),
       score: this.score,
@@ -2631,6 +3229,8 @@ export class GameEngine {
       impact: { ...this.screenImpact },
       armory: (options.includeArmory || this.armoryOpen) ? this.getArmoryState() : null,
       presentation: {
+        ...this.visualSettings,
+        settingsSaved: !this.visualSettingsSaveFailed,
         cinematic: this.presentationMode,
         compactHud: this.presentationMode,
         focusLabel: this.presentationMode ? 'CLIP' : 'PLAY'
@@ -2638,9 +3238,7 @@ export class GameEngine {
       audio: {
         musicEnabled: this.musicEnabled
       },
-      controls: {
-        enabled: this.areGameplayControlsEnabled()
-      },
+      controls: this.getMobileControlState(),
       lootReveal: this.lootReveals.at(-1) ?? null,
       hiddenTrial: this.hiddenTrialRun ? { ...this.hiddenTrialRun } : null,
       upgradeReadiness: this.getUpgradeReadiness(),
@@ -2648,6 +3246,12 @@ export class GameEngine {
       messagePriorityMs: this.messagePriorityMs
     };
   }
+}
+
+function settleLeaderboardResultTicket(result, request, ticket) {
+  if (result?.ticket !== request || result.uploadStatus !== 'idle') return;
+  result.ticket = ticket;
+  if (!ticket?.runId || !ticket?.challengeId) result.uploadStatus = 'unavailable';
 }
 
 function isWeaponActionReady(weapon, gems) {
@@ -2722,7 +3326,9 @@ function createPersistentProfile() {
     memoryFragments: [],
     discoveredMasteries: [],
     settings: {
-      musicEnabled: true
+      musicEnabled: true,
+      oneHandEnabled: false,
+      ...normalizeVisualSettings()
     }
   };
 }
@@ -2870,6 +3476,8 @@ function readPersistentProfile(storage) {
       ? [...new Set(parsed.discoveredMasteries.filter((entry) => typeof entry === 'string'))]
       : [];
     profile.settings.musicEnabled = parsed.settings?.musicEnabled !== false;
+    profile.settings.oneHandEnabled = parsed.settings?.oneHandEnabled === true;
+    Object.assign(profile.settings, normalizeVisualSettings(parsed.settings));
     return profile;
   } catch {
     return profile;
@@ -2901,13 +3509,15 @@ function createDeviceId() {
 
 function writePersistentProfile(storage, profile) {
   if (!storage?.setItem) {
-    return;
+    return false;
   }
 
   try {
     storage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
+    return true;
   } catch {
     // 浏览器隐私模式下保留本局状态，持久收藏退化为内存数据。
+    return false;
   }
 }
 
@@ -2917,11 +3527,12 @@ function readSavedLeaderboard(storage) {
   }
 
   try {
-    const parsed = JSON.parse(storage.getItem(LOCAL_LEADERBOARD_KEY) ?? '[]');
+    const stored = JSON.parse(storage.getItem(LOCAL_LEADERBOARD_KEY) ?? '[]');
+    const parsed = Array.isArray(stored) ? stored : stored?.entries;
     if (!Array.isArray(parsed)) {
       return [];
     }
-    return parsed
+    const entries = parsed
       .filter((entry) => Number.isFinite(entry?.score))
       .map((entry) => ({
         name: sanitizePlayerName(entry.name),
@@ -2929,26 +3540,28 @@ function readSavedLeaderboard(storage) {
         score: Math.round(entry.score),
         level: Number.isFinite(entry.level) ? entry.level : 1,
         mode: entry.mode === 'survival' ? 'survival' : 'normal',
+        ruleVersion: entry.ruleVersion ?? LEGACY_RULE_VERSION,
         maxCombo: Number.isFinite(entry.maxCombo) ? entry.maxCombo : 0,
         perfectDodges: Number.isFinite(entry.perfectDodges) ? entry.perfectDodges : 0,
         createdAt: Number.isFinite(entry.createdAt) ? entry.createdAt : 0
-      }))
-      .sort((a, b) => b.score - a.score)
-      .slice(0, PLAYER_LEADERBOARD_LIMIT);
+      }));
+    return trimLeaderboardArchive(entries, PLAYER_LEADERBOARD_LIMIT);
   } catch {
     return [];
   }
 }
 
-function writeSavedLeaderboard(storage, entries) {
+function writeSavedLeaderboard(storage, entries, lastEntry) {
   if (!storage?.setItem) {
-    return;
+    return false;
   }
 
   try {
-    storage.setItem(LOCAL_LEADERBOARD_KEY, JSON.stringify(entries));
+    storage.setItem(LOCAL_LEADERBOARD_KEY, JSON.stringify({ version: 2, entries, lastEntry }));
+    return true;
   } catch {
     // 浏览器隐私模式或嵌入环境可能禁止 localStorage，榜单退化为本局展示。
+    return false;
   }
 }
 

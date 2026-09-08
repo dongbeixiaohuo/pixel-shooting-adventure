@@ -19,7 +19,7 @@ import { InputManager } from '../js/game/input-manager.js';
 import { createPlayerAttackState } from '../js/game/player-attack-system.js';
 import { ParticleSystem } from '../js/game/particle-system.js';
 import { Renderer } from '../js/game/renderer.js';
-import { UIController } from '../js/game/ui-controller.js';
+import { createUiControllerFixture } from './helpers/ui-controller-fixture.mjs';
 import { updateProjectiles } from '../js/game/motion-system.js';
 import { HostileAttackDirector } from '../js/game/hostile-attack-system.js';
 import { WORLD } from '../js/game/world-data.js';
@@ -311,7 +311,7 @@ test('stationary shot advances authored attack elapsed time through its action p
 test('stationary shot advances player projectiles and world time together', () => {
   const engine = makePersistentGameEngine(createMemoryStorage());
   engine.start('normal', '测试猎手');
-  engine.enemies = [];
+  // Keep the encounter alive: a cleared first wave now correctly removes lingering shots for its safe guide.
   engine.fireClockMs = 1000;
   engine.tryShoot();
   const startX = engine.playerProjectiles[0].x;
@@ -1428,7 +1428,7 @@ test('upgrade panel renders both mastery choices with their irreversible cost', 
   engine.weaponMasteries = {};
   engine.catalysts = ['attack_core'];
 
-  const ui = Object.create(UIController.prototype);
+  const ui = createUiControllerFixture();
   ui.refs = { upgradeOptions: { innerHTML: '' } };
   ui.updateUpgradeOptions(
     { normal: 0, ultimate: 0, advanced: 2, shield: 0, relic: 0 },
@@ -1454,6 +1454,7 @@ test('armory state exposes unlocked, locked, rarity, and leaderboard build data'
   engine.combo = { maxCombo: 17 };
   engine.perfectDodges = 3;
   engine.hiddenRift = { opened: false, progress: 2, requiredRelics: 3, pity: 1, rarePityLimit: 4 };
+  engine.leaderboardSource = 'shared';
   engine.sharedLeaderboard = [
     { name: '夜航者', build: '奇点莲 / 稳态回路', score: 2600, buildCode: 'PRISM-1122AABB' },
     { name: '时零', build: '末秒炮 / 极限过载', score: 2200, buildCode: 'PRISM-3344CCDD' }
@@ -1552,7 +1553,7 @@ test('mobile armory stacks weapon level metadata to prevent single-character wra
 
 test('opening the armory resets its scroll position to the catalog header', () => {
   const toggles = [];
-  const ui = Object.create(UIController.prototype);
+  const ui = createUiControllerFixture();
   ui.refs = {
     armoryPanel: {
       scrollTop: 2300,
@@ -1581,7 +1582,7 @@ test('start menu contains player name entry public boards and long-term challeng
 });
 
 test('shared leaderboard UI exposes build codes for copy and discussion', () => {
-  const ui = Object.create(UIController.prototype);
+  const ui = createUiControllerFixture();
   ui.refs = {
     startLeaderboard: { innerHTML: '' },
     startLeaderboardTitle: { textContent: '' },
@@ -1698,7 +1699,7 @@ test('game over records the current build into persistent local leaderboard entr
   engine.perfectDodges = 4;
 
   const entry = engine.recordRunResult();
-  const saved = JSON.parse(storage.getItem('prism-era-build-leaderboard-v1'));
+  const saved = JSON.parse(storage.getItem('prism-era-build-leaderboard-v1')).entries;
 
   assert.equal(entry.score, 2222);
   assert.equal(saved[0].score, 2222);
@@ -1706,7 +1707,7 @@ test('game over records the current build into persistent local leaderboard entr
   assert.equal(engine.recordRunResult(), null);
 });
 
-test('game over also submits the finished build to the shared leaderboard', async () => {
+test('a player can explicitly submit the finished build to the shared leaderboard', async () => {
   const storage = createMemoryStorage();
   let submittedEntry = null;
   const engine = Object.create(GameEngine.prototype);
@@ -1735,6 +1736,8 @@ test('game over also submits the finished build to the shared leaderboard', asyn
   };
 
   engine.recordRunResult();
+  assert.equal(submittedEntry, null);
+  engine.confirmLeaderboardSubmission({ name: '时零', resultId: engine.leaderboardResult.id });
   await engine.pendingLeaderboardSubmission;
 
   assert.equal(submittedEntry.name, '时零');
@@ -1807,18 +1810,20 @@ test('local leaderboard build labels include earned combo highlights', () => {
   engine.perfectDodges = 5;
 
   const entry = engine.recordRunResult();
-  const saved = JSON.parse(storage.getItem('prism-era-build-leaderboard-v1'));
+  const saved = JSON.parse(storage.getItem('prism-era-build-leaderboard-v1')).entries;
 
   assert.match(entry.build, /隐藏裂变链/);
   assert.match(saved[0].build, /隐藏裂变链/);
 });
 
-test('local leaderboard stores the entered player name and keeps top ten by score', () => {
+test('local leaderboard stores the entered player name and keeps top ten within one mode and version', () => {
   const storage = createMemoryStorage();
   storage.setItem('prism-era-build-leaderboard-v1', JSON.stringify(
     Array.from({ length: 11 }, (_, index) => ({
       name: `玩家${index}`,
       build: `历史构筑 ${index}`,
+      ruleVersion: 'ranked-v2',
+      mode: 'survival',
       score: index * 100,
       level: index + 1,
       maxCombo: index,
@@ -1842,7 +1847,7 @@ test('local leaderboard stores the entered player name and keeps top ten by scor
   engine.perfectDodges = 4;
 
   const entry = engine.recordRunResult();
-  const saved = JSON.parse(storage.getItem('prism-era-build-leaderboard-v1'));
+  const saved = JSON.parse(storage.getItem('prism-era-build-leaderboard-v1')).entries;
 
   assert.equal(entry.name, '时零');
   assert.equal(saved.length, 10);
@@ -1906,7 +1911,7 @@ test('game engine records perfect dodge counter windows as combat feedback', () 
 });
 
 test('incoming damage drives authored hurt and death player visuals', () => {
-  const engine = Object.create(GameEngine.prototype);
+  const engine = makePersistentGameEngine(createMemoryStorage());
   engine.activeWeaponId = 'basic_knife';
   engine.player = {
     x: 100,
@@ -2530,6 +2535,7 @@ test('frames advance death visuals after game over but not while paused', () => 
   };
   engine.getSnapshot = () => ({ armory: null });
   engine.renderer = { render() {} };
+  engine.hostileAttackDirector = new HostileAttackDirector();
   engine.ui = {
     updateHud() {},
     updateDiagnostics() {}
@@ -2578,6 +2584,7 @@ test('hidden document frames skip game work while keeping the loop scheduled', (
     releaseVirtualControls() { workCalls += 1; },
     endFrame() { workCalls += 1; }
   };
+  engine.hostileAttackDirector = new HostileAttackDirector();
 
   const previousDocument = globalThis.document;
   const previousRequestAnimationFrame = globalThis.requestAnimationFrame;
@@ -2607,7 +2614,7 @@ test('hidden document frames skip game work while keeping the loop scheduled', (
 
 test('opening the start menu marks the shell so combat HUD noise can be hidden', () => {
   const toggles = [];
-  const ui = Object.create(UIController.prototype);
+  const ui = createUiControllerFixture();
   ui.refs = {
     menu: { classList: { toggle: (...args) => toggles.push(args) } },
     gameShell: { dataset: {} },
@@ -2738,9 +2745,9 @@ test('weapon reveal panel contains and updates an illustrated weapon stage', () 
 
   const panel = {
     style: { setProperty() {} },
-    classList: { remove() {} }
+    classList: { remove() {}, toggle() {} }
   };
-  const ui = Object.create(UIController.prototype);
+  const ui = createUiControllerFixture();
   ui.dismissedLootKeys = new Set();
   ui.visibleLootKey = null;
   ui.refs = {
@@ -3096,7 +3103,10 @@ test('world frames run enemy movement then director spawning then hostile motion
       cues.push({ counterKind, stage });
     }
   };
+  const realDirector = engine.hostileAttackDirector;
   engine.hostileAttackDirector = {
+    profileLookup: realDirector.profileLookup,
+    observePlayerStop: realDirector.observePlayerStop.bind(realDirector),
     setBossMode(value) {
       calls.push('boss-mode');
       assert.equal(value, false);
@@ -3199,7 +3209,10 @@ test('world frames defer new legacy shots while advancing existing legacy and ne
     getShootSignal: () => ({ down: false, pressed: false, released: false }),
     isAnyDown: () => false
   };
+  const realDirector = engine.hostileAttackDirector;
   engine.hostileAttackDirector = {
+    profileLookup: realDirector.profileLookup,
+    observePlayerStop: realDirector.observePlayerStop.bind(realDirector),
     setBossMode() {},
     update(frame) {
       frame.projectiles.push(newHostile);
@@ -3279,7 +3292,9 @@ test('frozen world frames do not advance the director or hostile entities', () =
     getShootSignal: () => ({ down: false, pressed: false, released: false }),
     isAnyDown: () => false
   };
+  const realDirector = engine.hostileAttackDirector;
   engine.hostileAttackDirector = {
+    observePlayerStop: realDirector.observePlayerStop.bind(realDirector),
     update() {
       updates += 1;
     }

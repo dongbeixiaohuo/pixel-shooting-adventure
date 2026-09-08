@@ -263,6 +263,12 @@ export class WebAudioAssetPlayer {
     this.buses = new Map();
     this.activeVoices = [];
     this.loadPromise = null;
+    this.clock = options.clock ?? (() => Date.now());
+    this.manifestRetryAt = 0;
+    this.cueLoads = new Map();
+    this.cueRetryAt = new Map();
+    this.cueQueue = [];
+    this.activeLoads = 0;
     this.desiredMusic = null;
     this.musicVoice = null;
     this.musicEnabled = true;
@@ -274,36 +280,110 @@ export class WebAudioAssetPlayer {
     if (!this.context) return false;
     this.context.resume?.();
     this.createMixGraph();
-    if (!this.loadPromise) {
-      this.loadPromise = this.load()
-        .then((loaded) => {
-          if (loaded) this.syncMusic();
-          return loaded;
-        })
-        .catch(() => false);
-    }
+    this.ensureManifest().then((loaded) => { if (loaded) this.syncMusic(); });
     return true;
+  }
+
+  ensureManifest() {
+    if (this.manifest) return Promise.resolve(true);
+    if (this.loadPromise) return this.loadPromise;
+    if (this.clock() < this.manifestRetryAt) return Promise.resolve(false);
+    this.loadPromise = this.load().catch(() => false).then((loaded) => {
+      if (!loaded) this.manifestRetryAt = this.clock() + 5000;
+      return loaded;
+    }).finally(() => { this.loadPromise = null; });
+    return this.loadPromise;
   }
 
   async load() {
     if (!this.fetchFn || !this.context?.decodeAudioData) return false;
-    const manifestResponse = await this.fetchFn('assets/audio/manifest.json');
-    if (!manifestResponse.ok) return false;
-    this.manifest = await manifestResponse.json();
-    await Promise.all(Object.entries(this.manifest.cues).map(async ([key, entry]) => {
-      const response = await this.fetchFn(`assets/audio/${entry.path}`);
-      if (!response.ok) return;
-      const buffer = await this.context.decodeAudioData(await response.arrayBuffer());
-      this.buffers.set(key, buffer);
-      if (this.desiredMusic?.key === key) this.syncMusic();
-    }));
+    const manifest = await this.fetchResource('assets/audio/manifest.json', 'json');
+    if (!manifest?.cues || typeof manifest.cues !== 'object') return false;
+    this.manifest = manifest;
     return true;
+  }
+
+  async fetchResource(url, format, controller = new AbortController()) {
+    const timer = setTimeout(() => controller.abort(), 10000);
+    try {
+      const response = await this.fetchFn(url, { signal: controller.signal });
+      if (!response.ok) throw new Error('Audio asset unavailable');
+      return await response[format]();
+    } finally { clearTimeout(timer); }
+  }
+
+  ensureCue(key) {
+    if (this.buffers.has(key)) return Promise.resolve(true);
+    if (this.cueLoads.has(key)) return this.cueLoads.get(key).promise;
+    if (!this.context || !this.isCueNeeded(key) || this.clock() < (this.cueRetryAt.get(key) ?? 0)) return Promise.resolve(false);
+    const task = { key, controller: new AbortController(), cancelled: false, resolve: null };
+    task.promise = (async () => {
+      if (!await this.ensureManifest()) return false;
+      const entry = this.manifest.cues[key];
+      if (!entry?.path || task.cancelled || !this.isCueNeeded(key)) return false;
+      return new Promise((resolve) => {
+        Object.assign(task, { entry, resolve });
+        this.cueQueue.push(task);
+        this.pumpCueQueue();
+      });
+    })().finally(() => {
+      if (this.cueLoads.get(key) === task) this.cueLoads.delete(key);
+    });
+    this.cueLoads.set(key, task);
+    return task.promise;
+  }
+
+  isCueNeeded(key) {
+    return typeof key !== 'string' || !key.startsWith('music:')
+      || (this.musicEnabled && this.desiredMusic?.key === key);
+  }
+
+  discardObsoleteMusicLoads() {
+    for (const [key, task] of this.cueLoads) {
+      if (this.isCueNeeded(key)) continue;
+      task.cancelled = true;
+      task.controller.abort();
+      task.resolve?.(false);
+      this.cueLoads.delete(key);
+    }
+    this.cueQueue = this.cueQueue.filter((task) => !task.cancelled);
+  }
+
+  pumpCueQueue() {
+    while (this.activeLoads < 3 && this.cueQueue.length > 0) {
+      const task = this.cueQueue.shift();
+      const { key, entry, resolve } = task;
+      if (task.cancelled || !this.isCueNeeded(key)) { resolve(false); continue; }
+      this.activeLoads += 1;
+      this.fetchResource(`assets/audio/${entry.path}`, 'arrayBuffer', task.controller)
+        .then((bytes) => task.cancelled ? null : this.context.decodeAudioData(bytes))
+        .then((buffer) => {
+          // Native decoding cannot be interrupted; discard a late result, and
+          // keep the slot occupied until it really finishes (still at most 3).
+          if (task.cancelled || !buffer) { resolve(false); return; }
+          this.buffers.set(key, buffer);
+          this.cueRetryAt.delete(key);
+          if (this.desiredMusic?.key === key) this.syncMusic();
+          resolve(true);
+        }).catch(() => {
+          if (!task.cancelled) this.cueRetryAt.set(key, this.clock() + 5000);
+          resolve(false);
+        }).finally(() => {
+          this.activeLoads -= 1;
+          this.pumpCueQueue();
+        });
+    }
   }
 
   play(key, options = {}) {
     const buffer = this.buffers.get(key);
     const entry = this.manifest?.cues?.[key];
-    if (!buffer || !entry || !this.context?.createBufferSource) return false;
+    if (!buffer) {
+      // Never replay a stale hit after downloading: synthesize this one, cache the next.
+      this.ensureCue(key);
+      return false;
+    }
+    if (!entry || !this.context?.createBufferSource) return false;
 
     while (this.activeVoices.length >= 8) this.activeVoices.shift()?.stop?.();
     const source = this.context.createBufferSource();
@@ -323,6 +403,7 @@ export class WebAudioAssetPlayer {
 
   setMusic(key, options = {}) {
     this.desiredMusic = key ? { key, options } : null;
+    this.discardObsoleteMusicLoads();
     if (!this.context) return false;
     if (!key) {
       this.fadeOutMusic(options.fadeMs ?? 350);
@@ -333,6 +414,7 @@ export class WebAudioAssetPlayer {
 
   setMusicEnabled(enabled) {
     this.musicEnabled = Boolean(enabled);
+    this.discardObsoleteMusicLoads();
     if (this.musicEnabled) this.syncMusic();
     this.applyMusicLevel(220);
   }
@@ -358,10 +440,13 @@ export class WebAudioAssetPlayer {
 
   syncMusic() {
     const request = this.desiredMusic;
-    if (!request || !this.context?.createBufferSource || !this.context?.createGain) return false;
+    if (!this.musicEnabled || !request || !this.context?.createBufferSource || !this.context?.createGain) return false;
     const buffer = this.buffers.get(request.key);
     const entry = this.manifest?.cues?.[request.key];
-    if (!buffer || !entry) return false;
+    if (!buffer || !entry) {
+      this.ensureCue(request.key);
+      return false;
+    }
 
     if (this.musicVoice?.key === request.key) {
       this.applyMusicLevel(request.options.fadeMs ?? 240);

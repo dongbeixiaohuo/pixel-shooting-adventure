@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <base href="/">
+  <title>短局攻击隔离验收</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .fixture-controls { position: fixed; bottom: 8px; left: 8px; right: 8px; z-index: 80; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; background: #07131f; color: #fff; font: 14px/1.5 sans-serif; }
+    .fixture-controls label { flex: 1 1 100%; }
+    .fixture-controls select, .fixture-controls button { min-height: 40px; font: inherit; }
+  </style>
+</head>
+<body>
+  <nav class="fixture-controls" aria-label="隔离攻击验收">
+    <label for="scenario">隔离攻击展示，不是实战记录；不写入存档或公网榜</label>
+    <select id="scenario">
+      <option value="dodge">第一波：冲刺预警</option>
+      <option value="parry">第二波：空心弹预警</option>
+      <option value="wall">第三波：弹墙缺口</option>
+      <option value="cross">Boss：十字光束预警</option>
+      <option value="combo">Boss：双招分别预警</option>
+    </select>
+    <button id="step" type="button">推进 0.25 秒世界时间</button>
+    <output id="fixtureReadback" aria-live="polite"></output>
+  </nav>
+  <script type="module" src="/tests/browser-fixtures/quick-combat.js"></script>
+</body>
+</html>

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { getWeaponStats } from '../js/core/weapon-system.js';
 import { GameEngine } from '../js/game/game-engine.js';
-import { UIController } from '../js/game/ui-controller.js';
+import { createUiControllerFixture } from './helpers/ui-controller-fixture.mjs';
 import {
   LONG_TERM_CHALLENGES,
   claimLongTermChallenge,
@@ -122,7 +122,7 @@ test('legacy profiles receive safe long-term defaults', () => {
 });
 
 test('long-term challenge UI distinguishes progress claimable and claimed rewards', () => {
-  const ui = Object.create(UIController.prototype);
+  const ui = createUiControllerFixture();
   ui.refs = {
     longTermCoreCount: { textContent: '' },
     longTermChallenges: { innerHTML: '' }
@@ -192,6 +192,7 @@ test('game engine attaches the server run ticket to the finished public score', 
   engine.level = 8;
   engine.score = 3200;
   engine.recordRunResult();
+  engine.confirmLeaderboardSubmission({ name: '公网猎手', resultId: engine.leaderboardResult.id });
   await engine.pendingLeaderboardSubmission;
 
   assert.equal(startedRun.mode, 'normal');

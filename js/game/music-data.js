@@ -73,7 +73,8 @@ export const MUSIC_TRACKS = Object.freeze(Object.fromEntries(
 
 export const MUSIC_TRACK_LIST = Object.freeze([...TRACK_DEFINITIONS]);
 
-export function getMusicKeyForScene({ state = 'menu', level = 1, boss = null } = {}) {
+export function getMusicKeyForScene({ state = 'menu', runStage = null, level = 1, boss = null } = {}) {
+  if (runStage === 'quick_victory') return MUSIC_TRACKS.menu.key;
   if (state === 'gameover') return MUSIC_TRACKS.defeat.key;
   if (state !== 'playing') return MUSIC_TRACKS.menu.key;
   if (boss) return MUSIC_TRACKS.boss.key;

@@ -10,6 +10,8 @@ import {
   validateHostileAttackVocabulary
 } from './hostile-attack-data.js';
 import { clamp, normalize } from '../core/math.js';
+import { beamSegments } from './hostile-beam-geometry.js';
+import { wallSpawnGeometry, wallCollisionShapes, wallEntryCue } from './hostile-wall-geometry.js';
 
 const ATTACK_PRIMITIVES = new Set(Object.values(ATTACK_PRIMITIVE));
 const COUNTER_KINDS = new Set(Object.values(COUNTER_KIND));
@@ -29,8 +31,15 @@ const authoredTargetSelectionByPoint = new WeakMap();
 const boundTargetByHostileEntity = new WeakMap();
 const castActionTargetsByState = new WeakMap();
 const orderedTagProvidersByState = new WeakMap();
+// Replay data belongs to one attack-state lifetime. Weak ownership keeps it out of
+// serialized state and makes clear/reset state replacement discard old recordings.
+const recordedPathByState = new WeakMap();
+const releasedRouteTargetsByState = new WeakMap();
 const relatedProjectilesByHostileEntity = new WeakMap();
 const cadenceSourcesByBroadcast = new WeakMap();
+const boundWallByCharge = new WeakMap();
+const pushedWallMotion = new WeakMap();
+const FOLLOW_WALL_CROSSING_CLEARANCE = 40;
 const NEAREST_ALLY_ATTACHMENT_KINDS = new Set(['tether', 'spore', 'broadcast']);
 
 export const MAX_HOSTILE_ATTACK_ENTITIES = 160;
@@ -53,13 +62,17 @@ export class HostileThreatBudget {
     this.limit = active ? THREAT_LIMITS.boss : THREAT_LIMITS.normal;
   }
 
-  reserve({ castId, cost, fullScreen = false }) {
+  reserve({ castId, cost, fullScreen = false, sourceId } = {}) {
     if (typeof castId !== 'string' || castId.length === 0) return false;
     if (!Number.isInteger(cost) || cost < 1 || cost > 4) return false;
     if (typeof fullScreen !== 'boolean') return false;
     if (this.reservations.has(castId)) return false;
     if (fullScreen && this.fullScreenCastId !== null) return false;
-    if (this.fullScreenCastId !== null && cost > 1) return false;
+    if (this.fullScreenCastId !== null && cost > 1) {
+      const fullScreenReservation = this.reservations.get(this.fullScreenCastId);
+      const hasOwner = typeof sourceId === 'string' && sourceId.length > 0;
+      if (!hasOwner || fullScreenReservation?.sourceId !== sourceId) return false;
+    }
 
     if (fullScreen) {
       for (const reservation of this.reservations.values()) {
@@ -69,7 +82,7 @@ export class HostileThreatBudget {
 
     if (this.reserved + cost > this.limit) return false;
 
-    this.reservations.set(castId, Object.freeze({ cost, fullScreen }));
+    this.reservations.set(castId, Object.freeze({ cost, fullScreen, sourceId }));
     this.reserved += cost;
     if (fullScreen) this.fullScreenCastId = castId;
     return true;
@@ -231,6 +244,21 @@ function selectorHistory(context) {
   }
 }
 
+function selectorStopHistory(context) {
+  try {
+    if (!Array.isArray(context?.stopHistory)) return [];
+    const points = [];
+    const start = Math.max(0, context.stopHistory.length - 3);
+    for (let index = start; index < context.stopHistory.length; index += 1) {
+      const point = context.stopHistory[index];
+      if (Number.isFinite(point?.x) && Number.isFinite(point?.y)) points.push(point);
+    }
+    return points;
+  } catch {
+    return [];
+  }
+}
+
 function selectNearestAlly(sources, source) {
   let selected = source;
   let bestDistance = Infinity;
@@ -252,15 +280,22 @@ function selectNearestAlly(sources, source) {
 }
 
 function selectLowestHealthAlly(sources, source) {
-  let selected = source;
-  let bestRatio = Number.isFinite(source?.health) && Number.isFinite(source?.maxHealth)
-    ? source.health / Math.max(1, source.maxHealth)
-    : 1;
-  if (!Array.isArray(sources)) return selected;
+  let selected = null;
+  let bestRatio = Infinity;
+  if (!Array.isArray(sources)) return null;
   try {
     for (const candidate of sources) {
-      if (candidate === source || !candidate || !Number.isFinite(candidate.health) || candidate.health <= 0) continue;
-      const ratio = candidate.health / Math.max(1, Number.isFinite(candidate.maxHealth) ? candidate.maxHealth : candidate.health);
+      if (candidate === source
+        || !candidate
+        || candidate.removed
+        || candidate.expired
+        || !Number.isFinite(candidate.health)
+        || !Number.isFinite(candidate.maxHealth)
+        || candidate.health <= 0
+        || candidate.maxHealth <= 0
+        || candidate.health >= candidate.maxHealth
+        || readFiniteEntityCenter(candidate) === null) continue;
+      const ratio = candidate.health / candidate.maxHealth;
       if (!Number.isFinite(ratio) || ratio >= bestRatio) continue;
       selected = candidate;
       bestRatio = ratio;
@@ -386,6 +421,19 @@ export function resolveAuthoredTarget(rule, context = {}) {
 }
 
 function resolveActionTargets(rule, context) {
+  if (rule === TARGET_RULE.LOWEST_HEALTH_ALLY) {
+    const ally = selectLowestHealthAlly(context.sources, context.source);
+    return ally ? [targetPointForEntity(ally, context.source)] : [];
+  }
+  if (rule === TARGET_RULE.STOP_HISTORY) {
+    const stops = selectorStopHistory(context);
+    const snapshot = finitePoint(context.state?.targetSnapshot, finiteCenter(context.player));
+    const points = stops.length > 0 ? stops : [snapshot];
+    if (Number.isInteger(context.params?.historyIndex)) {
+      return [{ ...(points[context.params.historyIndex] ?? points.at(-1)) }];
+    }
+    return points.map((point) => ({ ...point }));
+  }
   if (rule === TARGET_RULE.HISTORY_THREE_STOPS) {
     const history = selectorHistory(context);
     const snapshot = finitePoint(context.state?.targetSnapshot, finiteCenter(context.player));
@@ -571,6 +619,221 @@ function buildTelegraphs(
   return [common];
 }
 
+function isStagedStopHistoryAction(action) {
+  return action?.primitive === ATTACK_PRIMITIVE.AIMED
+    && action.params?.targetRule === TARGET_RULE.STOP_HISTORY;
+}
+
+function hasStagedStopHistoryTelegraphs(pattern) {
+  return pattern.actions.some(isStagedStopHistoryAction) && pattern.actions.every((action) =>
+    isStagedStopHistoryAction(action) || (action.primitive === ATTACK_PRIMITIVE.AIMED
+      && action.params?.targetRule === TARGET_RULE.SNAPSHOT && action.params?.lockAfterTelegraph === true));
+}
+
+function buildStagedStopHistoryTelegraphs(source, pattern, state) {
+  const castTargets = castActionTargetsByState.get(state);
+  const windupMs = castTargets?.windupMs ?? pattern.telegraphMs;
+  const elapsedMs = state.phase === 'release'
+    ? windupMs + state.elapsedMs
+    : state.elapsedMs;
+  const origin = getCenter(source);
+  const warnings = [];
+  pattern.actions.forEach((action, actionIndex) => {
+    if (state.firedActionIndexes.includes(actionIndex)) return;
+    if (state.phase === 'telegraph' && state.elapsedMs < action.atMs) return;
+    const target = actionTargetResolution(state, actionIndex)?.lockedTargets?.[0]
+      ?? state.targetSnapshot;
+    if (!Number.isFinite(target?.x) || !Number.isFinite(target?.y)) return;
+    warnings.push({
+      kind: 'line', counterKind: action.counterKind, color: pattern.telegraph?.color,
+      actionIndex, ageMs: Math.min(windupMs, Math.max(0, elapsedMs - action.atMs)),
+      chargeMs: windupMs, width: 2,
+      x1: origin.x, y1: origin.y, x2: target.x, y2: target.y,
+      targetSnapshot: { x: target.x, y: target.y }
+    });
+  });
+  return warnings;
+}
+
+function buildCastTelegraphs(source, pattern, frame, state) {
+  if (hasStagedStopHistoryTelegraphs(pattern)) {
+    return buildStagedStopHistoryTelegraphs(source, pattern, state);
+  }
+  const hasBeam = pattern.actions.some((action) => action.primitive === ATTACK_PRIMITIVE.BEAM);
+  const first = pattern.actions[0];
+  // A compound pattern's wall label must not invent a safe gap for curved bullets.
+  const primaryPattern = pattern.telegraph?.kind === 'wall'
+    && first.primitive !== ATTACK_PRIMITIVE.WALL
+    ? { ...pattern, telegraph: { ...pattern.telegraph, kind: first.params.telegraphKind ?? 'line' } }
+    : pattern;
+  const warnings = first.primitive === ATTACK_PRIMITIVE.BEAM || hasDynamicSpatialPreview(first) ? [] : buildTelegraphs(
+    source, primaryPattern, resolveTelegraphTarget(source, pattern, frame, state),
+    pattern.telegraphMs, actionTargetResolution(state, 0)?.wallGapCenter
+  );
+  if (!hasBeam) return [...warnings, ...buildDynamicSpatialTelegraphs(source, pattern, frame, state)];
+  const castTargets = castActionTargetsByState.get(state);
+  const chargeMs = getPatternTelegraphMs(pattern, !state.firstUsePatternIds.includes(pattern.id));
+  pattern.actions.forEach((action, actionIndex) => {
+    if (action.primitive !== ATTACK_PRIMITIVE.BEAM) return;
+    const actionTarget = castTargets.actionTargets[actionIndex];
+    const rawSnapshot = actionTarget.trackedRawSnapshot ?? castTargets.initialRawSnapshot;
+    const params = normalizedPrimitiveParams(action);
+    const targets = actionTarget.lockedTargets
+      ?? resolveTargetsForAction(source, action, frame, state, rawSnapshot);
+    const context = { source, state: { ...state, targetSnapshot: rawSnapshot }, params,
+      player: rawSnapshot, sources: frame.sources ?? [], projectiles: frame.projectiles,
+      world: { width: WORLD_WIDTH, height: WORLD_HEIGHT } };
+    const origins = Number.isInteger(params.spawnFromSplitChild)
+      ? resolveSplitChildOrigins(params.spawnFromSplitChild, context)
+      : resolveAuthoredOrigins(params.originRule ?? ORIGIN_RULE.SOURCE, context);
+    // Refreshed only during windup. Delayed releases keep the last visible geometry,
+    // even if the source, player, or selected ally moves before this action fires.
+    actionTarget.beamTargets = targets.map(copyAuthoredTarget);
+    actionTarget.beamOrigins = origins.map((origin) => ({ ...origin }));
+    const target = targets[0] ?? rawSnapshot;
+    for (const origin of origins) {
+      for (const segment of beamSegments(params, origin, target, context.world)) {
+        warnings.push({ kind: 'line', counterKind: action.counterKind, actionIndex,
+          ageMs: 0, chargeMs: chargeMs + action.atMs, width: 2, dangerWidth: params.width,
+          x1: segment.x1, y1: segment.y1, x2: segment.x2, y2: segment.y2,
+          targetSnapshot: { x: target.x, y: target.y } });
+      }
+    }
+  });
+  return [...warnings, ...buildDynamicSpatialTelegraphs(source, pattern, frame, state)]
+    .sort((a, b) => (a.actionIndex ?? 0) - (b.actionIndex ?? 0));
+}
+
+function hasDynamicSpatialPreview(action) {
+  return action.primitive === ATTACK_PRIMITIVE.ZONE
+    || action.primitive === ATTACK_PRIMITIVE.CHARGE
+    || action.primitive === ATTACK_PRIMITIVE.WALL;
+}
+
+function buildDynamicSpatialTelegraphs(source, pattern, frame, state) {
+  const castTargets = castActionTargetsByState.get(state);
+  const warnings = [];
+  pattern.actions.forEach((action, actionIndex) => {
+    if (!hasDynamicSpatialPreview(action) || state.firedActionIndexes.includes(actionIndex)) return;
+    const params = normalizedPrimitiveParams(action);
+    if (state.phase === 'telegraph') refreshAxisCastGeometry(source, state, actionIndex);
+    const resolution = actionTargetResolution(state, actionIndex);
+    if (action.primitive === ATTACK_PRIMITIVE.WALL) {
+      for (let index = 0; index < params.count; index++) {
+        const wall = wallSpawnGeometry(params, getCenter(source), resolution.wallGapCenter, index);
+        const horizontal = wall.direction === 'left' || wall.direction === 'right';
+        const along = (horizontal ? wall.x : wall.y) + wall.thickness / 2;
+        const gapStart = wall.gapCenter - wall.gapSize / 2, gapEnd = wall.gapCenter + wall.gapSize / 2;
+        warnings.push({ kind: 'wall', counterKind: action.counterKind, actionIndex, ageMs: 0, width: 2,
+          chargeMs: castTargets.windupMs + action.atMs, direction: wall.direction, safeGap: wall.gapSize,
+          x1: horizontal ? along : 0, y1: horizontal ? 0 : along,
+          x2: horizontal ? along : WORLD_WIDTH, y2: horizontal ? WORLD_HEIGHT : along,
+          gapStartX: horizontal ? along : gapStart, gapStartY: horizontal ? gapStart : along,
+          gapEndX: horizontal ? along : gapEnd, gapEndY: horizontal ? gapEnd : along,
+          shapes: wallCollisionShapes(wall), entryCue: wallEntryCue(wall) });
+      }
+      return;
+    }
+    const rawSnapshot = resolution?.rawSnapshot ?? state.targetSnapshot;
+    const context = { source, state: { ...state, targetSnapshot: rawSnapshot }, params, frame,
+      player: resolution ? rawSnapshot : frame.player, sources: frame.sources ?? [],
+      projectiles: frame.projectiles, world: { width: WORLD_WIDTH, height: WORLD_HEIGHT } };
+    const defaultRule = params.orderFromHistory || params.spawnAtEachHistoryPoint
+      ? TARGET_RULE.HISTORY_THREE_STOPS : TARGET_RULE.SNAPSHOT;
+    const rememberedTargets = releasedRouteTargets(params, state);
+    const targets = rememberedTargets
+      ?? resolution?.lockedTargets
+      ?? resolveActionTargets(params.targetRule ?? defaultRule, context);
+    const origins = resolution?.axisGeometry ? [resolution.axisGeometry.origin]
+      : Number.isInteger(params.spawnFromSplitChild)
+      ? resolveSplitChildOrigins(params.spawnFromSplitChild, context)
+      : resolveAuthoredOrigins(params.originRule ?? ORIGIN_RULE.SOURCE, context);
+    for (const origin of origins) {
+      const routedTargets = action.primitive === ATTACK_PRIMITIVE.ZONE
+        && [ORIGIN_RULE.CHARGE_END, ORIGIN_RULE.CHARGE_TRAIL, ORIGIN_RULE.CHARGE_TURNS].includes(params.originRule)
+        ? [origin] : targets;
+      routedTargets.forEach((target, index) => {
+        const common = { counterKind: action.counterKind, actionIndex, ageMs: 0, width: 2,
+          targetSnapshot: { x: target.x, y: target.y },
+          chargeMs: castTargets.windupMs + action.atMs };
+        if (action.primitive === ATTACK_PRIMITIVE.ZONE) {
+          const pulseOffsetMs = (params.orderFromHistory ? index + 1 : params.order + 1) * params.pulseMs;
+          if (pulseOffsetMs >= params.activeMs || params.pulseActiveMs <= 0) return;
+          const zone = { params, zoneShape: params.shape, centerX: target.x, centerY: target.y,
+            axisDirection: resolution?.axisGeometry?.direction,
+            radius: params.radius, activeMs: params.activeMs, ageMs: pulseOffsetMs, pulseCount: 1 };
+          warnings.push({ ...common, kind: 'area', chargeMs: common.chargeMs + pulseOffsetMs,
+            shapes: zoneCollisionShapes(zone).slice(0, MAX_COLLISION_SHAPES) });
+        } else if (params.followWall) {
+          const wall = wallForChargePreview(source, pattern, frame, state, actionIndex);
+          if (!wall) return;
+          const start = wallFollowingPoint(wall, params.width);
+          const { vx, vy } = wallMotion(wall.direction, wall.attachedToSource ? params.speed : wall.speed);
+          const extraMs = clamp((frame.timeState?.actionPulseMs ?? 0) * (params.actionPulseScale ?? 0),
+            0, params.maxExtraDurationMs ?? 0);
+          const seconds = (params.durationMs + extraMs) / 1000;
+          warnings.push({ ...common, kind: 'path', dangerWidth: params.width,
+            points: [start, { x: start.x + vx * seconds, y: start.y + vy * seconds }] });
+        } else {
+          warnings.push({ ...common, kind: 'path', dangerWidth: params.width,
+            points: chargePreviewPoints(params, context, origin, target) });
+        }
+      });
+    }
+  });
+  return warnings;
+}
+
+function liveCastWall(source, state, projectiles) {
+  return projectiles.find(entity => entity?.hostileAttack && entity.primitive === ATTACK_PRIMITIVE.WALL
+    && entity.castId === state.castId && entity.sourceId === source.id
+    && !entity.removed && !entity.expired && entity.fadeMs === undefined && entity.lifeMs > 0);
+}
+
+function wallForChargePreview(source, pattern, frame, state, actionIndex) {
+  const existing = liveCastWall(source, state, frame.projectiles);
+  if (existing) return existing;
+  const wallIndex = pattern.actions.findIndex((action, index) => index < actionIndex
+    && action.primitive === ATTACK_PRIMITIVE.WALL);
+  if (wallIndex < 0 || state.firedActionIndexes.includes(wallIndex)) return null;
+  const action = pattern.actions[wallIndex], params = normalizedPrimitiveParams(action);
+  return wallSpawnGeometry(params, getCenter(source), actionTargetResolution(state, wallIndex).wallGapCenter);
+}
+
+function wallFollowingPoint(wall, width) {
+  const offset = width / 2 + FOLLOW_WALL_CROSSING_CLEARANCE;
+  if (wall.direction === 'left') return { x: wall.x + wall.thickness + offset, y: wall.gapCenter };
+  if (wall.direction === 'right') return { x: wall.x - offset, y: wall.gapCenter };
+  if (wall.direction === 'up') return { x: wall.gapCenter, y: wall.y + wall.thickness + offset };
+  return { x: wall.gapCenter, y: wall.y - offset };
+}
+
+// Trace the same finite path and remaining straight-line travel as advanceBoundedPath.
+// This is geometry only: no preview entities, IDs, tag providers or capacity reservations.
+function chargePreviewPoints(params, context, origin, target) {
+  const angle = Math.atan2(target.y - origin.y, target.x - origin.x);
+  const signal = boundedFinite(context.frame.timeState?.actionPulseMs, 0, 0, 1000000);
+  const extraMs = clamp(signal * (params.actionPulseScale ?? 0), 0,
+    boundedFinite(params.maxExtraDurationMs, 0, 0, 10000));
+  let distance = params.speed * (params.durationMs + extraMs) / 1000;
+  const points = [{ ...origin }];
+  for (const point of buildBoundedPath(params, context)) {
+    const start = points.at(-1);
+    const length = Math.hypot(point.x - start.x, point.y - start.y);
+    if (length <= Number.EPSILON) continue;
+    if (length >= distance) {
+      points.push({ x: start.x + (point.x - start.x) * distance / length,
+        y: start.y + (point.y - start.y) * distance / length });
+      return points;
+    }
+    points.push({ ...point });
+    distance -= length;
+  }
+  const start = points.at(-1);
+  points.push({ x: start.x + Math.cos(angle) * distance, y: start.y + Math.sin(angle) * distance });
+  return points;
+}
+
 function captureRawPlayerTarget(player, center) {
   let vx = 0;
   let vy = 0;
@@ -602,6 +865,7 @@ function resolveTargetsForAction(source, action, frame, state, rawSnapshot) {
     params,
     sources: frame.sources ?? [],
     projectiles: frame.projectiles ?? [],
+    stopHistory: frame.stopHistory,
     world: { width: WORLD_WIDTH, height: WORLD_HEIGHT }
   }).map(copyAuthoredTarget);
 }
@@ -609,6 +873,9 @@ function resolveTargetsForAction(source, action, frame, state, rawSnapshot) {
 function requiresFrozenTargetResolution(action) {
   const params = action.params ?? {};
   return params.targetRule === TARGET_RULE.PREDICTED
+    || params.targetRule === TARGET_RULE.AXIS
+    || params.targetRule === TARGET_RULE.LOWEST_HEALTH_ALLY
+    || params.targetRule === TARGET_RULE.STOP_HISTORY
     || params.historyIndex !== undefined
     || params.leadMs !== undefined
     || params.axisLock === true
@@ -634,15 +901,40 @@ function createCastActionTargetState(source, pattern, frame, state, rawSnapshot)
         source.id
       );
     }
+    const origin = getCenter(source);
+    const axisTarget = action.params?.targetRule === TARGET_RULE.AXIS ? lockedTargets[0] : null;
+    const axisGeometry = axisTarget ? createAxisGeometry(origin, axisTarget) : null;
     return {
       trackedRawSnapshot: action.params?.trackUntilRelease === true ? rawSnapshot : null,
       lockedTargets,
-      wallGapCenter
+      wallGapCenter,
+      beamTargets: null,
+      beamOrigins: null,
+      axisGeometry
     };
   });
-  const castTargets = { initialRawSnapshot: rawSnapshot, actionTargets };
+  const castTargets = { initialRawSnapshot: rawSnapshot, actionTargets,
+    windupMs: getPatternTelegraphMs(pattern, !state.firstUsePatternIds.includes(pattern.id)) };
   castActionTargetsByState.set(state, castTargets);
   return castTargets;
+}
+
+function createAxisGeometry(origin, target) {
+  return { origin, target: { ...target }, direction: target.y === origin.y
+    ? { x: Math.sign(target.x - origin.x) || 1, y: 0 }
+    : { x: 0, y: Math.sign(target.y - origin.y) || 1 } };
+}
+
+function refreshAxisCastGeometry(source, state, actionIndex) {
+  const targetState = castActionTargetsByState.get(state)?.actionTargets[actionIndex];
+  if (!targetState?.axisGeometry) return;
+  // Choose the axis at initial warning. During windup it follows the moving
+  // caster without rotating toward the player; release freezes the visible lane.
+  const origin = getCenter(source), direction = targetState.axisGeometry.direction;
+  const locked = targetState.lockedTargets[0];
+  const distance = Math.max(1, (locked.x - origin.x) * direction.x + (locked.y - origin.y) * direction.y);
+  targetState.axisGeometry = { origin, direction,
+    target: { x: origin.x + direction.x * distance, y: origin.y + direction.y * distance } };
 }
 
 function refreshTrackedActionTargets(source, pattern, frame, state, rawSnapshot) {
@@ -654,6 +946,8 @@ function refreshTrackedActionTargets(source, pattern, frame, state, rawSnapshot)
     actionTarget.trackedRawSnapshot = rawSnapshot;
     if (requiresFrozenTargetResolution(action) && action.params?.historyIndex === undefined) {
       actionTarget.lockedTargets = resolveTargetsForAction(source, action, frame, state, rawSnapshot);
+      if (actionTarget.axisGeometry)
+        actionTarget.axisGeometry = createAxisGeometry(getCenter(source), actionTarget.lockedTargets[0]);
     }
   });
 }
@@ -664,11 +958,15 @@ function actionTargetResolution(state, actionIndex) {
   if (!actionTarget) return null;
   if (actionTarget.trackedRawSnapshot === null
     && actionTarget.lockedTargets === null
-    && actionTarget.wallGapCenter === null) return null;
+    && actionTarget.wallGapCenter === null
+    && actionTarget.beamTargets === null) return null;
   return {
     rawSnapshot: actionTarget.trackedRawSnapshot ?? castTargets.initialRawSnapshot,
-    lockedTargets: actionTarget.lockedTargets,
-    wallGapCenter: actionTarget.wallGapCenter
+    lockedTargets: actionTarget.beamTargets
+      ?? (actionTarget.axisGeometry ? [actionTarget.axisGeometry.target] : actionTarget.lockedTargets),
+    wallGapCenter: actionTarget.wallGapCenter,
+    beamOrigins: actionTarget.beamOrigins,
+    axisGeometry: actionTarget.axisGeometry
   };
 }
 
@@ -710,6 +1008,8 @@ function sampleHistory(state, player, deltaMs) {
 function disableAttackState(state, disabledReason) {
   castActionTargetsByState.delete(state);
   orderedTagProvidersByState.delete(state);
+  recordedPathByState.delete(state);
+  releasedRouteTargetsByState.delete(state);
   state.phase = 'cooldown';
   state.elapsedMs = 0;
   state.cooldownMs = 0;
@@ -1025,6 +1325,7 @@ function createBaseEntity(context, angle) {
     hostileAttack: true,
     attackEntityId: `hae-${allocateEntityId()}`,
     sourceId: source.id,
+    sourceName: typeof source.name === 'string' ? source.name : profile.name ?? '',
     castId: state.castId,
     profileId: profile.id,
     patternId: pattern.id,
@@ -1255,78 +1556,12 @@ function configureBeamEntity(entity, context, line, extra = {}) {
 function spawnBeamEntities(context) {
   const resolvedTarget = resolveTarget(context);
   const target = resolvedTarget.point;
-  const origin = context.origin;
-  if (context.params.lineCount !== undefined) {
-    const laneTotal = context.params.lineCount + 1;
-    const safeLane = clamp(context.params.safeLane, 0, laneTotal - 1);
-    const vertical = ['left', 'right', 'vertical'].includes(context.params.direction);
-    const entities = [];
-    for (let laneIndex = 0; laneIndex < laneTotal; laneIndex += 1) {
-      if (laneIndex === safeLane) continue;
-      const line = vertical
-        ? {
-            x1: (laneIndex + 0.5) * WORLD_WIDTH / laneTotal,
-            y1: 0,
-            x2: (laneIndex + 0.5) * WORLD_WIDTH / laneTotal,
-            y2: WORLD_HEIGHT,
-            target
-          }
-        : {
-            x1: 0,
-            y1: (laneIndex + 0.5) * WORLD_HEIGHT / laneTotal,
-            x2: WORLD_WIDTH,
-            y2: (laneIndex + 0.5) * WORLD_HEIGHT / laneTotal,
-            target
-          };
-      entities.push(configureBeamEntity(
-        createBaseEntity(context, 0),
-        context,
-        line,
-        {
-          laneIndex,
-          laneTotal,
-          safeLane,
-          targetEntityId: resolvedTarget.targetEntityId,
-          targetEntity: resolvedTarget.targetEntity
-        }
-      ));
-    }
-    return entities;
-  }
-
-  if (context.params.cross) {
-    const halfLength = context.params.length / 2;
-    return [0, Math.PI / 2].map((angle, crossIndex) => configureBeamEntity(
-      createBaseEntity(context, angle),
-      context,
-      {
-        x1: target.x - Math.cos(angle) * halfLength,
-        y1: target.y - Math.sin(angle) * halfLength,
-        x2: target.x + Math.cos(angle) * halfLength,
-        y2: target.y + Math.sin(angle) * halfLength,
-        target
-      },
-      {
-        crossIndex,
-        targetEntityId: resolvedTarget.targetEntityId,
-        targetEntity: resolvedTarget.targetEntity
-      }
-    ));
-  }
-
-  const angle = Math.atan2(target.y - origin.y, target.x - origin.x);
-  return [configureBeamEntity(
-    createBaseEntity(context, angle),
-    context,
-    {
-      x1: origin.x,
-      y1: origin.y,
-      x2: origin.x + Math.cos(angle) * context.params.length,
-      y2: origin.y + Math.sin(angle) * context.params.length,
-      target
-    },
-    { targetEntityId: resolvedTarget.targetEntityId, targetEntity: resolvedTarget.targetEntity }
-  )];
+  return beamSegments(context.params, context.origin, target,
+    { width: WORLD_WIDTH, height: WORLD_HEIGHT }).map(({ angle, x1, y1, x2, y2, ...fields }) => (
+    configureBeamEntity(createBaseEntity(context, angle), context, { x1, y1, x2, y2, target }, {
+      ...fields, targetEntityId: resolvedTarget.targetEntityId, targetEntity: resolvedTarget.targetEntity
+    })
+  ));
 }
 
 function configureZoneEntity(entity, context, target, index) {
@@ -1338,14 +1573,22 @@ function configureZoneEntity(entity, context, target, index) {
   entity.height = context.params.radius * 2;
   entity.vx = 0;
   entity.vy = 0;
-  entity.lifeMs = context.params.activeMs;
+  // Ordered lanes are one replay beat per history point, not accumulating floors.
+  entity.lifeMs = context.params.shape === 'ordered_lanes'
+    ? Math.min(context.params.activeMs, pulseOffsetMs + context.params.pulseActiveMs)
+    : context.params.activeMs;
   entity.consumeOnHit = false;
   entity.hitCooldownMs = context.params.pulseMs;
   entity.zoneShape = context.params.shape;
+  if (entity.zoneShape === 'lane') {
+    const dx = target.x - context.origin.x, dy = target.y - context.origin.y;
+    entity.axisDirection = Object.freeze({ ...(context.axisGeometry?.direction
+      ?? (Math.abs(dx) >= Math.abs(dy) ? { x: Math.sign(dx) || 1, y: 0 } : { x: 0, y: Math.sign(dy) || 1 })) });
+  }
   entity.centerX = target.x;
   entity.centerY = target.y;
   entity.radius = context.params.radius;
-  entity.activeMs = context.params.activeMs;
+  entity.activeMs = entity.lifeMs;
   entity.pulseMs = context.params.pulseMs;
   entity.pulseActiveMs = context.params.pulseActiveMs;
   entity.pulseOffsetMs = pulseOffsetMs;
@@ -1391,6 +1634,17 @@ function initializeCharge(entity, context, target) {
     ? context.params.tag
     : context.action.visualKind;
   entity.targetSnapshot = { ...target };
+  if (context.params.followWall) {
+    const wall = liveCastWall(context.attackSource, context.state, context.frame.projectiles);
+    if (!wall) throw new TypeError('A wall-following charge needs its live same-cast wall');
+    const point = wallFollowingPoint(wall, entity.width);
+    entity.x = point.x - entity.width / 2;
+    entity.y = point.y - entity.height / 2;
+    entity.chargeOriginX = entity.x;
+    entity.chargeOriginY = entity.y;
+    Object.assign(entity, wallMotion(wall.direction, wall.attachedToSource ? context.params.speed : wall.speed));
+    boundWallByCharge.set(entity, { wall, wallAgeAtSpawn: wall.ageMs });
+  }
   return entity;
 }
 
@@ -1551,38 +1805,13 @@ function spawnWallEntities(context) {
   const velocity = wallMotion(context.params.direction, context.params.speed);
   return Array.from({ length: context.params.count }, (_, index) => {
     const entity = createBaseEntity(context, 0);
-    const offset = index * context.params.thickness * 2;
-    entity.direction = context.params.direction;
-    entity.speed = context.params.speed;
-    entity.thickness = context.params.thickness;
-    entity.gapSize = gapSize;
-    entity.gapCenter = gapCenter;
+    Object.assign(entity, wallSpawnGeometry(context.params, getCenter(context.source), gapCenter, index));
     entity.lifeMs = context.params.activeMs;
     entity.vx = velocity.vx;
     entity.vy = velocity.vy;
     entity.consumeOnHit = false;
     entity.hitCooldownMs = 620;
     entity.fullScreen = true;
-    entity.attachedToSource = context.params.attachedToSource;
-    entity.wallIndex = index;
-    if (horizontalMotion) {
-      entity.width = context.params.thickness;
-      entity.height = WORLD_HEIGHT;
-      entity.x = context.params.direction === 'left'
-        ? WORLD_WIDTH + offset
-        : -context.params.thickness - offset;
-      entity.y = 0;
-    } else {
-      entity.width = WORLD_WIDTH;
-      entity.height = context.params.thickness;
-      entity.x = 0;
-      entity.y = context.params.direction === 'up'
-        ? WORLD_HEIGHT + offset
-        : -context.params.thickness - offset;
-    }
-    if (entity.attachedToSource) {
-      positionAttachedWall(entity, getCenter(context.source));
-    }
     refreshSpatialCollisionShapes(entity);
     return entity;
   });
@@ -2014,21 +2243,14 @@ function waitingForSplitChild(params, context) {
 
 function buildBoundedPath(params, context) {
   let points = [];
-  if (params.pathRule === 'recorded_player_segment' || params.recordPath || params.reverseRecordedPath) {
-    const history = context.state.history;
-    if (!Array.isArray(history) || !Number.isSafeInteger(history.length)) {
-      throw new TypeError('Recorded hostile path needs a bounded history array');
-    }
-    const reverse = params.reverseRecordedPath === true;
-    const start = Math.max(0, history.length - 8);
-    const end = history.length;
-    for (let index = start; index < end; index += 1) {
-      if (!Object.hasOwn(history, index) || !isFinitePoint(history[index])) {
-        throw new TypeError('Recorded hostile path contains an invalid point');
-      }
-      points.push({ x: history[index].x, y: history[index].y });
-    }
-    if (reverse) points.reverse();
+  if (params.pathRule === 'recorded_player_segment' || params.recordPath
+    || params.reverseRecordedPath || params.replayRecordedPath) {
+    const recorded = recordedPathByState.get(context.state);
+    const replay = params.reverseRecordedPath === true || params.replayRecordedPath === true;
+    points = replay && recorded !== undefined
+      ? recorded.map((point) => ({ ...point }))
+      : copiedRecordedHistory(context.state.history);
+    if (params.reverseRecordedPath === true) points.reverse();
   } else if (Number.isInteger(params.segments) && params.segments > 1) {
     const start = finiteCenter(context.source);
     const end = finitePoint(context.state.targetSnapshot, start);
@@ -2046,6 +2268,43 @@ function buildBoundedPath(params, context) {
     points = points.map((point) => ({ x: WORLD_WIDTH - point.x, y: point.y }));
   }
   return points.slice(-8);
+}
+
+function copiedRecordedHistory(history) {
+  if (!Array.isArray(history) || !Number.isSafeInteger(history.length)) {
+    throw new TypeError('Recorded hostile path needs a bounded history array');
+  }
+  const points = [];
+  const start = Math.max(0, history.length - 8);
+  for (let index = start; index < history.length; index += 1) {
+    if (!Object.hasOwn(history, index) || !isFinitePoint(history[index])) {
+      throw new TypeError('Recorded hostile path contains an invalid point');
+    }
+    points.push({ x: history[index].x, y: history[index].y });
+  }
+  return points;
+}
+
+function rememberRecordedPath(params, context) {
+  if (params.recordPath !== true) return;
+  recordedPathByState.set(context.state, copiedRecordedHistory(context.state.history));
+}
+
+function releasedRouteTargets(params, state) {
+  if (params.orderFromHistory !== true || typeof params.requiresAliveTag !== 'string') return null;
+  const points = releasedRouteTargetsByState.get(state)?.get(params.requiresAliveTag);
+  return Array.isArray(points) ? points.map((point) => ({ ...point })) : null;
+}
+
+function rememberReleasedRouteTargets(entities, params, context) {
+  if (entities[0]?.primitive !== ATTACK_PRIMITIVE.ATTACHMENT
+    || params.spawnAtEachHistoryPoint !== true || typeof params.tag !== 'string') return;
+  let routesByTag = releasedRouteTargetsByState.get(context.state);
+  if (!routesByTag) {
+    routesByTag = new Map();
+    releasedRouteTargetsByState.set(context.state, routesByTag);
+  }
+  routesByTag.set(params.tag, entities.slice(0, 3).map((entity) => finiteCenter(entity)));
 }
 
 function expandMirroredPair(entities, params, allocateEntityId) {
@@ -2164,12 +2423,22 @@ export function spawnHostileActionEntities(input) {
   const targetContext = params.axisLock === true || params.lockAfterTelegraph === true
     ? { ...authoredContext, player: copyAuthoredTarget(state.targetSnapshot) }
     : authoredContext;
-  const targets = Array.isArray(targetResolution?.lockedTargets)
+  let targets = Array.isArray(targetResolution?.lockedTargets)
     ? targetResolution.lockedTargets.map(copyAuthoredTarget)
     : resolveActionTargets(params.targetRule ?? defaultTargetRule, targetContext).map(copyAuthoredTarget);
-  const origins = Number.isInteger(params.spawnFromSplitChild)
-    ? resolveSplitChildOrigins(params.spawnFromSplitChild, authoredContext)
-    : resolveAuthoredOrigins(params.originRule ?? ORIGIN_RULE.SOURCE, authoredContext);
+  targets = releasedRouteTargets(params, state) ?? targets;
+  if (params.mirrorX === true && params.replayRecordedPath === true) {
+    const replayPath = buildBoundedPath(params, authoredContext);
+    targets = replayPath.length > 0
+      ? [{ ...replayPath.at(-1) }]
+      : targets.map((target) => ({ ...target, x: WORLD_WIDTH - target.x }));
+  }
+  const origins = targetResolution?.axisGeometry ? [targetResolution.axisGeometry.origin]
+    : action.primitive === ATTACK_PRIMITIVE.BEAM && Array.isArray(targetResolution?.beamOrigins)
+    ? targetResolution.beamOrigins
+    : Number.isInteger(params.spawnFromSplitChild)
+      ? resolveSplitChildOrigins(params.spawnFromSplitChild, authoredContext)
+      : resolveAuthoredOrigins(params.originRule ?? ORIGIN_RULE.SOURCE, authoredContext);
   if (origins.length === 0 || targets.length === 0) return [];
 
   const plannedCount = estimateActionEntityCount(action, params, targets.length);
@@ -2186,6 +2455,7 @@ export function spawnHostileActionEntities(input) {
         : targets;
       const spawnContext = {
         ...context,
+        axisGeometry: targetResolution?.axisGeometry,
         source: sourceProxy,
         origin: authoredOrigin,
         targetSnapshot: routedTargets[0] ?? targetSnapshot,
@@ -2196,8 +2466,10 @@ export function spawnHostileActionEntities(input) {
     });
     expandMirroredPair(entities, params, context.allocateEntityId);
     rememberOrderedTagProviders(entities, params, authoredContext);
+    rememberReleasedRouteTargets(entities, params, authoredContext);
     bindOrderedTagProviders(entities, params, authoredContext);
     applySharedModifiers(entities, params, authoredContext);
+    rememberRecordedPath(params, authoredContext);
     const futureChildCount = entities.reduce((sum, entity) => (
       sum + (entity.primitive === ATTACK_PRIMITIVE.SPLIT ? entity.childCount : 0)
     ), 0);
@@ -2545,6 +2817,20 @@ function zoneCollisionShapes(entity) {
   const width = boundedFinite(entity.params.width, 12, 1, 200);
   const length = boundedFinite(entity.params.length, 800, 1, 2000);
   const angle = finiteOr(entity.params.angle, 0);
+  if (entity.zoneShape === 'lane') {
+    const vertical = Math.abs(entity.axisDirection?.y ?? 0) > Math.abs(entity.axisDirection?.x ?? 1);
+    const center = vertical ? entity.centerX : entity.centerY;
+    const start = clamp(center - radius, 0, vertical ? WORLD_WIDTH : WORLD_HEIGHT);
+    const end = clamp(center + radius, 0, vertical ? WORLD_WIDTH : WORLD_HEIGHT);
+    return end <= start ? [] : [vertical
+      ? rectShape(start, 0, end - start, WORLD_HEIGHT)
+      : rectShape(0, start, WORLD_WIDTH, end - start)];
+  }
+  if (entity.zoneShape === 'ordered_lanes') {
+    const top = clamp(entity.centerY - radius, 0, WORLD_HEIGHT);
+    const bottom = clamp(entity.centerY + radius, 0, WORLD_HEIGHT);
+    return bottom > top ? [rectShape(0, top, WORLD_WIDTH, bottom - top)] : [];
+  }
   if (entity.zoneShape === 'ring' || entity.zoneShape === 'shrinking_ring') {
     return [{
       type: 'ring',
@@ -2584,6 +2870,11 @@ function zoneCollisionShapes(entity) {
     });
   }
   if (entity.zoneShape === 'half_field') {
+    // Edge targets select a hemisphere. Their offscreen point is not the
+    // dividing line, and its player-derived x must not narrow the affected half.
+    if (entity.params.targetRule === TARGET_RULE.EDGE_TOP || entity.params.targetRule === TARGET_RULE.EDGE_BOTTOM)
+      return [rectShape(0, entity.params.targetRule === TARGET_RULE.EDGE_TOP ? 0 : WORLD_HEIGHT / 2,
+        WORLD_WIDTH, WORLD_HEIGHT / 2)];
     const direction = ['left', 'right', 'up', 'down'].includes(entity.params.direction)
       ? entity.params.direction
       : 'left';
@@ -2639,11 +2930,13 @@ function zoneCollisionShapes(entity) {
 }
 
 function refreshZonePulse(entity) {
+  entity.attackTelegraph = null;
   if (entity.ageMs < entity.pulseOffsetMs) {
     entity.pulseCount = 0;
     entity.nextPulseMs = entity.pulseOffsetMs;
     entity.collides = false;
     entity.collisionShapes = [];
+    refreshZoneWarning(entity, entity.pulseOffsetMs, 1);
     return;
   }
   const elapsedPulseMs = entity.ageMs - entity.pulseOffsetMs;
@@ -2659,6 +2952,17 @@ function refreshZonePulse(entity) {
   const pulseActive = entity.pulseActiveMs > 0 && pulsePhaseMs < entity.pulseActiveMs;
   entity.collides = !damageExhausted && pulseActive && entity.ageMs < entity.activeMs;
   entity.collisionShapes = entity.collides ? zoneCollisionShapes(entity).slice(0, MAX_COLLISION_SHAPES) : [];
+  if (!entity.collides) refreshZoneWarning(entity, pulseStartMs + entity.pulseMs, entity.pulseCount + 1);
+}
+
+function refreshZoneWarning(entity, nextAgeMs, pulseCount) {
+  if (entity.expired || entity.removed || entity.fadeMs !== undefined || entity.damageExhausted
+    || entity.remainingHits <= 0 || entity.pulseActiveMs <= 0 || nextAgeMs >= entity.activeMs
+    || nextAgeMs - entity.ageMs >= entity.lifeMs) return;
+  const startAgeMs = Math.max(0, nextAgeMs - entity.pulseMs);
+  entity.attackTelegraph = { kind: 'area', counterKind: entity.counterKind,
+    ageMs: Math.max(0, entity.ageMs - startAgeMs), chargeMs: nextAgeMs - startAgeMs, width: 2,
+    shapes: zoneCollisionShapes({ ...entity, ageMs: nextAgeMs, pulseCount }).slice(0, MAX_COLLISION_SHAPES) };
 }
 
 function refreshSpatialCollisionShapes(entity) {
@@ -2679,18 +2983,7 @@ function refreshSpatialCollisionShapes(entity) {
   } else if (entity.primitive === ATTACK_PRIMITIVE.ATTACHMENT) {
     entity.collisionShapes = [circleShape(entity.centerX, entity.centerY, entity.radius)];
   } else if (entity.primitive === ATTACK_PRIMITIVE.WALL) {
-    const horizontalMotion = entity.direction === 'left' || entity.direction === 'right';
-    const gapStart = entity.gapCenter - entity.gapSize / 2;
-    const gapEnd = entity.gapCenter + entity.gapSize / 2;
-    entity.collisionShapes = horizontalMotion
-      ? [
-          rectShape(entity.x, 0, entity.thickness, gapStart),
-          rectShape(entity.x, gapEnd, entity.thickness, WORLD_HEIGHT - gapEnd)
-        ]
-      : [
-          rectShape(0, entity.y, gapStart, entity.thickness),
-          rectShape(gapEnd, entity.y, WORLD_WIDTH - gapEnd, entity.thickness)
-        ];
+    entity.collisionShapes = wallCollisionShapes(entity);
   }
   entity.collisionShapes = entity.collisionShapes.slice(0, MAX_COLLISION_SHAPES);
 }
@@ -2854,7 +3147,30 @@ function syncChargeSource(entity, targets, runtime) {
 }
 
 function advanceAttachedWall(entity, durationMs, targets, runtime) {
+  let push = pushedWallMotion.get(entity);
+  if (!push && Array.isArray(runtime.projectiles)) {
+    const charge = runtime.projectiles.find(candidate => boundWallByCharge.get(candidate)?.wall === entity
+      && !candidate.removed && !candidate.expired && candidate.fadeMs === undefined && candidate.lifeMs > 0);
+    if (charge) {
+      push = { charge, x: entity.x, y: entity.y, ageMs: entity.ageMs,
+        durationMs: charge.lifeMs, speed: Math.hypot(charge.vx, charge.vy) };
+      pushedWallMotion.set(entity, push);
+    }
+  }
+  if (push && (!Array.isArray(runtime.projectiles) || !runtime.projectiles.includes(push.charge)
+    || push.charge.removed || push.charge.expired || push.charge.fadeMs !== undefined || push.charge.lifeMs <= 0)) {
+    push.durationMs = Math.min(push.durationMs, Math.max(0, entity.ageMs - push.ageMs));
+  }
   advanceClock(entity, durationMs);
+  if (push) {
+    const elapsedMs = entity.ageMs - push.ageMs;
+    const travel = Math.min(elapsedMs, push.durationMs) * push.speed / 1000
+      + Math.max(0, elapsedMs - push.durationMs) * entity.speed / 1000;
+    const direction = wallMotion(entity.direction, 1);
+    entity.x = push.x + direction.vx * travel;
+    entity.y = push.y + direction.vy * travel;
+    return;
+  }
   const source = findRuntimeSource(entity.sourceId, targets, runtime);
   if (!source) return;
   positionAttachedWall(entity, getCenter(source));
@@ -3070,21 +3386,27 @@ function updateAuthoredSpatialEffects(entity, frame) {
     entity.lifeMs = Math.max(0, entity.lifeMs - frame.deltaMs * 0.5);
   }
   if (entity.primitive === ATTACK_PRIMITIVE.CHARGE && entity.params.followWall) {
-    const wall = frame.projectiles.find((candidate) => (
-      candidate?.hostileAttack
-      && candidate.castId === entity.castId
-      && candidate.primitive === ATTACK_PRIMITIVE.WALL
-      && !candidate.removed
-      && !candidate.expired
-    ));
-    if (!wall) entity.expired = true;
-    else if (wall.direction === 'left' || wall.direction === 'right') {
-      entity.x = wall.x - entity.width / 2;
-      entity.y = wall.gapCenter - entity.height / 2;
-    } else {
-      entity.x = wall.gapCenter - entity.width / 2;
-      entity.y = wall.y - entity.height / 2;
+    const binding = boundWallByCharge.get(entity);
+    const wall = binding?.wall;
+    if (!wall || !frame.projectiles.includes(wall) || wall.removed || wall.expired
+      || wall.fadeMs !== undefined || wall.lifeMs <= 0) {
+      entity.expired = true;
+      entity.expiredReason = 'required-wall-missing';
+      entity.collides = false;
+      entity.collisionShapes = [];
+      return;
     }
+    const point = wallFollowingPoint(wall, entity.width);
+    // Walls update first and can outlive the body within the same frame. Sample
+    // the body at its own final time, before the wall's remaining normal travel.
+    if (entity.lifeMs <= 0) {
+      const remainingSeconds = Math.max(0, wall.ageMs - binding.wallAgeAtSpawn - entity.ageMs) / 1000;
+      const velocity = wallMotion(wall.direction, wall.speed);
+      point.x -= velocity.vx * remainingSeconds;
+      point.y -= velocity.vy * remainingSeconds;
+    }
+    entity.x = point.x - entity.width / 2;
+    entity.y = point.y - entity.height / 2;
   }
 }
 
@@ -3092,6 +3414,16 @@ function activeZoneForceMs(entity, startAgeMs, endAgeMs) {
   const activeMs = boundedFinite(entity.activeMs, 1, 1, 10000);
   return Math.max(0,
     clamp(endAgeMs, 0, activeMs) - clamp(startAgeMs, 0, activeMs));
+}
+
+function applyBoundedPlayerDisplacement(player, dx, dy) {
+  if (dx === 0 && dy === 0) return;
+  const rect = readCollisionRect(player);
+  if (!rect) return;
+  // Forces run after input movement. Bound each displacement here so later
+  // collisions, rendering and the next idle frame never see an outside player.
+  if (dx !== 0) player.x = clamp(rect.x + dx, 0, Math.max(0, WORLD_WIDTH - rect.width));
+  if (dy !== 0) player.y = clamp(rect.y + dy, 0, Math.max(0, WORLD_HEIGHT - rect.height));
 }
 
 function applyAuthoredPlayerForces(entity, frame) {
@@ -3107,9 +3439,18 @@ function applyAuthoredPlayerForces(entity, frame) {
   );
   if (forceMs <= 0) return;
   const forceY = clamp(finiteOr(entity.params.pullY, 0), -90, 90);
-  frame.player.y += forceY * forceMs / 1000;
+  applyBoundedPlayerDisplacement(frame.player, 0, forceY * forceMs / 1000);
   const authoredPull = finiteOr(entity.params.pullOppositeCharge, 0);
   if (authoredPull <= 0) return;
+  if (entity.zoneShape === 'lane' && entity.axisDirection) {
+    const { x, y } = entity.axisDirection;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const direction = normalize({ x: -x, y: -y });
+    const magnitude = clamp(authoredPull, 0, 90);
+    applyBoundedPlayerDisplacement(frame.player,
+      direction.x * magnitude * forceMs / 1000, direction.y * magnitude * forceMs / 1000);
+    return;
+  }
   let charge = null;
   try {
     charge = frame.projectiles.find((candidate) => (
@@ -3128,8 +3469,8 @@ function applyAuthoredPlayerForces(entity, frame) {
   const direction = normalize({ x: -chargeVx, y: -chargeVy });
   if (!Number.isFinite(direction.x) || !Number.isFinite(direction.y)) return;
   const magnitude = clamp(authoredPull, 0, 90);
-  frame.player.x += direction.x * magnitude * forceMs / 1000;
-  frame.player.y += direction.y * magnitude * forceMs / 1000;
+  applyBoundedPlayerDisplacement(frame.player,
+    direction.x * magnitude * forceMs / 1000, direction.y * magnitude * forceMs / 1000);
 }
 
 function updateSpatialEntity(entity, durationMs, player, targets = [], runtime = {}) {
@@ -3146,9 +3487,12 @@ function updateSpatialEntity(entity, durationMs, player, targets = [], runtime =
 
   const startAgeMs = entity.ageMs;
   const startCenter = getCenter(entity);
-  const advancedPath = advanceBoundedPath(entity, durationMs);
+  const followsWall = entity.primitive === ATTACK_PRIMITIVE.CHARGE && entity.params.followWall;
+  const advancedPath = !followsWall && advanceBoundedPath(entity, durationMs);
   if (entity.expired) return true;
-  if (advancedPath && entity.primitive === ATTACK_PRIMITIVE.CHARGE) {
+  if (followsWall) {
+    advanceClock(entity, durationMs);
+  } else if (advancedPath && entity.primitive === ATTACK_PRIMITIVE.CHARGE) {
     if (!syncChargeSource(entity, targets, runtime)) return false;
   } else if (!advancedPath && entity.primitive === ATTACK_PRIMITIVE.CHARGE) {
     if (entity.pathCompleted === true && Array.isArray(entity.path)) {
@@ -3183,6 +3527,11 @@ function updateSpatialEntity(entity, durationMs, player, targets = [], runtime =
   };
   updateAuthoredSpatialEffects(entity, frame);
   if (entity.expired) return true;
+  if (followsWall) {
+    const endCenter = getCenter(entity);
+    updateChargePathTrail(entity, startAgeMs, entity.ageMs, [{ start: startCenter, end: endCenter, durationMs }], endCenter);
+    if (!syncChargeSource(entity, targets, runtime)) return false;
+  }
   applyOneWorldBounce(entity);
   if (entity.expired) return true;
   refreshSpatialCollisionShapes(entity);
@@ -3398,6 +3747,7 @@ function finishLife(entity) {
   entity.expired = true;
   entity.expiredReason = 'life-ended';
   entity.collides = false;
+  entity.attackTelegraph = null;
   if (SPATIAL_PRIMITIVES.has(entity.primitive)) entity.collisionShapes = [];
   releaseUnusedSplitSlots(entity);
 }
@@ -3560,8 +3910,29 @@ export class HostileAttackDirector {
     this.nextEntityId = 1;
     this.loggedProfileErrors = new Set();
     this.detachedCasts = new Map();
+    this.waitingFullScreenBoss = null;
+    this.yieldAfterBossFullScreen = false;
     this.majorAttackPauseMs = 0;
     this.tagEvents = new Set();
+    this.playerStopHistory = [];
+    this.playerWasMoving = false;
+  }
+
+  observePlayerStop({ player, movementDistance, active = false } = {}) {
+    if (active !== true) {
+      this.playerWasMoving = false;
+      return;
+    }
+    if (Number.isFinite(movementDistance) && movementDistance > 0) {
+      this.playerWasMoving = true;
+      return;
+    }
+    if (!this.playerWasMoving) return;
+    const point = getCenter(player ?? { x: 0, y: 0 });
+    this.playerWasMoving = false;
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+    this.playerStopHistory.push(Object.freeze({ x: point.x, y: point.y }));
+    if (this.playerStopHistory.length > 3) this.playerStopHistory.shift();
   }
 
   setBossMode(value) {
@@ -3572,8 +3943,23 @@ export class HostileAttackDirector {
     const deltaMs = normalizeDeltaMs(frame.deltaMs);
     this.majorAttackPauseMs = Math.max(0, this.majorAttackPauseMs - deltaMs);
     const sources = Array.isArray(frame.sources) ? frame.sources : [];
+    frame.stopHistory = this.playerStopHistory;
     if (!Array.isArray(frame.projectiles)) frame.projectiles = [];
-    for (const source of sources) this.safeUpdateSource(source, frame);
+    // Give a ready boss a chance before adds refill the budget. Existing casts
+    // still finish normally; a waiting full-screen cast only holds new starts.
+    this.waitingFullScreenBoss = null;
+    const bosses = [], others = [];
+    for (const source of sources) {
+      try { (this.profileLookup(source)?.boss ? bosses : others).push(source); }
+      catch { others.push(source); } // safeUpdateSource owns invalid-profile handling.
+    }
+    // When that boss field finishes, offer adds one start opportunity before
+    // the next boss request. Otherwise a chain of full-screen casts silences adds.
+    const yieldToAdds = this.yieldAfterBossFullScreen && this.budget.fullScreenCastId === null;
+    if (yieldToAdds) this.yieldAfterBossFullScreen = false;
+    for (const group of yieldToAdds ? [others, bosses] : [bosses, others]) {
+      for (const source of group) this.safeUpdateSource(source, frame);
+    }
     for (const source of this.detachedCasts.values()) this.safeUpdateSource(source, frame);
     this.reconcile(frame);
   }
@@ -3653,6 +4039,8 @@ export class HostileAttackDirector {
       state.reservationCost = 0;
       castActionTargetsByState.delete(state);
       orderedTagProvidersByState.delete(state);
+      recordedPathByState.delete(state);
+      releasedRouteTargetsByState.delete(state);
       state.targetSnapshot = null;
       state.firedActionIndexes = [];
       state.liveTags = [];
@@ -3680,8 +4068,18 @@ export class HostileAttackDirector {
           : triggerReady(pattern.trigger, source, frame.timeState ?? {});
       if (state.cooldownMs > 0 || !ready) return;
       if (this.majorAttackPauseMs > 0 && pattern.threatCost > 1) return;
+      const waitingBoss = this.waitingFullScreenBoss;
+      if (waitingBoss && waitingBoss.source !== source
+        && (pattern.threatCost > 1
+          || this.budget.reserved + pattern.threatCost + waitingBoss.cost > this.budget.limit)) return;
       const castId = `cast-${this.nextCastId++}`;
-      if (!this.budget.reserve({ castId, cost: pattern.threatCost, fullScreen: pattern.fullScreen })) return;
+      if (!this.budget.reserve({ castId, sourceId: source.id, cost: pattern.threatCost, fullScreen: pattern.fullScreen })) {
+        if (profile.boss && pattern.fullScreen) {
+          this.waitingFullScreenBoss ??= { source, cost: pattern.threatCost };
+        }
+        return;
+      }
+      if (profile.boss && pattern.fullScreen) this.yieldAfterBossFullScreen = true;
       state.phase = 'telegraph';
       state.elapsedMs = 0;
       state.patternId = pattern.id;
@@ -3692,14 +4090,7 @@ export class HostileAttackDirector {
       state.firedActionIndexes = [];
       state.liveTags = [];
       createCastActionTargetState(source, pattern, frame, state, rawSnapshot);
-      const telegraphTarget = resolveTelegraphTarget(source, pattern, frame, state);
-      const attackTelegraphs = buildTelegraphs(
-        source,
-        pattern,
-        telegraphTarget,
-        pattern.telegraphMs,
-        actionTargetResolution(state, 0)?.wallGapCenter
-      );
+      const attackTelegraphs = buildCastTelegraphs(source, pattern, frame, state);
       validateTelegraphGeometry(attackTelegraphs);
       source.attackTelegraphs = attackTelegraphs;
       frame.onCue?.({ stage: 'telegraph', counterKind: primaryCounter(pattern), profileId: profile.id });
@@ -3707,6 +4098,12 @@ export class HostileAttackDirector {
     }
 
     state.elapsedMs += deltaMs;
+    const stagedStopHistoryTelegraphs = hasStagedStopHistoryTelegraphs(pattern);
+    if (state.phase === 'release' && !stagedStopHistoryTelegraphs) {
+      for (const telegraph of source.attackTelegraphs ?? []) {
+        telegraph.ageMs = Math.min(telegraph.chargeMs, telegraph.ageMs + deltaMs);
+      }
+    }
     if (state.phase === 'telegraph') {
       const firstUse = !state.firstUsePatternIds.includes(pattern.id);
       const telegraphMs = getPatternTelegraphMs(pattern, firstUse);
@@ -3714,25 +4111,24 @@ export class HostileAttackDirector {
         const rawSnapshot = captureRawPlayerTarget(frame.player, playerCenter);
         refreshTrackedActionTargets(source, pattern, frame, state, rawSnapshot);
         if (pattern.actions[0]?.params.trackUntilRelease === true) {
-          const ages = (source.attackTelegraphs ?? []).map((telegraph) => telegraph.ageMs ?? 0);
           state.targetSnapshot = Object.freeze({ ...playerCenter });
-          const telegraphTarget = resolveTelegraphTarget(source, pattern, frame, state);
-          const attackTelegraphs = buildTelegraphs(
-            source,
-            pattern,
-            telegraphTarget,
-            pattern.telegraphMs,
-            actionTargetResolution(state, 0)?.wallGapCenter
-          );
-          attackTelegraphs.forEach((telegraph, index) => {
-            telegraph.ageMs = ages[index] ?? ages[0] ?? 0;
-          });
-          validateTelegraphGeometry(attackTelegraphs);
-          source.attackTelegraphs = attackTelegraphs;
         }
       }
-      for (const telegraph of source.attackTelegraphs ?? []) {
-        telegraph.ageMs = Math.min(telegraph.chargeMs, telegraph.ageMs + deltaMs);
+      if (pattern.actions[0]?.params.trackUntilRelease === true
+        || stagedStopHistoryTelegraphs
+        || pattern.actions.some((action) => action.primitive === ATTACK_PRIMITIVE.BEAM || hasDynamicSpatialPreview(action))) {
+        const ages = (source.attackTelegraphs ?? []).map((telegraph) => telegraph.ageMs ?? 0);
+        const attackTelegraphs = buildCastTelegraphs(source, pattern, frame, state);
+        if (!stagedStopHistoryTelegraphs) {
+          attackTelegraphs.forEach((telegraph, index) => { telegraph.ageMs = ages[index] ?? 0; });
+        }
+        validateTelegraphGeometry(attackTelegraphs);
+        source.attackTelegraphs = attackTelegraphs;
+      }
+      if (!stagedStopHistoryTelegraphs) {
+        for (const telegraph of source.attackTelegraphs ?? []) {
+          telegraph.ageMs = Math.min(telegraph.chargeMs, telegraph.ageMs + deltaMs);
+        }
       }
       if (state.elapsedMs < telegraphMs) return;
       if (!state.firstUsePatternIds.includes(pattern.id)) {
@@ -3741,11 +4137,27 @@ export class HostileAttackDirector {
       }
       state.phase = 'release';
       state.elapsedMs = 0;
-      source.attackTelegraphs = [];
+      source.attackTelegraphs = source.attackTelegraphs.filter((telegraph) => Number.isInteger(telegraph.actionIndex));
       frame.onCue?.({ stage: 'release', counterKind: primaryCounter(pattern), profileId: profile.id });
     }
 
     if (state.phase === 'release') {
+      if (stagedStopHistoryTelegraphs) {
+        source.attackTelegraphs = buildCastTelegraphs(source, pattern, frame, state);
+      }
+      // Delayed floors/charges/walls follow their authored release-time origin/target.
+      // Beams keep their separately frozen final-windup geometry.
+      if (pattern.actions.some(hasDynamicSpatialPreview)) {
+        const areaWarnings = buildDynamicSpatialTelegraphs(source, pattern, frame, state);
+        const ageMs = castActionTargetsByState.get(state).windupMs + state.elapsedMs;
+        for (const warning of areaWarnings) warning.ageMs = Math.min(warning.chargeMs, ageMs);
+        validateTelegraphGeometry(areaWarnings);
+        source.attackTelegraphs = [
+          ...source.attackTelegraphs.filter(warning => !Number.isInteger(warning.actionIndex)
+            || !hasDynamicSpatialPreview(pattern.actions[warning.actionIndex])),
+          ...areaWarnings
+        ];
+      }
       for (let index = 0; index < pattern.actions.length; index += 1) {
         if (state.firedActionIndexes.includes(index)) continue;
         const action = pattern.actions[index];
@@ -3810,6 +4222,9 @@ export class HostileAttackDirector {
         state.firedActionIndexes.push(index);
         if (eventKey) this.tagEvents.delete(eventKey);
       }
+      source.attackTelegraphs = source.attackTelegraphs.filter((telegraph) => (
+        !state.firedActionIndexes.includes(telegraph.actionIndex)
+      ));
       if (state.firedActionIndexes.length === pattern.actions.length) {
         state.phase = 'recover';
         state.elapsedMs = 0;
@@ -3824,6 +4239,9 @@ export class HostileAttackDirector {
   finishCast(source, state, profile, pattern) {
     castActionTargetsByState.delete(state);
     orderedTagProvidersByState.delete(state);
+    // Archive route centers are scoped to this cast. Unlike a tide recording,
+    // they must not survive into the next windup for the same source.
+    releasedRouteTargetsByState.delete(state);
     state.rotationIndex += 1;
     state.phase = 'cooldown';
     state.elapsedMs = 0;
@@ -3847,6 +4265,10 @@ export class HostileAttackDirector {
     for (const source of [...attackSources, ...this.detachedCasts.values()]) {
       const state = source.attackState;
       if (state?.castId) this.budget.release(state.castId);
+      if (state) {
+        recordedPathByState.delete(state);
+        releasedRouteTargetsByState.delete(state);
+      }
       source.attackState = createAttackState(0);
       source.attackState.disabledReason = reason === 'invalid-profile' ? 'invalid-profile' : null;
       source.attackTelegraphs = [];
@@ -3859,8 +4281,12 @@ export class HostileAttackDirector {
       projectiles.splice(0, projectiles.length, ...remaining);
     }
     this.detachedCasts.clear();
+    this.waitingFullScreenBoss = null;
+    this.yieldAfterBossFullScreen = false;
     this.majorAttackPauseMs = 0;
     this.tagEvents.clear();
+    this.playerStopHistory = [];
+    this.playerWasMoving = false;
     this.loggedProfileErrors.clear();
     this.budget.reset();
   }
@@ -3934,6 +4360,8 @@ export class HostileAttackDirector {
     if (state) {
       castActionTargetsByState.delete(state);
       orderedTagProvidersByState.delete(state);
+      recordedPathByState.delete(state);
+      releasedRouteTargetsByState.delete(state);
       state.castId = null;
       state.patternId = null;
       state.reservationCost = 0;

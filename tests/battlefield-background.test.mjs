@@ -120,6 +120,7 @@ test('runtime renderer uses the authored scene and keeps all ambient layers worl
     return image;
   });
   const ctx = makeContextRecorder(calls);
+  assert.equal(images.length, 0, 'constructor should not download the whole campaign');
 
   assert.equal(renderer.draw(ctx, {
     level: 38,
@@ -130,7 +131,9 @@ test('runtime renderer uses the authored scene and keeps all ambient layers worl
   const draw = calls.find((call) => call.name === 'drawImage');
   assert.match(draw.args[0].src, /atlas-gate-stage-3\.png$/);
   assert.deepEqual(draw.args.slice(1), [0, 0, 800, 600]);
-  assert.equal(images.length, 55);
+  assert.equal(images.length, 2, 'current scene and its next scene only');
+  renderer.draw(ctx, { level: 38, worldTimeMs: 2400 }, 800, 600);
+  assert.equal(images.length, 2, 'repeat frames reuse images');
   assert.ok(calls.some((call) => call.name === 'fillRect'));
   assert.ok(calls.some((call) => call.name === 'stroke'));
 

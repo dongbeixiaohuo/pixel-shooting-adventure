@@ -83,11 +83,17 @@ export class HostileProjectileRenderer {
       } else if (kind === 'cone') {
         drawn = drawConeTelegraph(ctx, telegraph);
       } else if (kind === 'wall') {
-        drawn = drawWallTelegraph(ctx, telegraph);
+        drawn = drawWallTelegraph(ctx, telegraph, options?.warningOcclusions);
+      } else if (kind === 'area') {
+        drawn = drawAreaTelegraph(ctx, telegraph?.shapes);
       } else if (kind === 'path') {
-        drawn = drawPointPath(ctx, telegraph?.points);
+        drawn = telegraph?.dangerWidth !== undefined
+          ? drawChargeTelegraph(ctx, telegraph)
+          : drawPointPath(ctx, telegraph?.points);
       } else if (kind === 'line' || kind === 'lane') {
-        drawn = drawLine(ctx, telegraph?.x1, telegraph?.y1, telegraph?.x2, telegraph?.y2);
+        drawn = telegraph?.dangerWidth !== undefined
+          ? drawBeamTelegraph(ctx, telegraph)
+          : drawLine(ctx, telegraph?.x1, telegraph?.y1, telegraph?.x2, telegraph?.y2);
       }
 
       ctx.setLineDash?.([]);
@@ -234,6 +240,36 @@ function drawLine(ctx, x1, y1, x2, y2) {
   return true;
 }
 
+function drawBeamTelegraph(ctx, { x1, y1, x2, y2, dangerWidth }) {
+  if (!distinctPoints(x1, y1, x2, y2)
+    || !Number.isFinite(dangerWidth) || dangerWidth <= 0 || dangerWidth > 200) return false;
+  const angle = Math.atan2(y2 - y1, x2 - x1);
+  const radius = dangerWidth / 2;
+  const nx = -Math.sin(angle) * radius;
+  const ny = Math.cos(angle) * radius;
+  // Match the capsule used by line collision, without an opaque full-width bar.
+  ctx.beginPath();
+  ctx.moveTo(x1 + nx, y1 + ny);
+  ctx.lineTo(x2 + nx, y2 + ny);
+  ctx.arc(x2, y2, radius, angle + Math.PI / 2, angle - Math.PI / 2, true);
+  ctx.lineTo(x2 - nx, y2 - ny);
+  ctx.lineTo(x1 - nx, y1 - ny);
+  ctx.arc(x1, y1, radius, angle - Math.PI / 2, angle + Math.PI / 2, true);
+  ctx.closePath();
+  const color = ctx.strokeStyle;
+  const alpha = ctx.globalAlpha;
+  const width = ctx.lineWidth;
+  ctx.strokeStyle = '#07131d';
+  ctx.globalAlpha = Math.max(0.65, alpha);
+  ctx.lineWidth = Math.min(4, width + 1);
+  ctx.stroke();
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = alpha;
+  ctx.lineWidth = Math.min(2, width);
+  ctx.stroke();
+  return true;
+}
+
 function drawPointPath(ctx, points) {
   if (!Array.isArray(points) || points.length < 2) return false;
   const count = Math.min(points.length, 64);
@@ -258,6 +294,85 @@ function drawPointPath(ctx, points) {
     ctx.lineTo(validated[index].x, validated[index].y);
   }
   ctx.stroke();
+  return true;
+}
+
+function strokeWarningOutline(ctx) {
+  const color = ctx.strokeStyle;
+  const alpha = ctx.globalAlpha;
+  const width = ctx.lineWidth;
+  ctx.strokeStyle = '#07131d';
+  ctx.globalAlpha = Math.max(0.65, alpha);
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = alpha;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.lineWidth = width;
+}
+
+function drawAreaTelegraph(ctx, shapes) {
+  if (!Array.isArray(shapes) || shapes.length === 0 || shapes.length > MAX_ZONE_SHAPES) return false;
+  const validated = shapes.map(readCollisionShape);
+  if (validated.some(shape => !shape)) return false;
+  for (const shape of validated) {
+    if (shape.type === 'line') {
+      drawBeamTelegraph(ctx, { ...shape, dangerWidth: shape.width });
+      continue;
+    }
+    ctx.beginPath();
+    if (shape.type === 'rect') {
+      ctx.moveTo(shape.x, shape.y);
+      ctx.lineTo(shape.x + shape.width, shape.y);
+      ctx.lineTo(shape.x + shape.width, shape.y + shape.height);
+      ctx.lineTo(shape.x, shape.y + shape.height);
+      ctx.closePath();
+    } else if (shape.type === 'sector-complement') {
+      ctx.moveTo(shape.x, shape.y);
+      ctx.arc(shape.x, shape.y, shape.radius,
+        shape.safeAngle + shape.safeRadians / 2, shape.safeAngle + TWO_PI - shape.safeRadians / 2);
+      ctx.closePath();
+    } else {
+      ctx.arc(shape.x, shape.y, shape.radius, 0, TWO_PI);
+      if (shape.type === 'ring' && shape.innerRadius > 0) {
+        ctx.moveTo(shape.x + shape.innerRadius, shape.y);
+        ctx.arc(shape.x, shape.y, shape.innerRadius, 0, TWO_PI);
+      }
+    }
+    strokeWarningOutline(ctx);
+  }
+  return true;
+}
+
+function drawChargeTelegraph(ctx, { points, dangerWidth }) {
+  if (!Array.isArray(points) || points.length < 2 || points.length > 10
+    || !Number.isFinite(dangerWidth) || dangerWidth <= 0 || dangerWidth > 200
+    || points.some(point => !finitePoint(point?.x, point?.y))) return false;
+  const half = dangerWidth / 2;
+  for (let index = 1; index < points.length; index += 1) {
+    // Collision uses an axis-aligned square. The swept shape is the convex hull
+    // of its corners at both ends, not the rounded corridor used by a beam.
+    const corners = [points[index - 1], points[index]].flatMap(point => [
+      { x: point.x - half, y: point.y - half }, { x: point.x + half, y: point.y - half },
+      { x: point.x + half, y: point.y + half }, { x: point.x - half, y: point.y + half }
+    ]).sort((a, b) => a.x - b.x || a.y - b.y);
+    const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    const halfHull = (entries) => {
+      const hull = [];
+      for (const point of entries) {
+        while (hull.length >= 2 && cross(hull.at(-2), hull.at(-1), point) <= 0) hull.pop();
+        hull.push(point);
+      }
+      return hull.slice(0, -1);
+    };
+    const polygon = [...halfHull(corners), ...halfHull(corners.slice().reverse())];
+    ctx.beginPath();
+    ctx.moveTo(polygon[0].x, polygon[0].y);
+    for (const point of polygon.slice(1)) ctx.lineTo(point.x, point.y);
+    ctx.closePath();
+    strokeWarningOutline(ctx);
+  }
   return true;
 }
 
@@ -292,7 +407,50 @@ function drawConeTelegraph(ctx, telegraph) {
   return true;
 }
 
-function drawWallTelegraph(ctx, telegraph) {
+function visibleWallEntryPaths(cue, occlusions) {
+  const paths = cue?.paths ?? [];
+  if (!paths.length || !Array.isArray(occlusions) || !occlusions.length
+    || !['left', 'right', 'up', 'down'].includes(cue.direction)) return paths;
+  const horizontal = cue.direction === 'left' || cue.direction === 'right';
+  const positive = cue.direction === 'right' || cue.direction === 'down';
+  const blocked = occlusions.slice(0, 16).filter(r => r && [r.x, r.y, r.width, r.height].every(Number.isFinite)
+    && r.width > 0 && r.height > 0);
+  const margin = 8 + clamp(finiteOr(cue.stackOffset, 0), 0, 32);
+  let offset = 0;
+  for (let pass = 0; pass <= blocked.length; pass += 1) {
+    const placed = paths.map(path => path.map(p => ({ x: p.x + (horizontal ? offset : 0),
+      y: p.y + (horizontal ? 0 : offset) })));
+    const bounds = placed.map(path => ({ left: Math.min(...path.map(p => p.x)),
+      right: Math.max(...path.map(p => p.x)), top: Math.min(...path.map(p => p.y)),
+      bottom: Math.max(...path.map(p => p.y)) }));
+    const hit = blocked.find(r => bounds.some(b => b.right + 4 > r.x && b.left - 4 < r.x + r.width
+      && b.bottom + 4 > r.y && b.top - 4 < r.y + r.height));
+    if (!hit) return placed.every(path => path.every(p => p.x >= 3 && p.x <= 797 && p.y >= 3 && p.y <= 597))
+      ? placed : [];
+    const low = Math.min(...bounds.map(b => horizontal ? b.left : b.top));
+    const high = Math.max(...bounds.map(b => horizontal ? b.right : b.bottom));
+    offset += positive ? (horizontal ? hit.x + hit.width : hit.y + hit.height) - low + margin
+      : (horizontal ? hit.x : hit.y) - high - margin;
+  }
+  return [];
+}
+
+function drawWallTelegraph(ctx, telegraph, warningOcclusions) {
+  if (telegraph.shapes !== undefined) {
+    const paths = telegraph.entryCue?.paths ?? [];
+    if (!Array.isArray(paths) || paths.length > 2 || paths.some(points => !Array.isArray(points)
+      || points.length !== 3 || points.some(point => !finitePoint(point?.x, point?.y)))) return false;
+    const drawn = drawAreaTelegraph(ctx, telegraph.shapes);
+    if (!drawn) return false;
+    ctx.setLineDash?.([]);
+    for (const points of visibleWallEntryPaths(telegraph.entryCue, warningOcclusions)) {
+      ctx.beginPath();
+      ctx.moveTo(points[0].x, points[0].y);
+      for (const point of points.slice(1)) ctx.lineTo(point.x, point.y);
+      strokeWarningOutline(ctx);
+    }
+    return true;
+  }
   const { x1, y1, x2, y2, gapStartX, gapStartY, gapEndX, gapEndY } = telegraph;
   if (!distinctPoints(x1, y1, x2, y2)) return false;
   const hasGap = finitePoint(gapStartX, gapStartY)
