@@ -175,8 +175,15 @@ test('a campaign result tells the player that retry starts at the checkpoint wit
   const { ui } = mountUi(t);
   const { engine } = makeQuickEngine();
   engine.startCampaign();
+  engine.player.invulnerableMs = 0;
+  engine.player.shieldCharges = 0;
+  engine.enemyProjectiles = [{ owner: 'enemy', x: engine.player.x, y: engine.player.y, width: 8, height: 8, damage: 200 }];
+  engine.handleEnemyDamage();
   ui.showGameOver(true, '分数 20', '再试试', engine.getResultFeedback());
   assert.match(ui.refs.gameOverRestartBtn.textContent, /第 1 关.*非排名/);
+  assert.equal(ui.refs.deathHint.hidden, false);
+  assert.match(ui.refs.deathHint.textContent, /50%/);
+  assert.ok(ui.refs.deathHint.textContent.includes(engine.deathFeedback.hint));
 });
 
 test('leaderboard controls select mode and version without changing the game mode', (t) => {

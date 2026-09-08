@@ -301,12 +301,19 @@ export class GameEngine {
   }
 
   restart() {
-    if (this.campaignSave && this.campaignCheckpoint && this.runStage === 'campaign') {
-      return this.resumeCampaignCheckpoint(this.campaignCheckpoint, {
-        campaignSave: { expectedRaw: this.campaignSave.expectedRaw }
-      });
+    if ((this.campaignSave || this.resumedCampaign) && this.campaignCheckpoint
+      && this.mode === 'normal' && this.runStage === 'campaign') {
+      const deathRetry = this.state === 'gameover' && this.player.health <= 0;
+      const resumed = this.resumeCampaignCheckpoint(this.campaignCheckpoint, this.campaignSave
+        ? { campaignSave: { expectedRaw: this.campaignSave.expectedRaw } } : {});
+      if (resumed && deathRetry) {
+        // Apply only after the original entrance is restored/saved, so ordinary continuation stays exact.
+        this.player.health = Math.max(this.player.health, this.player.maxHealth * 0.5);
+        this.progression.health = this.player.health;
+        this.setMessage('关口重试：至少恢复 50% 最大生命，不参与本机或公网排名。', 4000);
+      }
+      return resumed;
     }
-    if (this.resumedCampaign && this.campaignCheckpoint) return this.resumeCampaignCheckpoint(this.campaignCheckpoint);
     this.start(this.mode, this.currentPlayerName, { dailyChallenge: this.quickRun?.challenge });
   }
 
@@ -418,10 +425,15 @@ export class GameEngine {
       : `本局构筑：${weapon.name} Lv.${weapon.level} · ${this.resumedCampaign ? '检查点续玩，不参与排名' : `同规则本机最佳 ${this.getRunPersonalBest()}`}`;
     const keepsakes = this.getKeepsakesView();
     const rewards = keepsakes.items.filter(item => this.resultKeepsakeIds.includes(item.id)).map(item => item.title);
-    return { cause: '', hint: '', ...(!victory && this.deathFeedback), growth: `${growth} · 完美闪避 ${this.perfectDodges} 次`,
+    const checkpointLevel = (this.campaignSave || this.resumedCampaign) && this.mode === 'normal'
+      && this.runStage === 'campaign' ? this.campaignCheckpoint?.level : null;
+    const retryHint = !victory && checkpointLevel && this.state === 'gameover' && this.player.health <= 0
+      ? '关口重试至少恢复 50% 最大生命；普通续玩和主动重试仍按关口原血量。' : '';
+    return { cause: '', ...(!victory && this.deathFeedback), growth: `${growth} · 完美闪避 ${this.perfectDodges} 次`,
+      hint: [!victory && this.deathFeedback?.hint, retryHint].filter(Boolean).join(' '),
       keepsake: keepsakes.selected,
       rewardNotice: rewards.length ? `新纪念：${rewards.join('、')} · 仅外观，无属性加成。${keepsakes.saved ? '已存本机，可在菜单佩戴。' : '尚未保存，仅本页有效；可在菜单重试。'}` : '',
-      checkpointLevel: (this.campaignSave || this.resumedCampaign) && this.runStage === 'campaign' ? this.campaignCheckpoint?.level : null,
+      checkpointLevel,
       challenge: this.quickRun?.challenge ? { ...this.quickRun.challenge } : null };
   }
 

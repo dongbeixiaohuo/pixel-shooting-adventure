@@ -27,7 +27,7 @@ test('continuous combat reaches successive saved entrances and real death retrie
   assert.equal(retry.level, death.level);
   assert.equal(retry.checkpoint.level, death.level);
   assert.equal(retry.checkpoint.error, null);
-  assert.ok(retry.health > 0);
+  assert.ok(retry.health >= retry.maxHealth * 0.5, 'the engine applies its death-only recovery, not an audit health injection');
   assert.ok(result.events.some((event) => event.type === 'first_upgrade_confirmed'));
   assert.ok(result.events.some((event) => event.type === 'loot_reveal'));
   assert.deepEqual(result.issues, []);

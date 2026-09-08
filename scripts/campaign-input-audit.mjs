@@ -129,10 +129,14 @@ export function runCampaignInputAudit({ seed = 3501, maxSeconds = 1800, maxRetri
         const saved = readCampaignSave(storage).checkpoint;
         if (!saved || engine.restart() !== true) { issues.push('Could not retry the earned campaign checkpoint'); terminal = 'flow_error'; break; }
         retries += 1;
-        if (engine.level !== saved.level || engine.player.health !== saved.health || engine.score !== saved.score
+        const maxHealth = 100 + (saved.upgradeLevels.health - 1) * 20;
+        const retryHealth = Math.max(saved.health, maxHealth * 0.5);
+        if (engine.level !== saved.level || engine.player.maxHealth !== maxHealth
+          || engine.player.health !== retryHealth || engine.progression.health !== retryHealth
+          || readCampaignSave(storage).checkpoint?.health !== saved.health || engine.score !== saved.score
           || engine.activeWeaponId !== saved.activeWeaponId || JSON.stringify(engine.gems) !== JSON.stringify(saved.gems)
           || engine.leaderboardRunStatus !== 'checkpoint') {
-          issues.push('Checkpoint retry did not restore the earned entrance or remained ranked'); terminal = 'flow_error'; break;
+          issues.push('Checkpoint retry did not preserve the earned entrance with death-only recovery or remained ranked'); terminal = 'flow_error'; break;
         }
         record('checkpoint_retry');
       }
@@ -180,7 +184,7 @@ export function runCampaignInputAudit({ seed = 3501, maxSeconds = 1800, maxRetri
     return {
       schemaVersion: 1, kind: 'headless-input-diagnostic', seed, frameMs: FRAME_MS, maxSeconds, maxRetries, retries,
       policy: 'oracle-assisted bounded movement reading live collision geometry; hold fire; Q returns to the initial ranged weapon; E renews expired dual wield; R uses the real skill cooldown with nearby enemies; buy affordable upgrades; confirm reveals and enter an unlocked hidden trial',
-      boundary: 'Fresh in-memory profile; real runFrame and combat. No injected level, health, invulnerability, currency, unlocks, enemy removal, direct damage, cooldowns or time scaling. Death may retry the actual earned checkpoint through restart, including its ordinary health and brief entrance protection. Rendering/audio/network are isolated; clock and controls are scripted. Not a browser/human test, difficulty benchmark or an uninterrupted run; a death/time limit never proves full campaign completion.',
+      boundary: 'Fresh in-memory profile; real runFrame and combat. No injected level, health, invulnerability, currency, unlocks, enemy removal, direct damage, cooldowns or time scaling. Death may retry the actual earned checkpoint through restart, including the built-in death-only 50% maximum-health floor and brief entrance protection; the saved entrance health is unchanged. Rendering/audio/network are isolated; clock and controls are scripted. Not a browser/human test, difficulty benchmark or an uninterrupted run; a death/time limit never proves full campaign completion.',
       terminal, enteredLevels, completedCampaign: engine.profile.campaign.completions > 0,
       completedHiddenTrial: engine.profile.hiddenTrial.clears > 0,
       final: snapshot(engine, elapsedMs), savedCheckpoint: readCampaignSave(storage).checkpoint,

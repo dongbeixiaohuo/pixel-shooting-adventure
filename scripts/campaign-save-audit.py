@@ -205,6 +205,52 @@ def main():
             assert page.locator('#continueCampaignBtn').is_enabled()
             report['checks'].append('storage-fault-honest-status-retry-focus-and-new-document-readback')
             ctx.close()
+
+            # Seed only low entrance health, then use a fatal collision and native retry controls.
+            # This is a retry-rule fixture, not evidence of naturally reaching a low-health entrance.
+            ctx = context()
+            page = open_page(ctx)
+            low_point = {**point, 'health': 1}
+            page.evaluate('value => localStorage.setItem("prism-era-campaign-checkpoint-v1", value)', json.dumps(low_point))
+            page.close()
+            page = open_page(ctx)
+            recovery_posts = []
+            page.on('request', lambda request: recovery_posts.append(request.url) if request.method == 'POST' else None)
+            page.locator('#continueCampaignBtn').press('Space')
+            assert state(page)['health'] == 1
+            for width, height in [(1280, 800), (390, 844), (844, 390)]:
+                page.set_viewport_size({'width': width, 'height': height})
+                page.evaluate("""() => { const g = pixelShootingAdventure;
+                    g.player.invulnerableMs = 0; g.player.shieldCharges = 0;
+                    g.enemyProjectiles = [{owner:'enemy', x:g.player.x, y:g.player.y,
+                        width:8, height:8, damage:g.player.maxHealth + 1}];
+                    g.handleEnemyDamage();
+                }""")
+                assert state(page)['state'] == 'gameover'
+                assert '50%' in page.locator('#deathHint').inner_text()
+                assert '非排名' in page.locator('#gameOverRestartBtn').inner_text()
+                page.locator('#gameOverRestartBtn').scroll_into_view_if_needed()
+                bounds = page.locator('#gameOverRestartBtn').bounding_box()
+                assert bounds and 0 <= bounds['x'] and bounds['x'] + bounds['width'] <= width + 1
+                assert 0 <= bounds['y'] and bounds['y'] + bounds['height'] <= height + 1
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                page.screenshot(path=str(output / f'death-retry-{width}x{height}.png'))
+                page.locator('#gameOverRestartBtn').press('Space')
+                assert page.evaluate('pixelShootingAdventure.player.health === pixelShootingAdventure.player.maxHealth * 0.5')
+                assert page.evaluate('pixelShootingAdventure.progression.health === pixelShootingAdventure.player.health')
+                assert json.loads(raw(page))['health'] == 1
+                assert state(page)['ranked'] == 'checkpoint'
+                page.keyboard.press('Escape')
+                page.locator('#pauseMenu').wait_for(state='visible')
+                page.locator('#restartBtn').press('Space')
+                assert state(page)['health'] == 1, 'active retry must not inherit death recovery'
+            assert not recovery_posts
+            page.close()
+            page = open_page(ctx)
+            page.locator('#continueCampaignBtn').press('Space')
+            assert state(page)['health'] == 1, 'closing the document must keep the original saved health'
+            report['checks'].append('low-health-fixture-native-death-retry-50-percent-three-viewports-no-save-heal')
+            ctx.close()
             assert not report['errors']
             report['ok'] = True
         except Exception as error:
