@@ -1,0 +1,41 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1788629522793,
+      "tag": "0000_public_leaderboard",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1788629562990,
+      "tag": "0001_ticket_ip_rate_limit",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1788629568293,
+      "tag": "0002_submission_receipt",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1788631845804,
+      "tag": "0003_ranking_partitions",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1788801204938,
+      "tag": "0004_experience_metrics",
+      "breakpoints": true
+    }
+  ]
+}

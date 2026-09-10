@@ -159,6 +159,7 @@ function createHiddenTrialBoss() {
   boss.fireCooldownMs = 780;
   boss.summonCooldownMs = Infinity;
   boss.hiddenTrial = true;
+  boss.attackProfileId = 'rift_trial_anchor';
   boss.trialStage = HIDDEN_TRIAL_STAGE_COUNT;
   return boss;
 }

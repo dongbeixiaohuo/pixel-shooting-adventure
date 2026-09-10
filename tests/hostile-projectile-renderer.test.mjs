@@ -7,6 +7,7 @@ import {
   HostileProjectileRenderer
 } from '../js/game/hostile-projectile-renderer.js';
 import { HOSTILE_ATTACK_PROFILES } from '../js/game/hostile-attack-data.js';
+import { wallSpawnGeometry, wallCollisionShapes, wallEntryCue } from '../js/game/hostile-wall-geometry.js';
 import {
   cancelHostileSpawnReservation,
   spawnHostileActionEntities
@@ -25,6 +26,143 @@ const BASE_ATTACK = Object.freeze({
   vy: 0,
   trail: [],
   collisionShapes: []
+});
+
+test('beam warnings outline the damaging corridor with thin edges and rounded ends, without filling it', () => {
+  for (const [x2, y2] of [[700, 100], [100, 550], [700, 500]]) {
+    const recorder = createRecordingContext();
+    const renderer = new HostileProjectileRenderer(recorder.ctx);
+    assert.equal(renderer.drawTelegraph({ kind: 'line', counterKind: 'dodge', width: 2,
+      dangerWidth: 24, x1: 100, y1: 100, x2, y2, ageMs: 500, chargeMs: 500 }), true);
+    const angle = Math.atan2(y2 - 100, x2 - 100);
+    for (const sign of [-1, 1]) {
+      for (const [x, y] of [[100, 100], [x2, y2]]) {
+        const edge = { x: x - Math.sin(angle) * 12 * sign, y: y + Math.cos(angle) * 12 * sign };
+        assert.ok(recorder.geometryPoints.some((point) => Math.hypot(point.x - edge.x, point.y - edge.y) < 0.001),
+          'the warning must show both actual width boundaries');
+      }
+    }
+    assert.equal(recorder.arcs.length, 2, 'line collision includes rounded end caps');
+    assert.ok(recorder.arcs.every((arc) => arc.radius === 12));
+    assert.ok(recorder.strokes.every((stroke) => stroke.lineWidth <= 4));
+    assert.equal(recorder.fills.length, 0);
+    assert.equal(recorder.positiveShadowBlurs.length, 0);
+    assert.equal(recorder.saveCount, recorder.restoreCount);
+  }
+});
+
+test('beam warning edges retain a thin dark backing on bright battlefield backgrounds', () => {
+  const recorder = createRecordingContext();
+  new HostileProjectileRenderer(recorder.ctx).drawTelegraph({ kind: 'line', counterKind: 'dodge',
+    width: 2, dangerWidth: 12, x1: 0, y1: 75, x2: 800, y2: 75, ageMs: 500, chargeMs: 500 });
+  assert.equal(recorder.strokes.length, 2);
+  assert.equal(recorder.strokes[0].style, '#07131d');
+  assert.equal(recorder.strokes[1].style, COUNTER_VISUALS.dodge.stroke);
+  assert.ok(recorder.strokes[0].lineWidth > recorder.strokes[1].lineWidth);
+  assert.ok(recorder.strokes.every(stroke => stroke.lineWidth <= 4));
+  assert.equal(recorder.fills.length, 0);
+});
+
+test('area warnings outline every collision shape without filling safe holes or the battlefield', () => {
+  const shapes = [
+    { type: 'rect', x: 0, y: 0, width: 180, height: 600 },
+    { type: 'circle', x: 300, y: 250, radius: 35 },
+    { type: 'ring', x: 300, y: 250, radius: 90, innerRadius: 70 },
+    { type: 'sector-complement', x: 300, y: 250, radius: 120, safeAngle: 0, safeRadians: 0.5 },
+    { type: 'line', x1: 100, y1: 100, x2: 250, y2: 200, width: 12 }
+  ];
+  for (const reducedEffects of [false, true]) {
+    for (const shape of shapes) {
+      const recorder = createRecordingContext();
+      assert.equal(new HostileProjectileRenderer(recorder.ctx).drawTelegraph({ kind: 'area',
+        counterKind: 'reposition', shapes: [shape], ageMs: 400, chargeMs: 500 }, { reducedEffects }), true);
+      assert.equal(recorder.fills.length, 0);
+      assert.ok(recorder.strokes.some(s => s.style === '#07131d'));
+      assert.ok(recorder.strokes.some(s => s.style === COUNTER_VISUALS.reposition.stroke));
+      assert.ok(recorder.strokes.every(s => s.lineWidth <= 4));
+      assert.equal(recorder.positiveShadowBlurs.length, 0);
+      assert.equal(recorder.saveCount, recorder.restoreCount);
+      if (shape.type === 'ring') assert.deepEqual(recorder.arcs.map(a => a.radius), [90, 70]);
+    }
+  }
+});
+
+test('wall warnings outline the real thickness and preserve a visible offscreen arrival cue', () => {
+  for (const reducedEffects of [false, true]) {
+    const recorder = createRecordingContext();
+    const warning = { kind: 'wall', counterKind: 'reposition', ageMs: 700, chargeMs: 740,
+      shapes: [{ type: 'rect', x: 800, y: 0, width: 30, height: 258 },
+        { type: 'rect', x: 800, y: 342, width: 30, height: 258 }],
+      entryCue: { paths: [[{x:793,y:246},{x:783,y:250},{x:793,y:254}],
+        [{x:793,y:346},{x:783,y:350},{x:793,y:354}]] } };
+    assert.equal(new HostileProjectileRenderer(recorder.ctx).drawTelegraph(warning, { reducedEffects }), true);
+    assert.ok(recorder.geometryPoints.some(p => p.x === 830 && p.y === 258));
+    assert.ok(recorder.geometryPoints.some(p => p.x === 783 && p.y === 250), 'the incoming direction must remain on screen');
+    assert.ok(!recorder.geometryPoints.some(p => p.y > 258 && p.y < 342), 'no line may plug the safe gap');
+    assert.ok(recorder.strokes.some(s => s.style === '#07131d'));
+    assert.ok(recorder.strokes.every(s => s.lineWidth <= 4));
+    assert.equal(recorder.fills.length, 0);
+    assert.equal(recorder.positiveShadowBlurs.length, 0);
+    assert.equal(recorder.saveCount, recorder.restoreCount);
+  }
+});
+
+for (const direction of ['left', 'right', 'up', 'down']) {
+  test(`wall arrival arrows avoid a ${direction} entry HUD without moving the gap or wall`, () => {
+    const horizontal = direction === 'left' || direction === 'right';
+    const positive = direction === 'right' || direction === 'down';
+    const extent = horizontal ? 800 : 600;
+    const blocked = horizontal
+      ? { x: positive ? 0 : 660, y: 0, width: 140, height: 600 }
+      : { x: 0, y: positive ? 0 : 460, width: 800, height: 140 };
+    const arrowCenters = [];
+    for (let index = 0; index < 3; index += 1) {
+      const wall = wallSpawnGeometry({ direction, thickness: 28, gapSize: 96,
+        speed: 100, attachedToSource: false }, { x: 600, y: 280 }, 300, index);
+      const warning = { kind: 'wall', counterKind: 'reposition', shapes: wallCollisionShapes(wall),
+        entryCue: wallEntryCue(wall), ageMs: 699, chargeMs: 700 };
+      const original = structuredClone(warning), recorder = createRecordingContext();
+      assert.equal(new HostileProjectileRenderer(recorder.ctx).drawTelegraph(warning,
+        { warningOcclusions: [blocked] }), true);
+      const arrows = recorder.geometryPoints.slice(-6);
+      for (const p of arrows) {
+        const along = horizontal ? p.x : p.y, cross = horizontal ? p.y : p.x;
+        assert.ok(positive ? along > 140 : along < extent - 140, 'arrow must leave the covered edge');
+        assert.ok(cross < 252 || cross > 348, 'arrow cannot suggest a blocked safety gap');
+      }
+      arrowCenters.push(horizontal ? arrows[1].x : arrows[1].y);
+      assert.deepEqual(warning, original, 'visual placement must not mutate source warning geometry');
+      assert.equal(recorder.fills.length, 0);
+    }
+    assert.equal(new Set(arrowCenters).size, 3, 'three walls must retain three distinct arrival arrows');
+  });
+}
+
+test('charge warnings outline the swept square hitbox instead of a thin centerline', () => {
+  const recorder = createRecordingContext();
+  const points = [{ x: 100, y: 100 }, { x: 200, y: 200 }];
+  assert.equal(new HostileProjectileRenderer(recorder.ctx).drawTelegraph({ kind: 'path',
+    counterKind: 'dodge', points, dangerWidth: 30, ageMs: 100, chargeMs: 200 }), true);
+  for (const [x, y] of [[85, 85], [115, 85], [215, 185], [215, 215], [185, 215], [85, 115]]) {
+    assert.ok(recorder.geometryPoints.some(p => p.x === x && p.y === y), `missing swept corner ${x},${y}`);
+  }
+  assert.equal(recorder.fills.length, 0);
+  assert.equal(recorder.arcs.length, 0, 'a square charge is not a round beam');
+  assert.ok(recorder.strokes.every(s => s.lineWidth <= 4));
+});
+
+test('invalid area and charge warnings fail closed and restore the canvas', () => {
+  for (const warning of [
+    { kind: 'area', shapes: [{ type: 'circle', x: NaN, y: 20, radius: 30 }] },
+    { kind: 'area', shapes: [] },
+    { kind: 'path', points: [{ x: 1, y: 1 }, { x: Infinity, y: 2 }], dangerWidth: 30 },
+    { kind: 'path', points: [{ x: 1, y: 1 }, { x: 2, y: 2 }], dangerWidth: -1 }
+  ]) {
+    const recorder = createRecordingContext();
+    assert.equal(new HostileProjectileRenderer(recorder.ctx).drawTelegraph(warning), false);
+    assert.equal(recorder.strokes.length, 0);
+    assert.equal(recorder.saveCount, recorder.restoreCount);
+  }
 });
 
 test('counter visuals and boss signatures expose the authored presentation contract', () => {

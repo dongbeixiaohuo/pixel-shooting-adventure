@@ -1,6 +1,9 @@
 export class InputManager {
-  constructor(target = globalThis.window) {
+  constructor(target = globalThis.window, options = {}) {
     this.target = target;
+    this.documentTarget = options.documentTarget ?? globalThis.document;
+    this.orientationTarget = options.orientationTarget ?? globalThis.screen?.orientation;
+    this.canCaptureKey = options.canCaptureKey ?? (() => true);
     this.keys = new Set();
     this.virtualKeys = new Set();
     this.pressedThisFrame = new Set();
@@ -9,13 +12,17 @@ export class InputManager {
     this.mouseDown = false;
     this.pointer = { x: 0, y: 0 };
     this.virtualMovement = { x: 0, y: 0 };
+    this.assistedFireDown = false;
+    this.assistedFireCancelled = false;
+    this.attackCancelled = false;
     this.boundHandlers = [];
     this.attach();
   }
 
   attach() {
     const keydown = (event) => {
-      if (isEditableTarget(event.target)) {
+      const pauseShortcut = event.code === 'Escape' && !isEditableTarget(event.target);
+      if (event.code === 'Tab' || (isInteractiveTarget(event.target) && !pauseShortcut) || !this.canCaptureKey(event.code, event)) {
         return;
       }
 
@@ -48,6 +55,7 @@ export class InputManager {
       }
 
       const pointerId = getPointerId(event);
+      event.target?.focus?.({ preventScroll: true });
       const wasDown = this.mouseDown;
       this.shootPointers.add(pointerId);
       this.mouseDown = this.shootPointers.size > 0;
@@ -62,7 +70,18 @@ export class InputManager {
       }
     };
 
-    const blur = () => this.releaseAll();
+    const blur = () => this.cancelAll();
+    this.visibilityHandler = () => {
+      if (this.documentTarget?.visibilityState === 'hidden') this.cancelAll();
+    };
+    this.orientationHandler = blur;
+    const focusin = (event) => {
+      if (this.canCaptureKey('Space', event)) return;
+      for (const code of [...this.keys]) {
+        this.keys.delete(code);
+        if (!this.isDown(code)) this.releasedThisFrame.add(code);
+      }
+    };
 
     this.target.addEventListener('keydown', keydown);
     this.target.addEventListener('keyup', keyup);
@@ -71,6 +90,10 @@ export class InputManager {
     this.target.addEventListener('pointerup', pointerup);
     this.target.addEventListener('pointercancel', pointerup);
     this.target.addEventListener('blur', blur);
+    this.target.addEventListener('orientationchange', blur);
+    this.documentTarget?.addEventListener?.('visibilitychange', this.visibilityHandler);
+    this.orientationTarget?.addEventListener?.('change', this.orientationHandler);
+    this.target.addEventListener('focusin', focusin);
 
     this.boundHandlers = [
       ['keydown', keydown],
@@ -79,7 +102,9 @@ export class InputManager {
       ['pointerdown', pointerdown],
       ['pointerup', pointerup],
       ['pointercancel', pointerup],
-      ['blur', blur]
+      ['blur', blur],
+      ['orientationchange', blur],
+      ['focusin', focusin]
     ];
   }
 
@@ -97,7 +122,7 @@ export class InputManager {
     return codes.some((code) => this.isDown(code));
   }
 
-  setVirtualButton(code, down) {
+  setVirtualButton(code, down, { cancel = false } = {}) {
     const wasDown = this.isDown(code);
     if (down) {
       this.virtualKeys.add(code);
@@ -107,6 +132,10 @@ export class InputManager {
     const isDown = this.isDown(code);
     if (!wasDown && isDown) this.pressedThisFrame.add(code);
     if (wasDown && !isDown) this.releasedThisFrame.add(code);
+    if (cancel && !down && !this.keys.has(code)) {
+      this.pressedThisFrame.delete(code);
+      this.releasedThisFrame.delete(code);
+    }
   }
 
   setVirtualMovement(x, y) {
@@ -117,9 +146,35 @@ export class InputManager {
     this.virtualMovement = { x: safeX * scale, y: safeY * scale };
   }
 
+  setAssistedFire(down) {
+    if (this.assistedFireDown === down) return;
+    this.assistedFireDown = down;
+    if (down) {
+      this.pressedThisFrame.add('AssistedFire');
+    } else {
+      // A resting thumb cancels the assisted attack; it is not a charge-release command.
+      this.pressedThisFrame.delete('AssistedFire');
+      this.assistedFireCancelled = true;
+    }
+  }
+
+  consumeAttackCancellation() {
+    if (this.attackCancelled) {
+      this.attackCancelled = false;
+      this.assistedFireCancelled = false;
+      return true;
+    }
+    if (!this.assistedFireCancelled) return false;
+    this.assistedFireCancelled = false;
+    const manualAction = this.isDown('Space') || this.mouseDown
+      || ['Space', 'PointerPrimary'].some((code) => this.pressedThisFrame.has(code) || this.releasedThisFrame.has(code));
+    return !manualAction;
+  }
+
   releaseVirtualControls() {
     for (const code of [...this.virtualKeys]) this.setVirtualButton(code, false);
     this.setVirtualMovement(0, 0);
+    this.setAssistedFire(false);
   }
 
   releaseAll() {
@@ -131,6 +186,13 @@ export class InputManager {
     if (this.mouseDown) this.releasedThisFrame.add('PointerPrimary');
     this.shootPointers.clear();
     this.mouseDown = false;
+  }
+
+  cancelAll() {
+    this.releaseAll();
+    this.pressedThisFrame.clear();
+    this.releasedThisFrame.clear();
+    this.attackCancelled = true;
   }
 
   getMovementVector() {
@@ -160,13 +222,13 @@ export class InputManager {
   }
 
   wantsShoot() {
-    return this.isDown('Space') || this.mouseDown;
+    return this.isDown('Space') || this.mouseDown || this.assistedFireDown;
   }
 
   getShootSignal() {
     return {
       down: this.wantsShoot(),
-      pressed: this.pressedThisFrame.has('Space') || this.pressedThisFrame.has('PointerPrimary'),
+      pressed: this.pressedThisFrame.has('Space') || this.pressedThisFrame.has('PointerPrimary') || this.pressedThisFrame.has('AssistedFire'),
       released: this.releasedThisFrame.has('Space') || this.releasedThisFrame.has('PointerPrimary')
     };
   }
@@ -181,6 +243,8 @@ export class InputManager {
       this.target.removeEventListener?.(type, handler);
     }
     this.boundHandlers = [];
+    this.documentTarget?.removeEventListener?.('visibilitychange', this.visibilityHandler);
+    this.orientationTarget?.removeEventListener?.('change', this.orientationHandler);
     this.releaseAll();
   }
 }
@@ -202,7 +266,7 @@ function isGameKey(code) {
     'KeyC',
     'KeyU',
     'KeyI',
-    'Tab',
+    'Backquote',
     'Escape'
   ].includes(code);
 }
@@ -210,6 +274,12 @@ function isGameKey(code) {
 function isEditableTarget(target) {
   const tagName = target?.tagName?.toUpperCase?.();
   return target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(tagName);
+}
+
+function isInteractiveTarget(target) {
+  return isEditableTarget(target)
+    || ['BUTTON', 'A', 'SUMMARY'].includes(target?.tagName?.toUpperCase?.())
+    || Boolean(target?.closest?.('button, a[href], summary, [role="button"], [role="tab"], [role="switch"]'));
 }
 
 function isShootPointerTarget(target) {

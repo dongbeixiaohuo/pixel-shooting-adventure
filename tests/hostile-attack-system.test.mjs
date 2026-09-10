@@ -53,7 +53,7 @@ const LOCKED_ATTACK_ENTITY_KEYS = [
   'consumeOnHit', 'counterKind', 'damage', 'damagePerHit', 'fullScreen', 'height',
   'hitCooldownMs', 'hostileAttack', 'lifeMs', 'nextPlayerHitMs', 'owner', 'params',
   'parryable', 'patternId', 'plannedEntityCount', 'primitive', 'profileId', 'remainingHits',
-  'removed', 'sourceId', 'sourceSnapshot', 'targetSnapshot', 'threatCost', 'trail',
+  'removed', 'sourceId', 'sourceName', 'sourceSnapshot', 'targetSnapshot', 'threatCost', 'trail',
   'visualKind', 'vx', 'vy', 'width', 'x', 'y'
 ].sort();
 
@@ -271,6 +271,13 @@ function selectorContext(overrides = {}) {
   };
 }
 
+test('spawned attacks retain a display-name snapshot after their source changes or disappears', () => {
+  const { entities, source } = spawnFixture('aimed', { speed: 100, lifeMs: 1000, size: 8 }, { source: { name: '棘跃兽' } });
+  assert.equal(entities[0].sourceName, '棘跃兽');
+  source.name = '后续名字';
+  assert.equal(entities[0].sourceName, '棘跃兽');
+});
+
 test('authored hostile vocabulary exposes the exact frozen finite enums', () => {
   assert.deepEqual(TARGET_RULE, {
     SNAPSHOT: 'snapshot',
@@ -278,6 +285,7 @@ test('authored hostile vocabulary exposes the exact frozen finite enums', () => 
     HISTORY_OLDEST: 'history_oldest',
     HISTORY_RECENT: 'history_recent',
     HISTORY_THREE_STOPS: 'history_three_stops',
+    STOP_HISTORY: 'stop_history',
     PREDICTED: 'predicted',
     LANE: 'lane',
     AXIS: 'axis',
@@ -1774,7 +1782,7 @@ test('axis-locked lowest-health telegraph keeps its selected identity through re
 
   director.update(frame);
   assert.deepEqual(
-    { x: source.attackTelegraphs[0].x2, y: source.attackTelegraphs[0].y2 },
+    source.attackTelegraphs[0].targetSnapshot,
     { x: 120, y: 210 }
   );
   initiallyHealthy.health = 5;
@@ -1969,10 +1977,7 @@ test('axis-locked ally geometry stays at its telegraphed point when the ally mov
   });
 
   director.update(frame);
-  const telegraphTarget = {
-    x: source.attackTelegraphs[0].x2,
-    y: source.attackTelegraphs[0].y2
-  };
+  const telegraphTarget = { ...source.attackTelegraphs[0].targetSnapshot };
   ally.x = 310;
   ally.y = 300;
   frame.deltaMs = 550;
@@ -2025,10 +2030,7 @@ test('delayed tracked lock keeps its final telegraph point after tracking ends',
   ally.y = 300;
   frame.deltaMs = 549;
   director.update(frame);
-  const finalTelegraphTarget = {
-    x: source.attackTelegraphs[0].x2,
-    y: source.attackTelegraphs[0].y2
-  };
+  const finalTelegraphTarget = { ...source.attackTelegraphs[0].targetSnapshot };
   frame.deltaMs = 1;
   director.update(frame);
   assert.equal(frame.projectiles.length, 0);
@@ -2110,10 +2112,7 @@ test('axisLock resolves release geometry from the frozen telegraph target', () =
 
   director.update(frame);
   const rawSnapshot = { ...source.attackState.targetSnapshot };
-  const telegraphTarget = {
-    x: source.attackTelegraphs[0].x2,
-    y: source.attackTelegraphs[0].y2
-  };
+  const telegraphTarget = { ...source.attackTelegraphs[0].targetSnapshot };
   frame.player.x = 500;
   frame.player.y = 270;
   frame.deltaMs = 550;
@@ -2161,7 +2160,7 @@ test('axisLock preserves overlapping lowest-health ally identity from telegraph 
   director.update(frame);
   assert.deepEqual(source.attackState.targetSnapshot, { x: 100, y: 100 });
   assert.deepEqual(
-    { x: source.attackTelegraphs[0].x2, y: source.attackTelegraphs[0].y2 },
+    source.attackTelegraphs[0].targetSnapshot,
     { x: 120, y: 210 }
   );
 
@@ -2254,7 +2253,7 @@ test('axisLock with trackUntilRelease resolves telegraph and release from the la
 
   assert.deepEqual(source.attackState.targetSnapshot, { x: 510, y: 400 });
   assert.deepEqual(
-    { x: source.attackTelegraphs[0].x2, y: source.attackTelegraphs[0].y2 },
+    source.attackTelegraphs[0].targetSnapshot,
     { x: 510, y: 280 }
   );
   assert.equal(source.attackTelegraphs[0].ageMs, 549);
@@ -2307,11 +2306,19 @@ test('telegraph geometry follows the locked circle, cone, wall, path, and lane s
     telegraph: { kind: 'wall', safeGap: 80 },
     actions: [wallAction]
   });
-  assert.deepEqual(telegraphsFor(wall), [{
-    kind: 'wall', counterKind: 'reposition', color: undefined, ageMs: 0, chargeMs: 700, width: 2,
-    x1: 110, y1: 0, x2: 110, y2: 600,
-    gapStartX: 110, gapStartY: 170, gapEndX: 110, gapEndY: 250, safeGap: 80
-  }]);
+  const wallWarnings = telegraphsFor(wall);
+  assert.equal(wallWarnings.length, 1);
+  const wallWarning = wallWarnings[0];
+  assert.equal(wallWarning.kind, 'wall');
+  assert.equal(wallWarning.counterKind, 'reposition');
+  assert.equal(wallWarning.chargeMs, 700);
+  assert.equal(wallWarning.safeGap, 100, 'actual collision gap overrides the decorative safeGap=80');
+  assert.equal((wallWarning.gapStartY + wallWarning.gapEndY) / 2, 210, 'the locked target is preserved');
+  assert.deepEqual(wallWarning.shapes, [
+    { type: 'rect', x: 800, y: 0, width: 28, height: 160 },
+    { type: 'rect', x: 800, y: 260, width: 28, height: 340 }
+  ]);
+  assert.equal(wallWarning.entryCue.direction, 'left');
 
   const path = definePattern({
     id: 'path', telegraphMs: 550, recoverMs: 0, threatCost: 1,
@@ -3379,10 +3386,7 @@ test('chapter 3 sunline locks its beam when the telegraph starts', () => {
   const director = new HostileAttackDirector({ profileLookup: () => profile });
 
   director.update(frame);
-  const telegraphTarget = {
-    x: source.attackTelegraphs[0].x2,
-    y: source.attackTelegraphs[0].y2
-  };
+  const telegraphTarget = { ...source.attackTelegraphs[0].targetSnapshot };
   frame.player.x = 500;
   frame.player.y = 390;
   frame.deltaMs = 640;
@@ -7276,7 +7280,7 @@ test('chapter 8 fault ram charge follows its same-cast wall and expires instead 
   updateHostileAttackEntity(charge, 100, { x: 0, y: 0, width: 1, height: 1 }, [source], {
     sources: [source], projectiles
   });
-  assert.equal(charge.x + charge.width / 2, wall.x);
+  assert.equal(charge.x + charge.width / 2, wall.x + wall.thickness + 40 + charge.width / 2);
   assert.equal(charge.y + charge.height / 2, wall.gapCenter);
 
   wall.removed = true;
@@ -7336,7 +7340,8 @@ test('chapter 8 full-screen wall reservation makes a second source wait atomical
   frame.deltaMs = 0;
   director.update(frame);
   assert.equal(second.attackState.phase, 'telegraph');
-  assert.equal(second.attackTelegraphs.length, 1);
+  assert.equal(second.attackTelegraphs.length, 2);
+  assert.deepEqual(second.attackTelegraphs.map(warning => warning.counterKind), ['reposition', 'dodge']);
   assert.equal(director.budget.reservations.size, 1);
   assert.deepEqual([...director.budget.reservations.keys()], [second.attackState.castId]);
   assert.equal(director.budget.fullScreenCastId, second.attackState.castId);
@@ -8854,7 +8859,7 @@ test('chapter 10 shield dependency, predicted intersection snapshot, and boss ga
   });
   const seerDirector = new HostileAttackDirector({ profileLookup: () => seerProfile });
   seerDirector.update(seerFrame);
-  const telegraphTarget = { x: seer.attackTelegraphs[0].x2, y: seer.attackTelegraphs[0].y2 };
+  const telegraphTarget = { ...seer.attackTelegraphs.find(warning => warning.actionIndex === 0).targetSnapshot };
   assert.deepEqual(telegraphTarget, { x: 150.4, y: 83.2 });
   Object.assign(seerFrame.player, { x: 500, y: 390, vx: -200, vy: 100 });
   seerFrame.deltaMs = 720;
@@ -9192,7 +9197,7 @@ test('chapter 11 axis break locks one axis and applies a finite opposite pull no
   assert.ok(displacement.x * charge.vx + displacement.y * charge.vy < 0);
 });
 
-test('chapter 11 opposite pull ignores a non-finite same-cast charge before it can poison the player', () => {
+test('chapter 11 opposite pull retains its finite locked axis when the former charge becomes non-finite', () => {
   for (const [velocityAxis, invalidVelocity] of [
     ['vx', Number.NaN],
     ['vx', Number.POSITIVE_INFINITY],
@@ -9224,7 +9229,8 @@ test('chapter 11 opposite pull ignores a non-finite same-cast charge before it c
       targets: [source], sources: [source], projectiles: frame.projectiles
     });
 
-    assert.deepEqual({ x: player.x, y: player.y }, before, `${velocityAxis}=${invalidVelocity}`);
+    assertClose(player.x, before.x - zone.axisDirection.x * 8.2);
+    assertClose(player.y, before.y - zone.axisDirection.y * 8.2);
     assert.ok(Number.isFinite(player.x) && Number.isFinite(player.y), `${velocityAxis}=${invalidVelocity}`);
   }
 });

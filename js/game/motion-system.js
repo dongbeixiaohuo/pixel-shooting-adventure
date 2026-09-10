@@ -17,6 +17,8 @@ function notifyHostileExpiration(projectile, options) {
 
 export function updateProjectiles(projectiles, deltaMs, player, options = {}) {
   const hostileChildBatches = [];
+  const wallFollowers = [];
+  let hostileRuntime;
   const shouldUpdate = typeof options.shouldUpdate === 'function'
     ? options.shouldUpdate
     : null;
@@ -24,7 +26,15 @@ export function updateProjectiles(projectiles, deltaMs, player, options = {}) {
     const projectile = projectiles[index];
     if (shouldUpdate && !shouldUpdate(projectile, index)) continue;
     if (projectile.hostileAttack) {
-      const children = updateHostileAttackEntity(projectile, deltaMs, player, options);
+      hostileRuntime ??= { ...options, projectiles: options.projectiles ?? projectiles };
+      let followsWall = false;
+      try { followsWall = projectile.primitive === 'charge' && projectile.params?.followWall === true; }
+      catch { /* The normal hostile update will reject the malformed entity. */ }
+      if (followsWall) {
+        wallFollowers.push(projectile);
+        continue;
+      }
+      const children = updateHostileAttackEntity(projectile, deltaMs, player, hostileRuntime);
       if (children.length > 0) hostileChildBatches.push({ parent: projectile, children });
       continue;
     }
@@ -53,6 +63,11 @@ export function updateProjectiles(projectiles, deltaMs, player, options = {}) {
     updateVisualMotion(projectile, progress);
     sampleTrail(projectile);
     projectile.lifeMs -= deltaMs;
+  }
+
+  // Dependency order, not storage order: update each wall before its following body.
+  for (const projectile of wallFollowers) {
+    updateHostileAttackEntity(projectile, deltaMs, player, hostileRuntime);
   }
 
   for (let i = projectiles.length - 1; i >= 0; i -= 1) {

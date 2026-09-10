@@ -1,50 +1,22 @@
 import {
   DEVICE_TICKET_LIMIT,
   IP_TICKET_LIMIT,
+  LEGACY_RULE_VERSION,
   SCORE_ARCHIVE_LIMIT,
   TICKET_RATE_WINDOW_MS,
   createRuleError,
   createRunTicket,
   getWeeklyChallenge,
-  normalizeLeaderboardSubmission
+  getSubmissionReceipt,
+  normalizeLeaderboardSubmission,
+  normalizeLeaderboardSelection
 } from '../js/shared/leaderboard-rules.js';
+
+import { D1ExperienceStore } from './experience-store.js';
+import { createExperienceIngressLimiter } from '../js/shared/experience-storage-rules.js';
 
 const BODY_LIMIT = 32 * 1024;
 const SCHEMA_READY = new WeakMap();
-
-const SCHEMA_STATEMENTS = [
-  `CREATE TABLE IF NOT EXISTS run_tickets (
-    run_id TEXT PRIMARY KEY,
-    mode TEXT NOT NULL,
-    device_id TEXT NOT NULL,
-    challenge_id TEXT NOT NULL,
-    issued_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL,
-    used_at INTEGER
-  )`,
-  `CREATE TABLE IF NOT EXISTS leaderboard_entries (
-    id TEXT PRIMARY KEY,
-    run_id TEXT NOT NULL UNIQUE,
-    challenge_id TEXT NOT NULL,
-    name TEXT NOT NULL,
-    build TEXT NOT NULL,
-    score INTEGER NOT NULL,
-    level INTEGER NOT NULL,
-    mode TEXT NOT NULL,
-    max_combo INTEGER NOT NULL,
-    perfect_dodges INTEGER NOT NULL,
-    outcome TEXT NOT NULL,
-    duration_ms INTEGER NOT NULL,
-    rank_score INTEGER NOT NULL,
-    build_code TEXT NOT NULL,
-    created_at INTEGER NOT NULL
-  )`,
-  'CREATE INDEX IF NOT EXISTS idx_run_tickets_device_issued ON run_tickets(device_id, issued_at)',
-  'CREATE INDEX IF NOT EXISTS idx_entries_challenge_rank ON leaderboard_entries(challenge_id, rank_score DESC, created_at ASC)',
-  'CREATE INDEX IF NOT EXISTS idx_entries_score ON leaderboard_entries(score DESC, created_at ASC)'
-];
-const CLIENT_IP_COLUMN = "ALTER TABLE run_tickets ADD COLUMN client_ip TEXT NOT NULL DEFAULT 'unknown'";
-const CLIENT_IP_INDEX = 'CREATE INDEX IF NOT EXISTS idx_run_tickets_ip_issued ON run_tickets(client_ip, issued_at)';
 
 export class D1LeaderboardStore {
   constructor(database, options = {}) {
@@ -61,7 +33,7 @@ export class D1LeaderboardStore {
   async ensureSchema() {
     let ready = SCHEMA_READY.get(this.database);
     if (!ready) {
-      ready = ensureDatabaseSchema(this.database).catch((error) => {
+      ready = verifyDatabaseSchema(this.database).catch((error) => {
         SCHEMA_READY.delete(this.database);
         throw error;
       });
@@ -70,17 +42,19 @@ export class D1LeaderboardStore {
     await ready;
   }
 
-  async list(board = 'weekly') {
+  async list(board = 'weekly', selection = {}) {
     await this.ensureSchema();
+    const { mode, ruleVersion } = normalizeLeaderboardSelection(selection);
     const weekly = board !== 'all_time';
     const statement = weekly
       ? this.database.prepare(`${ENTRY_SELECT}
-          WHERE challenge_id = ?
+          WHERE mode = ? AND rule_version = ? AND challenge_id = ?
           ORDER BY rank_score DESC, created_at ASC
-          LIMIT 10`).bind(this.getChallenge().id)
+          LIMIT 10`).bind(mode, ruleVersion, this.getChallenge().id)
       : this.database.prepare(`${ENTRY_SELECT}
+          WHERE mode = ? AND rule_version = ?
           ORDER BY score DESC, created_at ASC
-          LIMIT 10`);
+          LIMIT 10`).bind(mode, ruleVersion);
     const result = await statement.all();
     return (result.results ?? []).map(mapEntryRow);
   }
@@ -92,9 +66,9 @@ export class D1LeaderboardStore {
     const normalizedIp = normalizeClientIp(clientIp);
     const insertStatement = this.database.prepare(`
       INSERT INTO run_tickets (
-        run_id, mode, device_id, client_ip, challenge_id, issued_at, expires_at, used_at
+        run_id, mode, rule_version, device_id, client_ip, challenge_id, issued_at, expires_at, used_at
       )
-      SELECT ?, ?, ?, ?, ?, ?, ?, NULL
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, NULL
       WHERE (
         SELECT COUNT(*) FROM run_tickets WHERE device_id = ? AND issued_at >= ?
       ) < ? AND (
@@ -103,6 +77,7 @@ export class D1LeaderboardStore {
     `).bind(
       ticket.runId,
       ticket.mode,
+      ticket.ruleVersion,
       ticket.deviceId,
       normalizedIp,
       ticket.challengeId,
@@ -126,6 +101,8 @@ export class D1LeaderboardStore {
 
     return {
       runId: ticket.runId,
+      mode: ticket.mode,
+      ruleVersion: ticket.ruleVersion,
       challengeId: ticket.challengeId,
       issuedAt: ticket.issuedAt,
       expiresAt: ticket.expiresAt,
@@ -136,30 +113,28 @@ export class D1LeaderboardStore {
   async submit(payload) {
     await this.ensureSchema();
     const now = this.now();
-    const row = await this.database.prepare(`
-      SELECT run_id, mode, device_id, challenge_id, issued_at, expires_at, used_at
-      FROM run_tickets
-      WHERE run_id = ?
-    `).bind(String(payload?.runId ?? '')).first();
-    const ticket = row ? mapTicketRow(row) : null;
+    const ticket = await this.getTicket(payload?.runId);
+    const receipt = getSubmissionReceipt(payload, ticket, now);
+    if (receipt) return this.submissionResponse(receipt, true);
     const normalized = normalizeLeaderboardSubmission(payload, ticket, now);
 
+    const entry = { id: this.createId(), ...normalized };
+    const receiptJson = JSON.stringify(entry);
     const claimStatement = this.database.prepare(`
       UPDATE run_tickets
-      SET used_at = ?
+      SET used_at = ?, receipt_json = ?
       WHERE run_id = ? AND used_at IS NULL AND expires_at >= ?
-    `).bind(now, ticket.runId, now);
+    `).bind(now, receiptJson, ticket.runId, now);
 
-    const entry = { id: this.createId(), ...normalized };
     const insertStatement = this.database.prepare(`
       INSERT INTO leaderboard_entries (
         id, run_id, challenge_id, name, build, score, level, mode,
         max_combo, perfect_dodges, outcome, duration_ms, rank_score,
-        build_code, created_at
+        build_code, created_at, rule_version
       )
-      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       WHERE EXISTS (
-        SELECT 1 FROM run_tickets WHERE run_id = ? AND used_at = ?
+        SELECT 1 FROM run_tickets WHERE run_id = ? AND receipt_json = ?
       )
     `).bind(
       entry.id,
@@ -177,17 +152,19 @@ export class D1LeaderboardStore {
       entry.rankScore,
       entry.buildCode,
       entry.createdAt,
+      entry.ruleVersion,
       ticket.runId,
-      now
+      receiptJson
     );
     const pruneStatement = this.database.prepare(`
       DELETE FROM leaderboard_entries
       WHERE id IN (
         SELECT id FROM leaderboard_entries
+        WHERE mode = ? AND rule_version = ?
         ORDER BY score DESC, created_at ASC
         LIMIT -1 OFFSET ?
       )
-    `).bind(SCORE_ARCHIVE_LIMIT);
+    `).bind(entry.mode, entry.ruleVersion, SCORE_ARCHIVE_LIMIT);
 
     let claimed;
     let inserted;
@@ -198,24 +175,38 @@ export class D1LeaderboardStore {
         pruneStatement
       ]);
     } catch (error) {
-      const latestTicket = await this.database.prepare(`
-        SELECT used_at FROM run_tickets WHERE run_id = ?
-      `).bind(ticket.runId).first().catch(() => null);
-      if (latestTicket?.used_at != null) {
-        throw createRuleError(409, '赛程票据不存在或已经结算。');
-      }
+      const latestTicket = await this.getTicket(ticket.runId).catch(() => null);
+      const committed = getSubmissionReceipt(payload, latestTicket, now);
+      if (committed) return this.submissionResponse(committed, true);
       throw error;
     }
     if (Number(claimed.meta?.changes ?? 0) !== 1 || Number(inserted.meta?.changes ?? 0) !== 1) {
+      const committed = getSubmissionReceipt(payload, await this.getTicket(ticket.runId), now);
+      if (committed) return this.submissionResponse(committed, true);
       throw createRuleError(409, '赛程票据不存在或已经结算。');
     }
 
-    const entries = await this.list('weekly');
+    return this.submissionResponse(entry, false);
+  }
+
+  async getTicket(runId) {
+    const row = await this.database.prepare(`
+      SELECT run_id, mode, rule_version, device_id, challenge_id, issued_at, expires_at, used_at, receipt_json
+      FROM run_tickets WHERE run_id = ?
+    `).bind(String(runId ?? '')).first();
+    return row ? mapTicketRow(row) : null;
+  }
+
+  async submissionResponse(entry, replayed) {
+    const entries = await this.list('weekly', entry);
     const rankIndex = entries.findIndex((candidate) => candidate.id === entry.id);
     return {
       entry,
+      replayed,
       rank: rankIndex >= 0 ? rankIndex + 1 : null,
       board: 'weekly',
+      mode: entry.mode,
+      ruleVersion: entry.ruleVersion,
       challenge: this.getChallenge(),
       entries
     };
@@ -223,10 +214,27 @@ export class D1LeaderboardStore {
 }
 
 export function createLeaderboardWorker(options = {}) {
+  const allowExperience = createExperienceIngressLimiter(options.now);
   return {
     async fetch(request, env) {
       const url = new URL(request.url);
       try {
+        if (url.pathname === '/api/experience') {
+          const enabled = env.EXPERIENCE_METRICS_ENABLED === 'true' && Boolean(env.DB);
+          if (request.method === 'GET') {
+            let ready = enabled;
+            if (ready) {
+              try { await env.DB.prepare('SELECT id, participant_id, event_day, payload, received_at FROM experience_events LIMIT 0').all(); }
+              catch { ready = false; }
+            }
+            return jsonResponse({ enabled: ready, version: 1 });
+          }
+          if (request.method !== 'POST') return methodNotAllowed('GET, POST');
+          if (!enabled) return jsonResponse({ error: '匿名统计未开启，游戏不受影响。' }, 503);
+          const payload = await readJsonBody(request);
+          if (!allowExperience(getRequestClientIp(request))) return jsonResponse({ error: '统计接收过于频繁。' }, 429);
+          return jsonResponse(await new D1ExperienceStore(env.DB, options).accept(payload));
+        }
         const store = options.createStore?.(env) ?? new D1LeaderboardStore(env.DB, options);
         if (url.pathname === '/api/runs') {
           if (request.method !== 'POST') return methodNotAllowed('POST');
@@ -235,9 +243,14 @@ export function createLeaderboardWorker(options = {}) {
         if (url.pathname === '/api/leaderboard') {
           if (request.method === 'GET') {
             const board = url.searchParams.get('board') === 'all_time' ? 'all_time' : 'weekly';
+            const selection = normalizeLeaderboardSelection({
+              mode: url.searchParams.get('mode') ?? undefined,
+              ruleVersion: url.searchParams.get('ruleVersion') ?? undefined
+            });
             return jsonResponse({
-              entries: await store.list(board),
+              entries: await store.list(board, selection),
               board,
+              ...selection,
               challenge: store.getChallenge(),
               source: 'shared'
             });
@@ -274,6 +287,7 @@ const ENTRY_SELECT = `SELECT
   score,
   level,
   mode,
+  rule_version AS ruleVersion,
   max_combo AS maxCombo,
   perfect_dodges AS perfectDodges,
   outcome,
@@ -300,22 +314,23 @@ function mapTicketRow(row) {
   return {
     runId: row.run_id,
     mode: row.mode,
+    ruleVersion: row.rule_version ?? LEGACY_RULE_VERSION,
     deviceId: row.device_id,
     challengeId: row.challenge_id,
     issuedAt: Number(row.issued_at),
     expiresAt: Number(row.expires_at),
-    usedAt: row.used_at == null ? null : Number(row.used_at)
+    usedAt: row.used_at == null ? null : Number(row.used_at),
+    receipt: row.receipt_json == null ? null : JSON.parse(row.receipt_json)
   };
 }
 
-async function ensureDatabaseSchema(database) {
-  await database.batch(SCHEMA_STATEMENTS.map((sql) => database.prepare(sql)));
+async function verifyDatabaseSchema(database) {
   try {
-    await database.prepare(CLIENT_IP_COLUMN).run();
-  } catch (error) {
-    if (!/duplicate column/i.test(String(error?.message ?? error))) throw error;
+    await database.prepare('SELECT client_ip, receipt_json, rule_version FROM run_tickets LIMIT 0').all();
+    await database.prepare('SELECT id, rule_version FROM leaderboard_entries LIMIT 0').all();
+  } catch {
+    throw createRuleError(503, '排行榜暂未就绪，请稍后重试。');
   }
-  await database.prepare(CLIENT_IP_INDEX).run();
 }
 
 async function readJsonBody(request) {

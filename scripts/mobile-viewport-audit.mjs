@@ -27,6 +27,7 @@ try {
     const pageErrors = [];
     page.on('pageerror', (error) => pageErrors.push(error.message));
     await page.goto(baseUrl, { waitUntil: 'networkidle' });
+    await page.locator('.advanced-entry > summary').click();
     await page.locator('#playerNameInput').fill(`移动验收-${viewport.name}`);
     await page.locator('#startNormalBtn').click();
     await page.waitForFunction(() => globalThis.pixelShootingAdventure?.state === 'playing');
@@ -67,7 +68,7 @@ try {
     });
 
     const layout = await page.evaluate(() => {
-      const buttons = [...document.querySelectorAll('.mobile-control-button')];
+      const buttons = [...document.querySelectorAll('.mobile-control-button')].filter(button => !button.hidden && button.getClientRects().length);
       const joystick = document.querySelector('[data-mobile-joystick]');
       const canvas = document.querySelector('#gameCanvas');
       const controls = document.querySelector('#mobileControls');
@@ -109,6 +110,7 @@ try {
         coarsePointer: matchMedia('(any-pointer: coarse)').matches,
         controlsDisplay: getComputedStyle(controls).display,
         buttonCount: buttons.length,
+        buttonCodes: buttons.map(button => button.dataset.inputCode).sort(),
         interactive,
         overlaps,
         horizontalOverflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth,
@@ -128,7 +130,7 @@ try {
     assert.equal(pageErrors.length, 0, `${viewport.name}: page errors ${pageErrors.join('; ')}`);
     assert.equal(layout.coarsePointer, true, `${viewport.name}: coarse pointer media query`);
     assert.equal(layout.controlsDisplay, 'block', `${viewport.name}: controls must be visible`);
-    assert.equal(layout.buttonCount, 7, `${viewport.name}: seven action buttons`);
+    assert.deepEqual(layout.buttonCodes, ['Escape', 'KeyE', 'KeyI', 'KeyR', 'Space'], `${viewport.name}: only initially available actions`);
     assert.ok(layout.interactive.every((box) => box.width >= 48 && box.height >= 48), `${viewport.name}: 48px targets`);
     assert.ok(layout.interactive.every((box) => (
       box.left >= 0 && box.top >= 0 && box.right <= viewport.width && box.bottom <= viewport.height

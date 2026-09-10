@@ -4,6 +4,30 @@ export const SCORE_ARCHIVE_LIMIT = 500;
 export const TICKET_RATE_WINDOW_MS = 60 * 60 * 1000;
 export const DEVICE_TICKET_LIMIT = 20;
 export const IP_TICKET_LIMIT = 60;
+export const RANKING_RULE_VERSION = 'ranked-v2';
+export const LEGACY_RULE_VERSION = 'legacy-v1';
+
+export function normalizeLeaderboardSelection({ mode = 'normal', ruleVersion = RANKING_RULE_VERSION } = {}) {
+  if (!['normal', 'survival'].includes(mode) || ![RANKING_RULE_VERSION, LEGACY_RULE_VERSION].includes(ruleVersion)) {
+    throw createRuleError(400, '排行榜模式或规则版本无效。');
+  }
+  return { mode, ruleVersion };
+}
+
+export function matchesLeaderboardSelection(entry, selection) {
+  return (entry.mode ?? 'normal') === selection.mode
+    && (entry.ruleVersion ?? LEGACY_RULE_VERSION) === selection.ruleVersion;
+}
+
+export function trimLeaderboardArchive(entries, limit = SCORE_ARCHIVE_LIMIT) {
+  const counts = new Map();
+  return [...entries].sort((left, right) => right.score - left.score || left.createdAt - right.createdAt).filter((entry) => {
+    const key = `${entry.mode ?? 'normal'}:${entry.ruleVersion ?? LEGACY_RULE_VERSION}`;
+    const count = counts.get(key) ?? 0;
+    counts.set(key, count + 1);
+    return count < limit;
+  });
+}
 
 const WEEKLY_RULES = Object.freeze([
   Object.freeze({
@@ -56,13 +80,18 @@ export function getWeeklyChallenge(now = Date.now()) {
 
 export function createRunTicket(payload, options = {}) {
   const now = normalizeTimestamp(options.now ?? Date.now());
-  const mode = payload?.mode === 'survival' ? 'survival' : 'normal';
+  if (payload?.ruleVersion !== RANKING_RULE_VERSION) {
+    throw createRuleError(400, '请刷新页面后使用当前规则开始新的排名赛程。');
+  }
+  if (!['normal', 'survival'].includes(payload?.mode)) throw createRuleError(400, '排名赛程模式无效。');
+  const { mode, ruleVersion } = normalizeLeaderboardSelection(payload);
   const challenge = getWeeklyChallenge(now);
   const runId = options.runId ?? globalThis.crypto?.randomUUID?.();
   if (!runId) throw createRuleError(500, '无法生成赛程票据。');
   return {
     runId,
     mode,
+    ruleVersion,
     deviceId: sanitizeText(payload?.deviceId, 80, 'anonymous-device'),
     challengeId: challenge.id,
     issuedAt: now,
@@ -72,7 +101,7 @@ export function createRunTicket(payload, options = {}) {
 }
 
 export function normalizeLeaderboardSubmission(payload, ticket, now = Date.now()) {
-  if (!ticket || ticket.usedAt) {
+  if (!ticket || ticket.usedAt != null) {
     throw createRuleError(409, '赛程票据不存在或已经结算。');
   }
 
@@ -84,8 +113,12 @@ export function normalizeLeaderboardSubmission(payload, ticket, now = Date.now()
     throw createRuleError(409, '赛程票据与本局记录不匹配。');
   }
 
-  const mode = payload?.mode === 'survival' ? 'survival' : 'normal';
-  if (mode !== ticket.mode) {
+  const mode = payload?.mode;
+  const ruleVersion = ticket.ruleVersion ?? LEGACY_RULE_VERSION;
+  if (![RANKING_RULE_VERSION, LEGACY_RULE_VERSION].includes(ruleVersion)) {
+    throw createRuleError(409, '该赛程使用了当前服务不支持的规则版本。');
+  }
+  if (mode !== ticket.mode || (payload?.ruleVersion ?? LEGACY_RULE_VERSION) !== ruleVersion) {
     throw createRuleError(409, '游戏模式与赛程票据不匹配。');
   }
 
@@ -94,7 +127,7 @@ export function normalizeLeaderboardSubmission(payload, ticket, now = Date.now()
   const maxCombo = clampInteger(payload?.maxCombo, 0, 100_000, '连击数值无效。');
   const perfectDodges = clampInteger(payload?.perfectDodges, 0, 100_000, '闪避数值无效。');
   const durationMs = submittedAt - ticket.issuedAt;
-  const minimumDurationMs = Math.max(3_000, Math.min(60_000, level * 1_000));
+  const minimumDurationMs = Math.max(3_000, level * 1_000);
   if (durationMs < minimumDurationMs) {
     throw createRuleError(422, '本局用时低于可验证下限。');
   }
@@ -102,6 +135,19 @@ export function normalizeLeaderboardSubmission(payload, ticket, now = Date.now()
   const maximumPlausibleScore = 5_000 + level * 7_500 + durationMs * 2;
   if (score > maximumPlausibleScore) {
     throw createRuleError(422, '本局分数超过可验证上限。');
+  }
+
+  // Coarse anomaly guards, not authoritative replay validation. Every kill awards
+  // at least 20 points; a failed trial can remove 10%. Leave room for bursts and
+  // legacy clients, and allow a full hostile volley in addition to the rate budget.
+  const elapsedSeconds = durationMs / 1000;
+  const comboLimit = Math.min(32 + Math.floor(score / 18), 32 + Math.floor(elapsedSeconds * 32));
+  const dodgeLimit = 160 + Math.floor(elapsedSeconds * 48);
+  if (maxCombo > comboLimit) {
+    throw createRuleError(422, '本局连击数与分数或用时不符。');
+  }
+  if (perfectDodges > dodgeLimit) {
+    throw createRuleError(422, '本局闪避数超过用时对应的上限。');
   }
 
   const challenge = getWeeklyChallenge(ticket.issuedAt);
@@ -113,6 +159,7 @@ export function normalizeLeaderboardSubmission(payload, ticket, now = Date.now()
     score,
     level,
     mode,
+    ruleVersion,
     maxCombo,
     perfectDodges,
     outcome: sanitizeOutcome(payload?.outcome),
@@ -129,6 +176,25 @@ export function normalizeLeaderboardSubmission(payload, ticket, now = Date.now()
 export function calculateWeeklyRankScore(entry, challenge = getWeeklyChallenge(entry.createdAt)) {
   const rule = WEEKLY_RULES.find((candidate) => candidate.key === challenge.scoring) ?? WEEKLY_RULES[0];
   return Math.max(0, Math.round(rule.rankScore(entry)));
+}
+
+// A used ticket is a read-only receipt, never permission to write a second score.
+// Re-normalize at the original acceptance time so retries cannot inflate duration.
+export function getSubmissionReceipt(payload, ticket, now = Date.now()) {
+  if (!ticket || ticket.usedAt == null) return null;
+  if (ticket.expiresAt < now) throw createRuleError(410, '赛程票据已经过期。');
+  if (!ticket.receipt) throw createRuleError(409, '赛程票据已经结算，无法补写。');
+  const receipt = { ...ticket.receipt, ruleVersion: ticket.receipt.ruleVersion ?? LEGACY_RULE_VERSION };
+  let normalized;
+  try {
+    normalized = normalizeLeaderboardSubmission(payload, { ...ticket, usedAt: null }, receipt.createdAt);
+  } catch {
+    throw createRuleError(409, '重试记录与已结算成绩不一致。');
+  }
+  if (!receipt.id || !Object.keys(normalized).every((key) => normalized[key] === receipt[key])) {
+    throw createRuleError(409, '重试记录与已结算成绩不一致。');
+  }
+  return { ...receipt };
 }
 
 export function createBuildCode(entry) {
@@ -149,9 +215,11 @@ export function createBuildCode(entry) {
   return `PRISM-${(hash >>> 0).toString(16).padStart(8, '0').toUpperCase()}`;
 }
 
-export function sortLeaderboardEntries(entries, board, challengeId) {
+export function sortLeaderboardEntries(entries, board, challengeId, selection = {}) {
+  const partition = normalizeLeaderboardSelection(selection);
   const weekly = board !== 'all_time';
   return entries
+    .filter((entry) => matchesLeaderboardSelection(entry, partition))
     .filter((entry) => !weekly || entry.challengeId === challengeId)
     .sort((left, right) => {
       const leftScore = weekly ? left.rankScore : left.score;

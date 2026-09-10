@@ -32,11 +32,23 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Install native browser QA dependencies
+        run: python -m pip install -r scripts/requirements-qa.txt
+
       - name: Run unit and integration tests
         run: npm test
 
       - name: Build production bundle
         run: npm run build
+
+      - name: Enforce entry delivery budget
+        run: npm run budget:entry
+
+      - name: Verify optional metrics in an isolated local D1 runtime
+        run: npm run qa:experience:d1
+
+      - name: Prepare local leaderboard schema for browser acceptance
+        run: npm run db:migrate:local
 
       - name: Verify deterministic hostile attack galleries
         run: |
@@ -58,8 +70,13 @@ jobs:
           preview_log="$RUNNER_TEMP/vite-preview.log"
           npm exec vite -- preview --host 127.0.0.1 --port 4178 >"$preview_log" 2>&1 &
           preview_pid=$!
+          experience_log="$RUNNER_TEMP/experience-fixture.log"
+          node tests/browser-fixtures/experience-server.mjs --port 4179 >"$experience_log" 2>&1 &
+          experience_pid=$!
 
           cleanup() {
+            kill "$experience_pid" 2>/dev/null || true
+            wait "$experience_pid" 2>/dev/null || true
             kill "$preview_pid" 2>/dev/null || true
             wait "$preview_pid" 2>/dev/null || true
           }
@@ -67,12 +84,13 @@ jobs:
 
           ready=false
           for attempt in {1..30}; do
-            if curl --fail --silent http://127.0.0.1:4178/ >/dev/null; then
+            if curl --fail --silent http://127.0.0.1:4178/ >/dev/null && curl --fail --silent http://127.0.0.1:4179/ >/dev/null; then
               ready=true
               break
             fi
-            if ! kill -0 "$preview_pid" 2>/dev/null; then
+            if ! kill -0 "$preview_pid" 2>/dev/null || ! kill -0 "$experience_pid" 2>/dev/null; then
               cat "$preview_log"
+              cat "$experience_log"
               exit 1
             fi
             sleep 1
@@ -80,11 +98,38 @@ jobs:
 
           if [[ "$ready" != "true" ]]; then
             cat "$preview_log"
+            cat "$experience_log"
             exit 1
           fi
 
-          npm run qa:mobile -- http://127.0.0.1:4178
-          npm run qa:hostile-attacks -- http://127.0.0.1:4178
+          time npm run qa:mobile -- http://127.0.0.1:4178
+          time npm run qa:entry -- http://127.0.0.1:4178
+          time npm run qa:startup -- http://127.0.0.1:4178
+          time npm run qa:audio -- http://127.0.0.1:4178
+          time npm run qa:hud -- http://127.0.0.1:4178
+          time npm run qa:gameplay -- http://127.0.0.1:4178
+          time npm run qa:keepsakes -- http://127.0.0.1:4178
+          time npm run qa:experience -- http://127.0.0.1:4178 --enabled-url http://127.0.0.1:4179
+          time npm run qa:play-time -- http://127.0.0.1:4178
+          time npm run qa:beam-warnings -- http://127.0.0.1:4178
+          time npm run qa:area-warnings -- http://127.0.0.1:4178
+          time npm run qa:area-semantics -- http://127.0.0.1:4178
+          time npm run qa:area-semantics -- http://127.0.0.1:4178 --touch
+          time npm run qa:axis-warnings -- http://127.0.0.1:4178
+          time npm run qa:axis-warnings -- http://127.0.0.1:4178 --touch
+          time npm run qa:stop-history -- http://127.0.0.1:4178
+          time npm run qa:hidden-trial -- http://127.0.0.1:4178
+          time npm run qa:route-memory -- http://127.0.0.1:4178
+          time npm run qa:dense-battle -- http://127.0.0.1:4178 --single --level 49 --output output/playwright/dense-battle-ci
+          time npm run qa:dense-battle -- http://127.0.0.1:4178 --single --level 55 --top-edge --output output/playwright/dense-battle-edge-ci
+          time npm run qa:hostile-combinations -- http://127.0.0.1:4178
+          time npm run qa:wall-warnings -- http://127.0.0.1:4178
+          time npm run qa:wall-warnings -- http://127.0.0.1:4178 --touch
+          time npm run qa:daily -- http://127.0.0.1:4178
+          time npm run qa:daily -- http://127.0.0.1:4178 --fail-daily-save --output output/playwright/daily-records-failure
+          time npm run qa:campaign-save -- http://127.0.0.1:4178
+          time npm run qa:modals -- http://127.0.0.1:4178
+          time npm run qa:hostile-attacks -- http://127.0.0.1:4178
 
       - name: Check patch hygiene
         run: git diff --check
@@ -95,7 +140,36 @@ jobs:
         with:
           name: browser-qa-${{ github.run_id }}
           path: |
+            ${{ runner.temp }}/vite-preview.log
+            ${{ runner.temp }}/experience-fixture.log
             output/mobile-qa
+            output/playwright/hud-layout
+            output/playwright/entry-experience
+            output/playwright/startup-readiness
+            output/playwright/audio-delivery
+            output/playwright/gameplay-flow
+            output/playwright/keepsakes
+            output/playwright/experience
+            output/playwright/experience-d1
+            output/playwright/quick-play-time
+            output/playwright/beam-warnings
+            output/playwright/area-warnings
+            output/playwright/area-semantics
+            output/playwright/area-semantics-touch
+            output/playwright/axis-warnings
+            output/playwright/axis-warnings-touch
+            output/playwright/stop-history
+            output/playwright/hidden-trial
+            output/playwright/route-memory
+            output/playwright/dense-battle-ci
+            output/playwright/dense-battle-edge-ci
+            output/playwright/hostile-combinations
+            output/playwright/wall-warnings
+            output/playwright/wall-warnings-touch
+            output/playwright/daily-records
+            output/playwright/daily-records-failure
+            output/playwright/campaign-save
+            output/playwright/modal-flow
             output/hostile-attacks
           if-no-files-found: ignore
           retention-days: 7

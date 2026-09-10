@@ -1,5 +1,4 @@
 import {
-  BATTLEFIELD_BACKGROUND_KITS,
   getBattlefieldBackground,
   getBackgroundAnimation
 } from './battlefield-background-data.js';
@@ -29,20 +28,27 @@ export const SUPPORTED_BACKGROUND_MOTIONS = Object.freeze(Object.keys(MOTION_DRA
 export class BattlefieldBackgroundRenderer {
   constructor(imageFactory = createImage) {
     this.images = new Map();
-    for (const kit of Object.values(BATTLEFIELD_BACKGROUND_KITS)) {
-      for (const scene of kit.stages) this.images.set(scene.asset, imageFactory(scene.asset));
-    }
+    this.imageFactory = imageFactory;
+  }
+
+  preload(level) {
+    const scene = getBattlefieldBackground(level);
+    if (!scene) return null;
+    if (!this.images.has(scene.asset)) this.images.set(scene.asset, this.imageFactory(scene.asset));
+    return this.images.get(scene.asset);
   }
 
   draw(ctx, state, width, height) {
     const scene = getBattlefieldBackground(state.level);
     if (!scene) return false;
 
-    const image = this.images.get(scene.asset);
+    const image = this.preload(state.level);
+    this.preload(state.nextSceneLevel ?? state.level + 1);
     if (image?.complete && image.naturalWidth > 0) ctx.drawImage(image, 0, 0, width, height);
     else drawLoadingFallback(ctx, width, height, scene);
 
-    const animation = getBackgroundAnimation(scene, state.worldTimeMs, state.boss?.phase);
+    const backgroundTime = state.presentation?.reduceBackgroundMotion ? 0 : state.worldTimeMs;
+    const animation = getBackgroundAnimation(scene, backgroundTime, state.boss?.phase);
     drawEdgePulse(ctx, scene, animation, width, height);
     MOTION_DRAWERS[scene.motion](ctx, scene, animation, width, height);
     if (scene.stage >= 4) drawBossInfluence(ctx, scene, animation, width, height);
@@ -53,7 +59,7 @@ export class BattlefieldBackgroundRenderer {
 }
 
 function drawHiddenTrialField(ctx, state, width, height) {
-  const phase = (state.worldTimeMs ?? 0) / 1000;
+  const phase = state.presentation?.reduceBackgroundMotion ? 0 : (state.worldTimeMs ?? 0) / 1000;
   const stage = Math.max(1, state.hiddenTrial?.stage ?? 1);
   const seamX = width / 2;
   ctx.save();

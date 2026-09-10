@@ -1,5 +1,4 @@
 import {
-  CHARACTER_ANIMATION_SPECS,
   getCharacterAnimationSpec,
   resolveCharacterAnimationFrame
 } from './character-animation-data.js';
@@ -10,9 +9,7 @@ export class CharacterSpriteRenderer {
     warningSink = (message) => console.warn(message)
   ) {
     this.images = new Map();
-    for (const spec of Object.values(CHARACTER_ANIMATION_SPECS)) {
-      this.images.set(spec.key, imageFactory(spec.image));
-    }
+    this.imageFactory = imageFactory;
     this.warningSink = warningSink;
     this.warned = new Set();
   }
@@ -34,6 +31,7 @@ export class CharacterSpriteRenderer {
     const spec = getCharacterAnimationSpec(subject);
     if (!spec) return false;
 
+    if (!this.images.has(spec.key)) this.images.set(spec.key, this.imageFactory(spec.image));
     const image = this.images.get(spec.key);
     if (!image || !image.complete) return false;
 

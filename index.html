@@ -4,16 +4,35 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>棱镜纪元：时骸猎手</title>
-  <link rel="icon" href="data:,">
+  <meta name="description" content="移动与开火推进时间，停下观察再反击。无需注册，三波敌人、免费强化和一个 Boss，随时轻松来一局。">
+  <meta name="theme-color" content="#061017">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:title" content="棱镜纪元：时骸猎手">
+  <meta property="og:description" content="移动与开火推进时间，停下观察再反击。无需注册，三波敌人、免费强化和一个 Boss，随时轻松来一局。">
+  <meta property="og:url" content="https://prism-era-time-hunter.bloodsmickey.chatgpt.site/">
+  <meta property="og:image" content="https://prism-era-time-hunter.bloodsmickey.chatgpt.site/assets/entry/social-preview.png">
+  <meta property="og:image:width" content="1730">
+  <meta property="og:image:height" content="909">
+  <meta property="og:image:alt" content="棱镜纪元：时骸猎手。青绿棱镜沙漏与凝固的能量轨迹，品牌概念插画。">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="棱镜纪元：时骸猎手">
+  <meta name="twitter:description" content="移动与开火推进时间，停下观察再反击。无需注册，三波敌人、免费强化和一个 Boss，随时轻松来一局。">
+  <meta name="twitter:image" content="https://prism-era-time-hunter.bloodsmickey.chatgpt.site/assets/entry/social-preview.png">
+  <meta name="twitter:image:alt" content="青绿棱镜沙漏，品牌概念插画。">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/entry/favicon-32.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main id="gameShell" class="game-shell" aria-label="棱镜纪元：时骸猎手">
-    <canvas id="gameCanvas" width="800" height="600" data-shoot-surface="true"></canvas>
+    <div class="battlefield-viewport">
+      <canvas id="gameCanvas" width="800" height="600" data-shoot-surface="true" tabindex="0" aria-label="战场：方向键或 WASD 移动，空格开火，Esc 暂停"></canvas>
+    </div>
 
+    <div class="combat-header" role="region" aria-label="战斗状态与提示" tabindex="0">
     <section class="hud" aria-label="游戏状态">
       <div class="hud-group">
-        <span>等级 <strong id="levelValue">1</strong></span>
+        <span><span id="levelCaption">等级</span> <strong id="levelValue">1</strong></span>
         <span class="health">
           <span class="health-track"><span id="healthFill" class="health-fill"></span></span>
           <strong id="healthValue">100/100</strong>
@@ -40,15 +59,25 @@
       </div>
     </section>
 
-    <div id="timeBadge" class="time-badge" data-state="frozen" data-pressure="idle">时间静止</div>
+    <div class="battle-guidance">
+      <section class="threat-panel" aria-label="威胁等级">
+        <div class="threat-row">
+          <span id="threatValue">安全 0.0</span>
+          <span>威胁</span>
+        </div>
+        <div class="threat-track"><span id="threatFill"></span></div>
+      </section>
+      <div id="timeBadge" class="time-badge" data-state="frozen" data-pressure="idle">时间静止</div>
+      <p id="quickProgress" class="quick-progress hidden"></p>
+      <p id="testModeBadge" class="test-mode-badge" hidden></p>
+      <p id="rankedRunStatus" class="ranked-run-status hidden" role="status"></p>
+      <aside id="tutorialPanel" class="tutorial-panel hidden" aria-label="操作引导">
+        <p id="tutorialHint" role="status"></p>
+        <button id="skipTutorialBtn" type="button">跳过引导</button>
+      </aside>
+    </div>
 
-    <section class="threat-panel" aria-label="威胁等级">
-      <div class="threat-row">
-        <span id="threatValue">安全 0.0</span>
-        <span>威胁</span>
-      </div>
-      <div class="threat-track"><span id="threatFill"></span></div>
-    </section>
+    </div>
 
     <p id="messageLine" class="message-line">选择模式开始。</p>
 
@@ -70,32 +99,127 @@
       </div>
     </section>
 
-    <section id="menu" class="overlay menu">
+    <section id="menu" class="overlay menu" role="dialog" aria-modal="true" aria-label="开始冒险" tabindex="-1">
       <div class="panel menu-panel">
+        <p id="startupStatus" class="quick-entry-note" role="status">正在准备游戏，准备好后即可开始。若长时间未就绪，可<a href="">刷新重试</a>。</p>
+        <noscript><p class="quick-entry-note">此游戏需要 JavaScript，请在浏览器中启用后刷新。</p></noscript>
+        <fieldset id="entryControls" class="entry-controls" aria-label="游戏模式与设置" disabled>
         <div class="menu-dashboard">
           <div class="menu-copy">
-            <p class="eyebrow">Time Moves Only When You Move</p>
+            <p class="eyebrow">你行动，世界才行动</p>
             <h1><span>棱镜纪元：</span><span>时骸猎手</span></h1>
-            <p class="summary">你是锚点零号。停下时世界冻结，移动时五大协议重新苏醒。前进会带来危险，但停下只会让世界永远腐烂。</p>
-            <div class="prologue">
-              <p>世界曾经不会死亡。人们把生命写进水晶，把记忆沉入海洋，把山脉变成重力锚。</p>
-              <p>最后，他们决定连时间也应该服从文明。现在，只有你能让时间流动。</p>
+            <p class="summary">停下观察，动起来反击。移动和开火都会推进时间。</p>
+            <div class="start-modes" role="group" aria-label="选择玩法">
+              <button id="startQuickBtn" class="primary quick-start" type="button">轻松短局 <span>三波敌人 + 一个 Boss</span></button>
+              <button id="startNormalBtn" class="campaign-start" type="button">开始完整战役 <span>55 关冒险 · 关口自动保存</span></button>
             </div>
+            <p class="quick-entry-note">本机短局 · 免费局间强化 · 不参与公网排名</p>
+            <p id="quickBest" class="quick-best">本机最佳 — · 还没有短局记录</p>
+            <figure class="entry-demo">
+              <video id="entryDemo" controls muted playsinline preload="none" poster="/assets/entry/time-control-poster.png" width="800" height="600" tabindex="0" aria-label="观看时间控制实机演示" aria-describedby="entryDemoDescription">
+                <source src="/assets/entry/time-control-demo.mp4" type="video/mp4">
+                <source src="/assets/entry/time-control-demo.webm" type="video/webm">
+                <track kind="captions" src="/assets/entry/time-control-demo.vtt" srclang="zh" label="中文说明" default>
+                浏览器暂不支持视频。停住观察攻击路线，向侧面让开，再开火反击。
+              </video>
+              <figcaption id="entryDemoDescription">停住危险 → 向侧面让开 → 开火反击</figcaption>
+              <p id="entryDemoStatus" class="entry-demo-note" role="status">实机画面 · 脚本操作 · 点击播放，无声音</p>
+            </figure>
           </div>
-          <div class="start-console" aria-label="赛前登记">
-            <label class="player-name-field" for="playerNameInput">
-              <span>猎手代号</span>
-              <input id="playerNameInput" type="text" maxlength="16" autocomplete="off" placeholder="输入你的名字">
-            </label>
-            <p id="playerNameError" class="player-name-error" role="alert">输入名字后才能开始。</p>
-            <div class="menu-actions">
-              <button id="startNormalBtn" class="primary" disabled>普通模式</button>
-              <button id="startSurvivalBtn" disabled>生存模式</button>
+          <div class="start-console" aria-label="开始游戏">
+            <details id="storyEntry" class="story-entry">
+              <summary>这个世界的故事</summary>
+              <div class="prologue">
+                <p>世界曾经不会死亡。</p>
+                <p>人们把生命写进水晶，把记忆沉入海洋，把火山改造成炉心，把山脉变成重力锚。</p>
+                <p>最后，他们决定连时间也应该服从文明。</p>
+                <p>现在，只有锚点零号能让时间流动。每一步，都会唤醒它们。</p>
+                <p>想了解后面的故事，点击首页「开始完整战役」。</p>
+              </div>
+            </details>
+            <details id="dailyChallengeEntry" class="daily-entry">
+              <summary>每日挑战 · 邀好友玩同一局</summary>
+              <p id="dailyChallengeLabel"></p>
+              <p class="daily-note">相同初始投射刃、生命和敌人条件，不带永久加成；直接开始，不含操作练习。每日北京时间 0 点更新，旧链接可重玩。</p>
+              <p class="daily-note">按日期和规则保存本机最佳与通关记录，不上公网榜，不计入普通短局最佳。仅当前浏览器可用；清除浏览器数据会丢失，不会跨设备同步。错过一天也没有惩罚。</p>
+              <p id="dailyBest" class="quick-best" role="status"></p>
+              <p id="dailyChallengeStatus" role="status"></p>
+              <div class="menu-actions">
+                <button id="startDailyBtn" type="button">试试这一关</button>
+                <button id="copyDailyLinkBtn" type="button">复制同局链接</button>
+              </div>
+              <input id="dailyShareLink" class="challenge-share-link" type="text" readonly hidden aria-label="每日挑战链接，可手动复制">
+              <p id="dailyShareStatus" role="status"></p>
+            </details>
+            <section id="lastResultPanel" aria-label="最近一局的成绩保存" hidden>
+              <p id="menuResultSaveStatus" class="quick-entry-note" role="status"></p>
+              <form id="menuResultUploadForm" class="public-upload-form" aria-label="自愿上传最近一局" hidden>
+                <label for="menuResultPublicName">公开代号（选填，不用真实姓名）</label>
+                <input id="menuResultPublicName" type="text" maxlength="16" autocomplete="off" placeholder="匿名猎手">
+                <p>自愿公开代号与本局战绩。仅影响公网记录，本机代号不变。</p>
+                <button id="menuResultConfirmUploadBtn" type="submit">确认上传到公网榜</button>
+              </form>
+              <div class="result-save-actions">
+                <button id="menuResultRetryUploadBtn" type="button" hidden>重试公网提交</button>
+                <button id="menuResultRetryLocalBtn" type="button" hidden>重试本机保存</button>
+              </div>
+            </section>
+            <div class="quick-settings">
+              <button id="menuTestCodeBtn" type="button">测试口令（F8）</button>
+              <p id="menuTestModeStatus" class="quick-entry-note" role="status"></p>
+              <button id="replayTutorialBtn" type="button">体验操作引导</button>
+              <label class="music-setting" for="menuMusicToggle"><span>背景音乐</span><input id="menuMusicToggle" type="checkbox" checked></label>
             </div>
-            <label class="music-setting" for="menuMusicToggle">
-              <span>背景音乐</span>
-              <input id="menuMusicToggle" type="checkbox" checked>
+            <details class="comfort-settings">
+              <summary>手机操作</summary>
+              <label class="music-setting" for="menuOneHandToggle"><span>单手辅助射击</span><input id="menuOneHandToggle" type="checkbox" aria-describedby="controlSettingsStatus"></label>
+              <p id="controlSettingsStatus" class="quick-entry-note" role="status"></p>
+            </details>
+            <details class="comfort-settings">
+              <summary>画面舒适度</summary>
+              <label class="music-setting"><span>关闭镜头震动</span><input id="menuReduceShake" type="checkbox"></label>
+              <label class="music-setting"><span>减少闪光（关闭全屏受击闪光）</span><input id="menuReduceFlashes" type="checkbox"></label>
+              <label class="music-setting"><span>关闭背景动效</span><input id="menuReduceBackgroundMotion" type="checkbox"></label>
+              <p id="visualSettingsStatus" class="quick-entry-note" role="status"></p>
+            </details>
+            <details id="keepsakesPanel" class="comfort-settings">
+              <summary>纪念徽章 · 只添风格，不加属性</summary>
+              <p id="menuKeepsake" class="keepsake-badge" data-keepsake="">暂未佩戴徽章</p>
+              <label for="keepsakeSelect">佩戴的徽章与称号</label>
+              <select id="keepsakeSelect" aria-describedby="keepsakeDescription keepsakeSaveStatus">
+                <option value="">不佩戴</option>
+                <option id="keepsake-first_clear" value="first_clear" disabled>◇ 时间学徒 · 通关 1 次轻松短局</option>
+                <option id="keepsake-steady_hunter" value="steady_hunter" disabled>✦ 从容猎手 · 短局累计 3 胜</option>
+                <option id="keepsake-daily_wanderer" value="daily_wanderer" disabled>☆ 棱镜旅人 · 任意每日挑战首通</option>
+              </select>
+              <p id="keepsakeDescription" class="quick-entry-note">自动解锁，无需领取、连续签到或分享。累计次数无需连续，旧每日挑战链接也可解锁。仅在菜单和结算展示，不改变角色属性、计分或公网代号。已解锁的纪念不会过期；仅存当前浏览器，清除网站数据会丢失。</p>
+              <p id="keepsakeSaveStatus" class="quick-entry-note" role="status"></p>
+              <button id="retryKeepsakesBtn" type="button" hidden>重试保存纪念</button>
+            </details>
+            <details id="experienceSettings" class="comfort-settings">
+              <summary>可选：帮助改进游戏</summary>
+              <label class="comfort-setting"><input id="experienceConsent" type="checkbox" aria-describedby="experienceDescription experienceStatus">参与匿名试玩统计（默认关闭）</label>
+              <p id="experienceDescription" class="quick-entry-note">只发送开局、有效游玩满一分钟、结束阶段、重开、回访、入口准备耗时和自愿选择的反馈。不发送代号、得分、输入轨迹或自由文本，不接第三方跟踪器。使用独立随机标识，不关联排行榜。</p>
+              <p class="quick-entry-note">同意与标识保存在当前浏览器，30 天后需重新选择。可随时在这里关闭并丢弃未发送数据；已收到的数据不会因关闭立即删除。仅分析近 30 天，写入时清理过期事件。清除网站数据或换设备会成为新的匿名样本。</p>
+              <p id="experienceStatus" class="quick-entry-note" role="status">匿名统计关闭，正常游玩不受影响。</p>
+              <button id="experienceRetryBtn" type="button" hidden>重试匿名统计</button>
+            </details>
+            <details class="advanced-entry">
+              <summary>战役续玩、生存与公网榜</summary>
+            <label class="player-name-field" for="playerNameInput">
+              <span>猎手代号（选填）</span>
+              <input id="playerNameInput" type="text" maxlength="16" autocomplete="off" placeholder="匿名猎手">
             </label>
+            <p id="playerNameError" class="player-name-error" role="status">不填也能玩，将使用「匿名猎手」；公网上传由你在结算后选择。</p>
+            <div class="menu-actions">
+              <button id="startSurvivalBtn">生存模式</button>
+            </div>
+            <section class="daily-entry" aria-label="本机战役续玩">
+              <button id="continueCampaignBtn" type="button" disabled>继续本机战役 · 非排名</button>
+              <p id="campaignSaveStatus" class="quick-entry-note" role="status">正在读取本机战役存档。</p>
+              <button id="menuRetryCampaignSaveBtn" type="button" hidden>重试保存关口</button>
+              <p class="quick-entry-note">完整战役进入每关时自动保存一个关口，关内进度不保存；重试或关闭网页后续玩均不参与排名。死亡后关口重试有 50% 最大生命保底，普通续玩和主动重试恢复关口原血量。仅存于当前浏览器，清除网站数据会丢失，不跨设备同步。通关后清除关口，隐藏试炼不存档。</p>
+            </section>
             <div class="start-console-tabs" role="tablist" aria-label="赛前档案">
               <button id="showLeaderboardTab" type="button" role="tab" aria-selected="true">公网榜</button>
               <button id="showChallengesTab" type="button" role="tab" aria-selected="false">长期挑战</button>
@@ -109,6 +233,15 @@
                 <button id="weeklyLeaderboardBtn" type="button" aria-pressed="true">本周</button>
                 <button id="allTimeLeaderboardBtn" type="button" aria-pressed="false">总榜</button>
               </div>
+              <div class="leaderboard-filters">
+                <label for="leaderboardMode">模式
+                  <select id="leaderboardMode"><option value="normal">战役</option><option value="survival">生存</option></select>
+                </label>
+                <label for="leaderboardRuleVersion">规则
+                  <select id="leaderboardRuleVersion"><option value="ranked-v2">当前规则 v2</option><option value="legacy-v1">历史规则 v1</option></select>
+                </label>
+              </div>
+              <p class="quick-entry-note">仅比较相同模式和规则的成绩。历史记录不并入当前榜；战役/生存含收藏养成，不等于同初始条件的技巧赛。</p>
               <div id="startLeaderboard" class="start-leaderboard"></div>
             </section>
             <section id="longTermPane" class="start-scoreboard hidden" aria-label="长期挑战">
@@ -118,46 +251,127 @@
               </div>
               <div id="longTermChallenges" class="long-term-challenges"></div>
             </section>
+            <p class="quick-entry-note">战役 / 生存：U 升级 · I 图鉴 · Q 切换 · E 双持 · R 技能</p>
+            <p class="quick-entry-note">Shift+C：录屏净屏 · Shift+R：重启</p>
+            </details>
           </div>
         </div>
         <div class="control-grid">
           <span>WASD / 方向键：移动</span>
           <span>空格 / 鼠标：射击</span>
-          <span>U：升级</span>
-          <span>I：武器图鉴</span>
-          <span>Q：切换武器</span>
-          <span>E：双持</span>
-          <span>R：武器技能</span>
-          <span>Shift+C：录屏净屏</span>
-          <span>Tab：诊断</span>
-          <span>Shift+R：重启</span>
+          <span>Esc：暂停 / 继续</span>
+          <span>手机：左侧移动 · 右侧发射</span>
         </div>
+        </fieldset>
       </div>
     </section>
 
-    <section id="pauseMenu" class="overlay hidden">
+    <section id="pauseMenu" class="overlay hidden" role="dialog" aria-modal="true" aria-label="游戏暂停" tabindex="-1">
       <div class="panel compact">
         <h2>游戏暂停</h2>
         <button id="resumeBtn" class="primary">继续</button>
+        <button id="pauseTestCodeBtn" type="button">测试口令（F8）</button>
+        <p id="pauseCampaignSaveStatus" class="quick-entry-note" role="status" hidden></p>
+        <button id="retryCampaignSaveBtn" type="button" hidden>重试保存关口</button>
         <label class="music-setting" for="pauseMusicToggle">
           <span>背景音乐</span>
           <input id="pauseMusicToggle" type="checkbox" checked>
         </label>
         <button id="toggleCinematicBtn" type="button">开启录屏净屏（Shift+C）</button>
+        <details class="comfort-settings">
+          <summary>手机操作</summary>
+          <label class="music-setting" for="pauseOneHandToggle"><span>单手辅助射击</span><input id="pauseOneHandToggle" type="checkbox" aria-describedby="pauseControlSettingsStatus"></label>
+          <p id="pauseControlSettingsStatus" class="quick-entry-note" role="status"></p>
+        </details>
+        <details class="comfort-settings">
+          <summary>画面舒适度</summary>
+          <label class="music-setting"><span>关闭镜头震动</span><input id="pauseReduceShake" type="checkbox"></label>
+          <label class="music-setting"><span>减少闪光（关闭全屏受击闪光）</span><input id="pauseReduceFlashes" type="checkbox"></label>
+          <label class="music-setting"><span>关闭背景动效</span><input id="pauseReduceBackgroundMotion" type="checkbox"></label>
+          <p id="pauseVisualSettingsStatus" class="quick-entry-note" role="status"></p>
+        </details>
         <button id="restartBtn">重新开始</button>
         <button id="quitBtn">返回菜单</button>
       </div>
     </section>
 
-    <section id="gameOverMenu" class="overlay hidden">
+    <section id="testConsole" class="overlay hidden test-console" role="dialog" aria-modal="true" aria-labelledby="testConsoleTitle" tabindex="-1">
       <div class="panel compact">
-        <h2>游戏结束</h2>
-        <p id="finalStats">等级 1 / 分数 0 / 最大连击 0</p>
-        <button id="gameOverRestartBtn" class="primary">返回榜单再来一局</button>
+        <h2 id="testConsoleTitle">测试口令</h2>
+        <p class="quick-entry-note">IDDQD：无限生命 · IDKFA：终焉星冕。再次输入可关闭，各自独立。</p>
+        <p class="quick-entry-note">开启后本局成绩与成长不保存，不参与排名。返回菜单或刷新后重置。</p>
+        <p id="testConsoleModes" class="test-console-modes"></p>
+        <form id="testCodeForm">
+          <label for="testCodeInput">输入口令</label>
+          <input id="testCodeInput" type="text" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="testCodeStatus">
+          <button id="testCodeSubmit" type="submit" class="primary">确认口令</button>
+        </form>
+        <p id="testCodeStatus" class="quick-entry-note" role="status" aria-live="polite"></p>
+        <button id="closeTestConsole" type="button">返回（Esc）</button>
       </div>
     </section>
 
-    <section id="finalePanel" class="overlay hidden" aria-live="polite">
+    <section id="gameOverMenu" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="gameOverTitle" tabindex="-1">
+      <div class="panel compact">
+        <h2 id="gameOverTitle">游戏结束</h2>
+        <p id="finalStats">等级 1 / 分数 0 / 最大连击 0</p>
+        <p id="deathCause" class="death-cause" hidden></p>
+        <p id="deathHint" class="death-hint" hidden></p>
+        <p id="runGrowth" class="quick-entry-note" hidden></p>
+        <p id="resultSaveStatus" class="quick-entry-note" role="status"></p>
+        <button id="gameOverRestartBtn" class="primary">再来一局</button>
+        <button id="gameOverCampaignBtn" type="button" hidden>开始完整战役 · 55 关</button>
+        <button id="gameOverQuitBtn" type="button">返回菜单</button>
+        <p id="resultKeepsake" class="keepsake-badge" data-keepsake="" hidden></p>
+        <p id="resultRewardNotice" class="quick-entry-note" role="status" hidden></p>
+        <details id="experienceFeedbackPanel" class="comfort-settings experience-feedback">
+          <summary>可选：说说这一局</summary>
+          <p id="experienceFeedbackStatus" class="quick-entry-note" role="status">如愿意提供反馈，可在菜单自主开启匿名试玩统计；不影响重开。</p>
+          <form id="experienceFeedbackForm" hidden aria-label="自愿匿名反馈">
+            <label for="experienceRelaxed">这一局让你放松了吗？</label>
+            <select id="experienceRelaxed">
+              <option value="">暂不回答</option><option value="1">更紧张了</option><option value="2">差不多</option><option value="3">放松了一些</option>
+            </select>
+            <div id="experienceUnderstoodField">
+              <label for="experienceUnderstood">你知道这次为什么失败吗？</label>
+              <select id="experienceUnderstood">
+                <option value="">暂不回答</option><option value="1">不清楚</option><option value="2">大概知道</option><option value="3">清楚怎么应对</option>
+              </select>
+            </div>
+            <button id="experienceFeedbackSubmit" type="submit">发送这次匿名反馈</button>
+          </form>
+          <button id="experienceFeedbackRetry" type="button" hidden>重试发送反馈</button>
+        </details>
+        <form id="resultUploadForm" class="public-upload-form" aria-label="自愿上传本局" hidden>
+          <label for="resultPublicName">公开代号（选填，不用真实姓名）</label>
+          <input id="resultPublicName" type="text" maxlength="16" autocomplete="off" placeholder="匿名猎手">
+          <p>自愿公开代号与本局战绩。仅影响公网记录，本机代号不变。</p>
+          <button id="resultConfirmUploadBtn" type="submit">确认上传到公网榜</button>
+        </form>
+        <section id="resultChallengePanel" class="daily-entry" aria-label="邀请好友挑战" hidden>
+          <p id="resultChallengeLabel"></p>
+          <button id="resultShareDailyBtn" type="button">邀请好友玩同一局</button>
+          <input id="resultShareLink" class="challenge-share-link" type="text" readonly hidden aria-label="本局挑战链接，可手动复制">
+          <p id="resultShareStatus" role="status"></p>
+        </section>
+        <div class="result-save-actions">
+          <button id="resultRetryUploadBtn" type="button" hidden>重试公网提交</button>
+          <button id="resultRetryLocalBtn" type="button" hidden>重试本机保存</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="quickChoicePanel" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="quickChoiceTitle" tabindex="-1">
+      <div class="panel quick-choice-panel">
+        <p class="eyebrow">可以松口气了</p>
+        <h2 id="quickChoiceTitle">选一个强化，继续冒险</h2>
+        <p id="quickChoiceStatus">免费三选一，所有选择都恢复 20 生命。</p>
+        <div id="quickChoices" class="quick-choices"></div>
+        <button id="quickChoiceQuitBtn" type="button">到这里，返回菜单</button>
+      </div>
+    </section>
+
+    <section id="finalePanel" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="finaleTitle" tabindex="-1">
       <div class="panel finale-panel">
         <p id="finaleKicker" class="finale-kicker">战役完成</p>
         <h2 id="finaleTitle">时间重新流动</h2>
@@ -173,7 +387,7 @@
       </div>
     </section>
 
-    <section id="upgradePanel" class="overlay hidden">
+    <section id="upgradePanel" class="overlay hidden" role="dialog" aria-modal="true" aria-label="升级选择" tabindex="-1">
       <div class="panel upgrade">
         <div class="panel-heading">
           <h2>升级选择</h2>
@@ -183,10 +397,11 @@
         <div id="upgradeWallet" class="upgrade-wallet" aria-label="本页材料预算"></div>
         <p id="upgradeDraftStatus" class="upgrade-draft-status">清理关卡后获得协议强化机会。</p>
         <div id="upgradeOptions" class="upgrade-options"></div>
+        <button id="firstUpgradeContinueBtn" type="button" hidden>稍后强化，继续第 2 关</button>
       </div>
     </section>
 
-    <section id="armoryPanel" class="overlay hidden">
+    <section id="armoryPanel" class="overlay hidden" role="dialog" aria-modal="true" aria-label="武器图鉴" tabindex="-1">
       <div class="panel armory">
         <div class="panel-heading">
           <h2>武器图鉴</h2>
@@ -205,7 +420,7 @@
       </div>
     </section>
 
-    <section id="lootRevealPanel" class="loot-reveal hidden" aria-label="新武器获得">
+    <section id="lootRevealPanel" class="loot-reveal hidden" role="dialog" aria-modal="true" aria-label="新武器获得" tabindex="-1">
       <div class="loot-card">
         <p id="lootRevealRarity" class="loot-rarity">COMMON</p>
         <div class="loot-weapon-stage" aria-hidden="true">

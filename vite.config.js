@@ -27,6 +27,7 @@ export default defineConfig(async () => {
             ? [{
                 binding: hostingConfig.d1,
                 database_name: 'prism-era-leaderboard',
+                migrations_dir: 'drizzle',
                 database_id: PLACEHOLDER_DATABASE_ID
               }]
             : []

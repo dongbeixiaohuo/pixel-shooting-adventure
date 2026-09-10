@@ -436,10 +436,10 @@ test('chapter 6 recorded and reverse tide paths are independent point-for-point 
 
 test('chapter 7 north and south tides pull in opposite bounded directions for one second', () => {
   const profile = HOSTILE_ATTACK_PROFILES.fallen_star_twins;
-  const simulate = (patternId, parts) => {
+  const simulate = (patternId, parts, initialY = patternId === 'south_tide' ? 400 : 200) => {
     const pattern = profile.patterns[patternId];
     const source = { id: `${patternId}-source`, x: 700, y: 260, w: 40, h: 40, damage: 100 };
-    const player = { x: 100, y: 200, width: 20, height: 20 };
+    const player = { x: 100, y: initialY, width: 20, height: 20 };
     const projectiles = [];
     const entities = hostileAttackSystem.spawnHostileActionEntities({
       source,
@@ -447,7 +447,7 @@ test('chapter 7 north and south tides pull in opposite bounded directions for on
       pattern,
       action: pattern.actions[0],
       actionIndex: 0,
-      state: { castId: `${patternId}-cast`, targetSnapshot: { x: 110, y: 210 }, history: [] },
+      state: { castId: `${patternId}-cast`, targetSnapshot: { x: 110, y: initialY + 10 }, history: [] },
       frame: { player, sources: [source], projectiles },
       allocateEntityId: () => `${patternId}-zone`
     });
@@ -456,7 +456,7 @@ test('chapter 7 north and south tides pull in opposite bounded directions for on
     for (const deltaMs of parts) {
       updateProjectiles(projectiles, deltaMs, player, { projectiles });
     }
-    return player.y - 200;
+    return player.y - initialY;
   };
 
   const northWhole = simulate('north_tide', [1000]);
@@ -472,4 +472,8 @@ test('chapter 7 north and south tides pull in opposite bounded directions for on
   assert.ok(Math.abs(southWhole) <= 90 && Math.abs(southPulses) <= 90);
   assert.ok(Math.abs(northWhole - northPulses) < 1e-9);
   assert.ok(Math.abs(southWhole - southPulses) < 1e-9);
+  for (const parts of [[1000], Array.from({ length: 10 }, () => 100)]) {
+    assert.equal(simulate('north_tide', parts, 400), 0, 'south half is outside the north tide');
+    assert.equal(simulate('south_tide', parts, 200), 0, 'north half is outside the south tide');
+  }
 });

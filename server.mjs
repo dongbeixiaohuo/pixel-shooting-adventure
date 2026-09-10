@@ -3,20 +3,26 @@ import { mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { FileExperienceStore } from './server/experience-store.mjs';
+import { createExperienceIngressLimiter } from './js/shared/experience-storage-rules.js';
 import {
   DEVICE_TICKET_LIMIT,
   IP_TICKET_LIMIT,
-  SCORE_ARCHIVE_LIMIT,
+  LEGACY_RULE_VERSION,
   TICKET_RATE_WINDOW_MS,
   calculateWeeklyRankScore,
   createBuildCode,
   createRuleError,
   createRunTicket,
   getWeeklyChallenge,
+  getSubmissionReceipt,
   normalizeLeaderboardSubmission,
+  normalizeLeaderboardSelection,
   sanitizeText,
-  sortLeaderboardEntries
+  sortLeaderboardEntries,
+  trimLeaderboardArchive
 } from './js/shared/leaderboard-rules.js';
 
 const MODULE_ROOT = dirname(fileURLToPath(import.meta.url));
@@ -29,13 +35,20 @@ const MIME_TYPES = {
   '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
+  '.mp4': 'video/mp4',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
-  '.wav': 'audio/wav'
+  '.vtt': 'text/vtt; charset=utf-8',
+  '.wav': 'audio/wav',
+  '.webm': 'video/webm'
 };
 
 export function createGameServer(options = {}) {
   const rootDir = resolve(options.rootDir ?? MODULE_ROOT);
+  const logger = options.logger ?? console;
+  const experienceEnabled = options.experienceEnabled ?? process.env.EXPERIENCE_METRICS_ENABLED === 'true';
+  const experience = new FileExperienceStore(options.experienceFile ?? join(rootDir, '.data', 'experience.json'), { now: options.now });
+  const allowExperience = createExperienceIngressLimiter(options.now);
   const store = new LeaderboardStore(options.dataFile ?? join(rootDir, '.data', 'leaderboard.json'), {
     now: options.now,
     createId: options.createId
@@ -44,6 +57,21 @@ export function createGameServer(options = {}) {
   return createServer(async (request, response) => {
     try {
       const url = new URL(request.url ?? '/', 'http://localhost');
+      if (url.pathname === '/api/experience') {
+        if (request.method === 'GET') {
+          let ready = experienceEnabled;
+          if (ready) { try { await experience.load(); } catch { ready = false; } }
+          sendJson(response, 200, { enabled: ready, version: 1 }); return;
+        }
+        if (request.method !== 'POST') {
+          response.setHeader('allow', 'GET, POST');
+          sendJson(response, 405, { error: '不支持该请求方式。' }); return;
+        }
+        if (!experienceEnabled) { sendJson(response, 503, { error: '匿名统计未开启，游戏不受影响。' }); return; }
+        const payload = await readJsonBody(request);
+        if (!allowExperience(getRequestClientIp(request))) { sendJson(response, 429, { error: '统计接收过于频繁。' }); return; }
+        sendJson(response, 200, await experience.accept(payload)); return;
+      }
       if (url.pathname === '/api/runs') {
         await handleRunRequest(request, response, store);
         return;
@@ -62,6 +90,12 @@ export function createGameServer(options = {}) {
       }
       await serveStaticFile(url.pathname, response, rootDir);
     } catch (error) {
+      if (!error.statusCode || error.statusCode >= 500) {
+        // Keep unexpected failures diagnosable without exposing request data, paths or stack traces.
+        try {
+          logger.error?.('game_request_failed', { code: error.code ?? 'UNKNOWN', syscall: error.syscall ?? null });
+        } catch { /* Logging must never prevent the error response. */ }
+      }
       if (response.headersSent) {
         response.destroy();
         return;
@@ -80,6 +114,7 @@ class LeaderboardStore {
     this.tickets = [];
     this.loading = null;
     this.writeQueue = Promise.resolve();
+    this.mutationQueue = Promise.resolve();
     this.now = options.now ?? Date.now;
     this.createId = options.createId ?? randomUUID;
   }
@@ -88,63 +123,86 @@ class LeaderboardStore {
     return getWeeklyChallenge(this.now());
   }
 
-  async list(board = 'weekly') {
+  async list(board = 'weekly', selection = {}) {
     await this.load();
     const challenge = this.getChallenge();
-    return sortLeaderboardEntries(this.entries, board, challenge.id);
+    return sortLeaderboardEntries(this.entries, board, challenge.id, selection);
   }
 
   async start(payload, clientIp = 'unknown') {
-    await this.load();
-    const now = this.now();
-    const ticket = {
-      ...createRunTicket(payload, { now, runId: this.createId() }),
-      clientIp: normalizeClientIp(clientIp)
-    };
-    const recentDeviceTickets = this.tickets.filter((candidate) => (
-      candidate.deviceId === ticket.deviceId
-      && candidate.issuedAt >= now - TICKET_RATE_WINDOW_MS
-    ));
-    const recentIpTickets = this.tickets.filter((candidate) => (
-      candidate.clientIp === ticket.clientIp
-      && candidate.issuedAt >= now - TICKET_RATE_WINDOW_MS
-    ));
-    if (recentDeviceTickets.length >= DEVICE_TICKET_LIMIT || recentIpTickets.length >= IP_TICKET_LIMIT) {
-      throw createRuleError(429, '该设备创建赛程过于频繁，请稍后重试。');
-    }
-    this.tickets = [ticket, ...this.tickets]
-      .filter((candidate) => !candidate.usedAt && candidate.expiresAt >= now)
-      .slice(0, 2000);
-    await this.persist();
-    return {
-      runId: ticket.runId,
-      challengeId: ticket.challengeId,
-      issuedAt: ticket.issuedAt,
-      expiresAt: ticket.expiresAt,
-      challenge: getWeeklyChallenge(ticket.issuedAt)
-    };
+    return this.mutate(async () => {
+      const now = this.now();
+      const ticket = {
+        ...createRunTicket(payload, { now, runId: this.createId() }),
+        clientIp: normalizeClientIp(clientIp)
+      };
+      const recentDeviceTickets = this.tickets.filter((candidate) => (
+        candidate.deviceId === ticket.deviceId
+        && candidate.issuedAt >= now - TICKET_RATE_WINDOW_MS
+      ));
+      const recentIpTickets = this.tickets.filter((candidate) => (
+        candidate.clientIp === ticket.clientIp
+        && candidate.issuedAt >= now - TICKET_RATE_WINDOW_MS
+      ));
+      if (recentDeviceTickets.length >= DEVICE_TICKET_LIMIT || recentIpTickets.length >= IP_TICKET_LIMIT) {
+        throw createRuleError(429, '该设备创建赛程过于频繁，请稍后重试。');
+      }
+      const liveTickets = this.tickets.filter((candidate) => candidate.expiresAt >= now);
+      if (liveTickets.length >= 2000) throw createRuleError(429, '当前赛程已满，请稍后重试。');
+      const tickets = [ticket, ...liveTickets];
+      await this.persist(this.entries, tickets);
+      this.tickets = tickets;
+      return {
+        runId: ticket.runId,
+        mode: ticket.mode,
+        ruleVersion: ticket.ruleVersion,
+        challengeId: ticket.challengeId,
+        issuedAt: ticket.issuedAt,
+        expiresAt: ticket.expiresAt,
+        challenge: getWeeklyChallenge(ticket.issuedAt)
+      };
+    });
   }
 
   async submit(payload) {
-    await this.load();
-    const ticket = this.tickets.find((candidate) => candidate.runId === payload?.runId);
-    const now = this.now();
-    const normalized = normalizeLeaderboardSubmission(payload, ticket, now);
-    ticket.usedAt = now;
-    const entry = { id: this.createId(), ...normalized };
-    this.entries = [entry, ...this.entries]
-      .sort((left, right) => right.score - left.score || left.createdAt - right.createdAt)
-      .slice(0, SCORE_ARCHIVE_LIMIT);
-    await this.persist();
-    const entries = await this.list('weekly');
+    return this.mutate(async () => {
+      const ticket = this.tickets.find((candidate) => candidate.runId === payload?.runId);
+      const now = this.now();
+      const receipt = getSubmissionReceipt(payload, ticket, now);
+      if (receipt) return this.submissionResponse(receipt, true);
+      const normalized = normalizeLeaderboardSubmission(payload, ticket, now);
+      const entry = { id: this.createId(), ...normalized };
+      const entries = trimLeaderboardArchive([entry, ...this.entries]);
+      const tickets = this.tickets.map((candidate) => candidate === ticket ? { ...ticket, usedAt: now, receipt: entry } : candidate);
+      await this.persist(entries, tickets);
+      this.entries = entries;
+      this.tickets = tickets;
+      return this.submissionResponse(entry, false);
+    });
+  }
+
+  submissionResponse(entry, replayed) {
+    const entries = sortLeaderboardEntries(this.entries, 'weekly', this.getChallenge().id, entry);
     const rankIndex = entries.findIndex((candidate) => candidate.id === entry.id);
     return {
       entry,
+      replayed,
       rank: rankIndex >= 0 ? rankIndex + 1 : null,
       board: 'weekly',
+      mode: entry.mode,
+      ruleVersion: entry.ruleVersion,
       challenge: this.getChallenge(),
       entries
     };
+  }
+
+  mutate(operation) {
+    const pending = this.mutationQueue.catch(() => {}).then(async () => {
+      await this.load();
+      return operation();
+    });
+    this.mutationQueue = pending;
+    return pending;
   }
 
   async load() {
@@ -159,7 +217,7 @@ class LeaderboardStore {
         const storedEntries = Array.isArray(parsed) ? parsed : parsed.entries;
         const storedTickets = Array.isArray(parsed?.tickets) ? parsed.tickets : [];
         this.entries = Array.isArray(storedEntries)
-          ? storedEntries.map(normalizeStoredEntry).filter(Boolean).slice(0, SCORE_ARCHIVE_LIMIT)
+          ? trimLeaderboardArchive(storedEntries.map(normalizeStoredEntry).filter(Boolean))
           : [];
         this.tickets = storedTickets.map(normalizeStoredTicket).filter(Boolean);
       } catch (error) {
@@ -185,19 +243,34 @@ class LeaderboardStore {
     }
   }
 
-  async persist() {
+  async persist(entries, tickets) {
     const snapshot = JSON.stringify({
-      version: 2,
-      entries: this.entries,
-      tickets: this.tickets
+      version: 3,
+      entries,
+      tickets
     }, null, 2);
     this.writeQueue = this.writeQueue.catch(() => {}).then(async () => {
       await mkdir(dirname(this.dataFile), { recursive: true });
       const temporaryFile = `${this.dataFile}.tmp`;
       await writeFile(temporaryFile, snapshot, 'utf8');
-      await rename(temporaryFile, this.dataFile);
+      await replaceLeaderboardFile(temporaryFile, this.dataFile);
     });
     await this.writeQueue;
+  }
+}
+
+export async function replaceLeaderboardFile(source, destination, { renameFile = rename, wait = delay } = {}) {
+  // Windows can briefly reject an atomic replacement while another process holds the file.
+  // Keep the same complete snapshot and the mutation queue; never unlink the old archive.
+  const delays = [20, 40, 80, 160, 320];
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await renameFile(source, destination);
+      return;
+    } catch (error) {
+      if (!['EPERM', 'EBUSY'].includes(error.code) || attempt >= delays.length) throw error;
+      await wait(delays[attempt]);
+    }
   }
 }
 
@@ -213,9 +286,14 @@ async function handleRunRequest(request, response, store) {
 async function handleLeaderboardRequest(request, response, store, url) {
   if (request.method === 'GET') {
     const board = url.searchParams.get('board') === 'all_time' ? 'all_time' : 'weekly';
+    const selection = normalizeLeaderboardSelection({
+      mode: url.searchParams.get('mode') ?? undefined,
+      ruleVersion: url.searchParams.get('ruleVersion') ?? undefined
+    });
     sendJson(response, 200, {
-      entries: await store.list(board),
+      entries: await store.list(board, selection),
       board,
+      ...selection,
       challenge: store.getChallenge(),
       source: 'shared'
     });
@@ -243,6 +321,7 @@ function normalizeStoredEntry(entry) {
       score: normalizeStoredInteger(entry?.score, 0, 10_000_000),
       level: normalizeStoredInteger(entry?.level, 1, 999),
       mode: entry?.mode === 'survival' ? 'survival' : 'normal',
+      ruleVersion: entry?.ruleVersion ?? LEGACY_RULE_VERSION,
       maxCombo: normalizeStoredInteger(entry?.maxCombo, 0, 100_000),
       perfectDodges: normalizeStoredInteger(entry?.perfectDodges, 0, 100_000),
       outcome: typeof entry?.outcome === 'string' ? entry.outcome : 'gameover',
@@ -270,13 +349,15 @@ function normalizeStoredTicket(ticket) {
     runId: ticket.runId,
     mode: ticket.mode === 'survival' ? 'survival' : 'normal',
     deviceId: sanitizeText(ticket.deviceId, 80, 'anonymous-device'),
+    ruleVersion: ticket.ruleVersion ?? LEGACY_RULE_VERSION,
     clientIp: normalizeClientIp(ticket.clientIp),
     challengeId: typeof ticket.challengeId === 'string'
       ? ticket.challengeId
       : getWeeklyChallenge(issuedAt).id,
     issuedAt,
     expiresAt,
-    usedAt: Number.isFinite(ticket.usedAt) ? ticket.usedAt : null
+    usedAt: Number.isFinite(ticket.usedAt) ? ticket.usedAt : null,
+    receipt: ticket.receipt ? normalizeStoredEntry(ticket.receipt) : null
   };
 }
 

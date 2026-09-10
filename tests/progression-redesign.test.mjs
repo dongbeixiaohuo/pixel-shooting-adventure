@@ -16,7 +16,7 @@ import {
 } from '../js/core/weapon-system.js';
 import { createBoss, createEnemy, getThemeForLevel } from '../js/game/encounter-system.js';
 import { GameEngine } from '../js/game/game-engine.js';
-import { UIController } from '../js/game/ui-controller.js';
+import { createUiControllerFixture } from './helpers/ui-controller-fixture.mjs';
 
 test('upgrade quote exposes held cost shortfall source and escalating cap', () => {
   const progression = createPlayerProgression();
@@ -118,7 +118,7 @@ test('max level weapon can evolve after its catalyst arrives later', () => {
 test('forge UI does not pretend an evolution route is selectable before its catalyst exists', () => {
   const engine = makeForgeEngine({ level: 4, catalysts: [] });
   engine.gems.ultimate = 2;
-  const ui = Object.create(UIController.prototype);
+  const ui = createUiControllerFixture();
   ui.refs = {
     upgradeWallet: { innerHTML: '' },
     upgradeDraftStatus: { textContent: '' },
@@ -160,7 +160,7 @@ test('regular upgrades use one limited three-choice draft per cleared level', ()
   assert.equal(engine.progression[`${chosen}Level`], levelAfterChoice, 'a second regular choice must wait for another clear');
 });
 
-test('clearing a level grants an upgrade draft without opening the menu', () => {
+test('later clears grant an upgrade draft without opening the menu', () => {
   const engine = makeClearTransitionEngine();
   let opened = 0;
   engine.openUpgrade = () => {
@@ -175,7 +175,7 @@ test('clearing a level grants an upgrade draft without opening the menu', () => 
 });
 
 test('upgrade readiness marks the HUD and exposes forge availability', () => {
-  const ui = Object.create(UIController.prototype);
+  const ui = createUiControllerFixture();
   ui.refs = {
     openUpgradeBtn: { dataset: {} },
     upgradeReadyCount: { textContent: '', hidden: true }
@@ -216,7 +216,7 @@ test('upgrade UI shows wallet ratios disabled states acquisition hints and DPS',
   assert.match(html, /id="upgradeDraftStatus"/);
 
   const engine = makeForgeEngine({ level: 2, catalysts: [] });
-  const ui = Object.create(UIController.prototype);
+  const ui = createUiControllerFixture();
   ui.refs = {
     upgradeWallet: { innerHTML: '' },
     upgradeDraftStatus: { textContent: '' },
@@ -249,7 +249,7 @@ test('upgrade UI colors ready resources green and blocked conditions red', () =>
 
   const engine = makeForgeEngine({ level: 2, catalysts: [] });
   engine.gems.normal = 8;
-  const ui = Object.create(UIController.prototype);
+  const ui = createUiControllerFixture();
   ui.refs = {
     upgradeWallet: { innerHTML: '' },
     upgradeDraftStatus: { textContent: '' },
@@ -280,7 +280,7 @@ test('upgrade UI colors ready resources green and blocked conditions red', () =>
 test('affordable weapon upgrade presents an explicit forge call to action', () => {
   const engine = makeForgeEngine({ level: 2, catalysts: [] });
   engine.gems.ultimate = 8;
-  const ui = Object.create(UIController.prototype);
+  const ui = createUiControllerFixture();
   ui.refs = {
     upgradeWallet: { innerHTML: '' },
     upgradeDraftStatus: { textContent: '' },
@@ -305,7 +305,7 @@ test('owned catalyst does not mark a level four weapon ready without forge curre
   assert.equal(weapon.evolutionState, 'ready');
   assert.equal(engine.getUpgradeReadiness(weapon).forgeReady, false);
 
-  const ui = Object.create(UIController.prototype);
+  const ui = createUiControllerFixture();
   ui.refs = {
     upgradeWallet: { innerHTML: '' },
     upgradeDraftStatus: { textContent: '' },
@@ -347,7 +347,7 @@ test('regular upgrade success emits its progression audio event', () => {
 
 test('upgrade cards explain that a clear reward is missing when materials are already sufficient', () => {
   const engine = makeForgeEngine({ level: 1, catalysts: [] });
-  const ui = Object.create(UIController.prototype);
+  const ui = createUiControllerFixture();
   ui.refs = {
     upgradeWallet: { innerHTML: '' },
     upgradeDraftStatus: { textContent: '' },
@@ -410,7 +410,7 @@ function makeForgeEngine({ level, catalysts }) {
 function makeClearTransitionEngine() {
   const engine = Object.create(GameEngine.prototype);
   Object.assign(engine, {
-    level: 1,
+    level: 2,
     mode: 'normal',
     enemies: [],
     boss: null,

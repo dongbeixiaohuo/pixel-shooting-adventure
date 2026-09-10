@@ -1,0 +1,1 @@
+ALTER TABLE `run_tickets` ADD `receipt_json` text;

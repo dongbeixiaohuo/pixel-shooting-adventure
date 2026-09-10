@@ -1,6 +1,9 @@
 import { getUpgradeQuote, REGULAR_UPGRADE_IDS } from '../core/progression.js';
 import { GEM_LABELS } from './narrative-data.js';
 import { WEAPON_PRESENTATION_ORDER } from './weapon-presentation-data.js';
+import { VISUAL_SETTING_KEYS } from './visual-settings.js';
+import { ModalFocus } from './modal-focus.js';
+import { KEEPSAKES } from './keepsakes.js';
 
 export class UIController {
   constructor() {
@@ -8,12 +11,61 @@ export class UIController {
     this.dismissedLootKeys = new Set();
     this.visibleLootKey = null;
     this.cacheRefs();
+    this.modalFocus = new ModalFocus(this.refs.gameShell, this.refs.gameCanvas);
+    this.modalDismiss = {};
+    this.markupCache = new WeakMap();
+    this.dailyShareSequence = 0;
+    this.resultFormId = null;
+    this.publicNameDraft = '';
   }
 
   cacheRefs() {
     const ids = [
+      'menuTestCodeBtn', 'pauseTestCodeBtn', 'testConsole', 'testCodeForm', 'testCodeInput', 'testCodeSubmit',
+      'testCodeStatus', 'closeTestConsole', 'testConsoleModes', 'testModeBadge', 'menuTestModeStatus',
       'menu',
       'gameShell',
+      'gameCanvas',
+      'startNormalBtn',
+      'continueCampaignBtn', 'campaignSaveStatus', 'pauseCampaignSaveStatus',
+      'retryCampaignSaveBtn', 'menuRetryCampaignSaveBtn', 'restartBtn',
+      'startQuickBtn',
+      'gameOverCampaignBtn',
+      'entryControls', 'startupStatus',
+      'entryDemo', 'entryDemoStatus',
+      'quickBest',
+      'menuKeepsake', 'keepsakeSelect', 'keepsakeSaveStatus', 'retryKeepsakesBtn', 'resultKeepsake', 'resultRewardNotice',
+      ...KEEPSAKES.map(item => `keepsake-${item.id}`),
+      'experienceConsent', 'experienceStatus', 'experienceRetryBtn', 'experienceFeedbackPanel',
+      'experienceFeedbackForm', 'experienceFeedbackStatus', 'experienceRelaxed', 'experienceUnderstood',
+      'experienceUnderstoodField', 'experienceFeedbackSubmit', 'experienceFeedbackRetry',
+      'dailyChallengeEntry', 'dailyChallengeLabel', 'dailyChallengeStatus', 'dailyBest', 'startDailyBtn', 'copyDailyLinkBtn',
+      'dailyShareLink', 'dailyShareStatus', 'resultChallengePanel', 'resultChallengeLabel', 'resultShareDailyBtn',
+      'resultShareLink', 'resultShareStatus',
+      'quickProgress',
+      'rankedRunStatus',
+      'resultSaveStatus',
+      'resultUploadForm', 'resultPublicName', 'resultConfirmUploadBtn',
+      'resultRetryUploadBtn',
+      'resultRetryLocalBtn',
+      'lastResultPanel',
+      'menuResultSaveStatus',
+      'menuResultUploadForm', 'menuResultPublicName', 'menuResultConfirmUploadBtn',
+      'menuResultRetryUploadBtn',
+      'menuResultRetryLocalBtn',
+      'levelCaption',
+      'tutorialPanel',
+      'tutorialHint',
+      'quickChoicePanel',
+      'quickChoiceStatus',
+      'quickChoices',
+      'gameOverTitle',
+      'gameOverRestartBtn',
+      'resumeBtn',
+      'closeUpgradeBtn',
+      'firstUpgradeContinueBtn',
+      'closeArmoryBtn',
+      'closeLootRevealBtn',
       'pauseMenu',
       'gameOverMenu',
       'finalePanel',
@@ -40,6 +92,9 @@ export class UIController {
       'threatFill',
       'messageLine',
       'finalStats',
+      'deathCause',
+      'deathHint',
+      'runGrowth',
       'finaleKicker',
       'finaleTitle',
       'finaleNarrative',
@@ -52,6 +107,18 @@ export class UIController {
       'playerNameError',
       'menuMusicToggle',
       'pauseMusicToggle',
+      'menuOneHandToggle',
+      'pauseOneHandToggle',
+      'controlSettingsStatus',
+      'pauseControlSettingsStatus',
+      'menuReduceShake',
+      'menuReduceFlashes',
+      'menuReduceBackgroundMotion',
+      'pauseReduceShake',
+      'pauseReduceFlashes',
+      'pauseReduceBackgroundMotion',
+      'visualSettingsStatus',
+      'pauseVisualSettingsStatus',
       'startLeaderboard',
       'startLeaderboardTitle',
       'startLeaderboardStatus',
@@ -61,6 +128,8 @@ export class UIController {
       'showChallengesTab',
       'weeklyLeaderboardBtn',
       'allTimeLeaderboardBtn',
+      'leaderboardMode',
+      'leaderboardRuleVersion',
       'longTermCoreCount',
       'longTermChallenges',
       'upgradeFeedback',
@@ -86,16 +155,92 @@ export class UIController {
   }
 
   bind(actions) {
-    this.refs.menu?.addEventListener('pointerdown', actions.activateAudio, { once: true });
+    this.modalDismiss = {
+      testConsole: actions.closeTestConsole,
+      pauseMenu: actions.resume, upgradePanel: actions.closeUpgrade, armoryPanel: actions.closeArmory,
+      gameOverMenu: actions.quit, finalePanel: actions.finishFinale,
+      lootRevealPanel: () => { this.dismissLootReveal(); actions.dismissLootReveal?.(); }
+    };
+    this.refs.startQuickBtn?.addEventListener('click', () => this.requestStart('quick', actions.start));
+    for (const id of ['menuTestCodeBtn', 'pauseTestCodeBtn']) this.refs[id]?.addEventListener('click', actions.openTestConsole);
+    this.refs.closeTestConsole?.addEventListener('click', actions.closeTestConsole);
+    this.refs.testCodeInput?.addEventListener('compositionstart', () => { this.testCodeComposing = true; });
+    this.refs.testCodeInput?.addEventListener('compositionend', () => { this.testCodeComposing = false; });
+    this.refs.testCodeForm?.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && (event.repeat || event.isComposing || this.testCodeComposing)) event.preventDefault();
+    });
+    this.refs.testCodeForm?.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (this.testCodeComposing || this.refs.testCodeSubmit.disabled) return;
+      const accepted = await actions.submitTestCode?.(this.refs.testCodeInput.value);
+      if (accepted) this.refs.testCodeInput.value = '';
+    });
+    this.refs.keepsakeSelect?.addEventListener('change', event => actions.selectKeepsake?.(event.currentTarget.value));
+    this.refs.retryKeepsakesBtn?.addEventListener('click', () => actions.retryKeepsakes?.());
+    this.refs.experienceConsent?.addEventListener('change', event => actions.setExperienceConsent?.(event.currentTarget.checked));
+    for (const id of ['experienceRetryBtn', 'experienceFeedbackRetry']) this.refs[id]?.addEventListener('click', () => actions.retryExperience?.());
+    this.refs.experienceFeedbackForm?.addEventListener('submit', event => {
+      event.preventDefault();
+      const relaxed = this.refs.experienceRelaxed.value === '' ? null : Number(this.refs.experienceRelaxed.value);
+      const understood = this.refs.experienceUnderstoodField.hidden || this.refs.experienceUnderstood.value === ''
+        ? null : Number(this.refs.experienceUnderstood.value);
+      if (relaxed === null && understood === null) {
+        setText(this.refs.experienceFeedbackStatus, '可以任选一项回答，也可以直接再来一局。');
+        return;
+      }
+      actions.sendExperienceFeedback?.({ relaxed, understood });
+    });
+    this.refs.startDailyBtn?.addEventListener('click', () => this.requestStart('quick', (_mode, name) => actions.startDaily?.(name)));
+    this.refs.copyDailyLinkBtn?.addEventListener('click', () => this.shareDailyChallenge(actions.shareDaily, false));
+    this.refs.resultShareDailyBtn?.addEventListener('click', () => this.shareDailyChallenge(actions.shareDaily, true));
+    document.getElementById('replayTutorialBtn')?.addEventListener('click', actions.replayTutorial);
+    document.getElementById('skipTutorialBtn')?.addEventListener('click', actions.skipTutorial);
+    document.getElementById('quickChoiceQuitBtn')?.addEventListener('click', actions.quit);
+    this.refs.quickChoices?.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-quick-upgrade]');
+      if (button) actions.chooseQuickUpgrade?.(button.dataset.quickUpgrade);
+    });
+    this.refs.menu?.addEventListener('pointerdown', (event) => {
+      if (!event.target.closest?.('.entry-demo')) actions.activateAudio?.();
+    }, { once: true });
+    // Capture also receives <source> failures. A successful fallback source clears the notice.
+    this.refs.entryDemo?.addEventListener('error', () => {
+      setText(this.refs.entryDemoStatus, '演示暂时无法播放，仍可直接开始。停住观察，向侧面让开，再开火反击。');
+    }, { capture: true });
+    this.refs.entryDemo?.addEventListener('loadeddata', () => {
+      setText(this.refs.entryDemoStatus, '实机画面 · 脚本操作 · 点击播放，无声音');
+    });
     document.getElementById('startNormalBtn').addEventListener('click', () => this.requestStart('normal', actions.start));
     document.getElementById('startSurvivalBtn').addEventListener('click', () => this.requestStart('survival', actions.start));
+    this.refs.continueCampaignBtn?.addEventListener('click', actions.continueCampaign);
+    this.refs.retryCampaignSaveBtn?.addEventListener('click', actions.retryCampaignSave);
+    this.refs.menuRetryCampaignSaveBtn?.addEventListener('click', actions.retryCampaignSave);
     document.getElementById('resumeBtn').addEventListener('click', actions.resume);
     document.getElementById('restartBtn').addEventListener('click', actions.restart);
     document.getElementById('quitBtn').addEventListener('click', actions.quit);
-    document.getElementById('gameOverRestartBtn').addEventListener('click', actions.quit);
+    document.getElementById('gameOverRestartBtn').addEventListener('click', actions.restart);
+    this.refs.gameOverCampaignBtn?.addEventListener('click', () => this.requestStart('normal', actions.start));
+    document.getElementById('gameOverQuitBtn')?.addEventListener('click', actions.quit);
+    for (const prefix of ['result', 'menuResult']) {
+      const form = this.refs[`${prefix}UploadForm`];
+      form?.addEventListener('submit', (event) => {
+        event.preventDefault();
+        if (!form.hidden) actions.confirmLeaderboardSubmission?.({ resultId: this.resultFormId, name: this.publicNameDraft });
+      });
+      this.refs[`${prefix}PublicName`]?.addEventListener('input', (event) => {
+        this.publicNameDraft = event.currentTarget.value;
+        for (const other of ['result', 'menuResult']) {
+          const input = this.refs[`${other}PublicName`];
+          if (input) setValue(input, 'value', this.publicNameDraft);
+        }
+      });
+      this.refs[`${prefix}RetryUploadBtn`]?.addEventListener('click', () => actions.retryLeaderboardSubmission?.(this.resultFormId));
+      this.refs[`${prefix}RetryLocalBtn`]?.addEventListener('click', actions.retryLocalResultSave);
+    }
     document.getElementById('enterHiddenTrialBtn').addEventListener('click', actions.enterHiddenTrial);
     document.getElementById('finaleReturnBtn').addEventListener('click', actions.finishFinale);
     document.getElementById('closeUpgradeBtn').addEventListener('click', actions.closeUpgrade);
+    this.refs.firstUpgradeContinueBtn?.addEventListener('click', actions.closeUpgrade);
     document.getElementById('openUpgradeBtn').addEventListener('click', actions.openUpgrade);
     document.getElementById('closeArmoryBtn').addEventListener('click', actions.closeArmory);
     document.getElementById('openArmoryBtn').addEventListener('click', actions.openArmory);
@@ -104,6 +249,16 @@ export class UIController {
       document.getElementById(id)?.addEventListener('change', (event) => {
         actions.setMusicEnabled?.(event.currentTarget.checked);
       });
+    }
+    for (const id of ['menuOneHandToggle', 'pauseOneHandToggle']) {
+      this.refs[id]?.addEventListener('change', (event) => actions.setOneHandEnabled?.(event.currentTarget.checked));
+    }
+    for (const prefix of ['menu', 'pause']) {
+      for (const key of VISUAL_SETTING_KEYS) {
+        this.refs[`${prefix}${key[0].toUpperCase()}${key.slice(1)}`]?.addEventListener('change', (event) => {
+          actions.setVisualSetting?.(key, event.currentTarget.checked);
+        });
+      }
     }
     document.getElementById('closeLootRevealBtn').addEventListener('click', () => {
       this.dismissLootReveal();
@@ -121,6 +276,8 @@ export class UIController {
     this.refs.showChallengesTab?.addEventListener('click', () => this.showStartConsolePanel('challenges'));
     this.refs.weeklyLeaderboardBtn?.addEventListener('click', () => actions.setLeaderboardBoard?.('weekly'));
     this.refs.allTimeLeaderboardBtn?.addEventListener('click', () => actions.setLeaderboardBoard?.('all_time'));
+    this.refs.leaderboardMode?.addEventListener('change', (event) => actions.setLeaderboardSelection?.({ mode: event.currentTarget.value }));
+    this.refs.leaderboardRuleVersion?.addEventListener('change', (event) => actions.setLeaderboardSelection?.({ ruleVersion: event.currentTarget.value }));
     this.refs.longTermChallenges?.addEventListener('click', (event) => {
       const button = event.target.closest('[data-challenge-claim]');
       if (button) actions.claimLongTermChallenge?.(button.dataset.challengeClaim);
@@ -146,17 +303,28 @@ export class UIController {
       });
     }
     this.updateStartGate();
+    // The native fieldset also gates settings and alternate modes while the
+    // module downloads. Unlock only after every action has a listener.
+    setValue(this.refs.entryControls, 'disabled', false);
+    setValue(this.refs.startupStatus, 'hidden', true);
   }
 
   showMenu(visible) {
-    this.refs.menu.classList.toggle('hidden', !visible);
+    if (!visible) {
+      this.resetDailyShare(false);
+      this.pauseMenuMedia();
+    }
     if (this.refs.gameShell) {
       this.refs.gameShell.dataset.menu = visible ? 'true' : 'false';
     }
     if (visible) {
       this.updateStartGate();
-      this.refs.playerNameInput?.focus();
     }
+    this.modalFocus.setVisible(this.refs.menu, visible, this.refs.startQuickBtn ?? this.refs.startNormalBtn);
+  }
+
+  pauseMenuMedia() {
+    this.refs.entryDemo?.pause?.();
   }
 
   showStartConsolePanel(panel) {
@@ -167,19 +335,164 @@ export class UIController {
     this.refs.showChallengesTab?.setAttribute('aria-selected', challenges ? 'true' : 'false');
   }
 
-  showPause(visible) {
-    this.refs.pauseMenu.classList.toggle('hidden', !visible);
+  focusGameplay() {
+    this.refs.gameCanvas?.focus({ preventScroll: true });
   }
 
-  showGameOver(visible, stats = '') {
-    this.refs.gameOverMenu.classList.toggle('hidden', !visible);
+  showPause(visible) {
+    this.modalFocus.setVisible(this.refs.pauseMenu, visible, this.refs.resumeBtn, this.modalDismiss.pauseMenu);
+  }
+
+  showTestConsole(visible, view) {
+    if (visible && this.refs.testConsole?.classList.contains('hidden')) {
+      this.refs.testCodeInput.value = '';
+      this.testCodeComposing = false;
+      this.updateTestConsole(view, '');
+    }
+    this.modalFocus.setVisible(this.refs.testConsole, visible, this.refs.testCodeInput, this.modalDismiss.testConsole);
+  }
+
+  updateTestConsole(view = {}, message = '') {
+    setText(this.refs.testConsoleModes, `无限生命：${view.god ? '开' : '关'}　终焉星冕：${view.crown ? '开' : '关'}`);
+    setValue(this.refs.testCodeSubmit, 'disabled', Boolean(view.loading));
+    setValue(this.refs.testCodeInput, 'readOnly', Boolean(view.loading));
+    setText(this.refs.testCodeStatus, message);
+    setText(this.refs.menuTestModeStatus, view.label ?? '');
+  }
+
+  updateCampaignSave(view) {
+    const focused = this.modalFocus.doc.activeElement;
+    const saved = view.status === 'ready';
+    const failure = view.error === 'conflict'
+      ? '另一页面已更改存档，本局停止覆盖。请返回菜单选择最新关口续玩。'
+      : view.error ? `${view.completed ? '战役已完成，但关口清理失败' : '关口保存失败'}；${saved ? `上次可续玩第 ${view.level} 关` : '当前没有确认可用的续玩存档'}。请保留页面并重试。` : '';
+    const status = saved ? `${view.playerName} · 第 ${view.level} 关关口已保存。续玩不参与本机或公网排名。`
+      : view.status === 'invalid' ? '续玩存档损坏或版本不兼容，原数据已保留。开始新战役会先询问是否替换。'
+        : view.status === 'unavailable' ? '本机存储无法读取，暂不能确认续玩存档；仍可开始游戏。'
+          : '还没有战役续玩存档。';
+    setText(this.refs.campaignSaveStatus, `${status}${view.active && failure ? ` ${failure}` : ''}`);
+    setValue(this.refs.continueCampaignBtn, 'disabled', !saved);
+    setText(this.refs.continueCampaignBtn, saved ? `继续第 ${view.level} 关 · 非排名` : '继续本机战役 · 非排名');
+    setValue(this.refs.pauseCampaignSaveStatus, 'hidden', !view.active);
+    setText(this.refs.pauseCampaignSaveStatus, view.testOnly ? '测试局不写入或清除正常战役存档；关口重试仍是测试局。' : failure || (view.completed
+      ? '战役完成，旧关口已清除。隐藏试炼暂不支持关闭网页后续玩。'
+      : `第 ${view.level} 关关口已保存。关内新拾取、伤害与战斗进度不保存；续玩从关口开始，不参与排名。`));
+    for (const id of ['retryCampaignSaveBtn', 'menuRetryCampaignSaveBtn']) {
+      setValue(this.refs[id], 'hidden', !view.canRetry);
+      setText(this.refs[id], view.completed ? '重试清理已完成的关口' : '重试保存关口');
+    }
+    setText(this.refs.restartBtn, view.retryLevel ? `重试第 ${view.retryLevel} 关 · 转为非排名` : '重新开始');
+    for (const [id, primary] of [['retryCampaignSaveBtn', 'resumeBtn'], ['menuRetryCampaignSaveBtn', 'startQuickBtn'], ['continueCampaignBtn', 'startQuickBtn']]) {
+      if (focused === this.refs[id] && (this.refs[id]?.hidden || this.refs[id]?.disabled)) this.refs[primary]?.focus();
+    }
+  }
+
+  showGameOver(visible, stats = '', title = '游戏结束', feedback = {}) {
+    setValue(this.refs.experienceFeedbackPanel, 'open', false);
+    setValue(this.refs.experienceRelaxed, 'value', '');
+    setValue(this.refs.experienceUnderstood, 'value', '');
+    if (this.experienceView) this.updateExperience(this.experienceView);
+    this.resetDailyShare(true);
+    const challenge = visible && feedback.challenge;
+    setValue(this.refs.resultChallengePanel, 'hidden', !challenge);
+    setText(this.refs.resultChallengeLabel, challenge ? `${challenge.day} · ${challenge.ruleVersion} · 同条件，不带永久加成` : '');
+    setText(this.refs.gameOverRestartBtn, challenge ? '重试同一挑战' : feedback.checkpointLevel
+      ? `重试第 ${feedback.checkpointLevel} 关 · 非排名` : feedback.mode === 'quick' ? '再玩一局短局' : '再来一局');
+    setValue(this.refs.gameOverCampaignBtn, 'hidden', !visible || feedback.mode !== 'quick');
     if (stats) this.refs.finalStats.textContent = stats;
+    if (this.refs.gameOverTitle) this.refs.gameOverTitle.textContent = title;
+    setText(this.refs.resultRewardNotice, feedback.rewardNotice ?? '');
+    setValue(this.refs.resultRewardNotice, 'hidden', !feedback.rewardNotice);
+    setText(this.refs.resultKeepsake, feedback.keepsake ? `${feedback.keepsake.symbol} ${feedback.keepsake.title}` : '');
+    setValue(this.refs.resultKeepsake, 'hidden', !feedback.keepsake);
+    setValue(this.refs.resultKeepsake?.dataset, 'keepsake', feedback.keepsake?.id ?? '');
+    for (const [id, value] of [['deathCause', feedback.cause], ['deathHint', feedback.hint], ['runGrowth', feedback.growth]]) {
+      setText(this.refs[id], value ?? '');
+      setValue(this.refs[id], 'hidden', !value);
+    }
+    this.modalFocus.setVisible(this.refs.gameOverMenu, visible, this.refs.gameOverRestartBtn, this.modalDismiss.gameOverMenu);
+  }
+
+  updateKeepsakes(view) {
+    for (const item of view.items) {
+      const option = this.refs[`keepsake-${item.id}`];
+      setValue(option, 'disabled', !item.unlocked);
+      setText(option, `${item.symbol} ${item.title} · ${item.unlocked ? '已解锁' : item.requirement}`);
+    }
+    setValue(this.refs.keepsakeSelect, 'value', view.selected?.id ?? '');
+    setText(this.refs.menuKeepsake, view.selected ? `${view.selected.symbol} ${view.selected.title}` : '暂未佩戴徽章');
+    setValue(this.refs.menuKeepsake?.dataset, 'keepsake', view.selected?.id ?? '');
+    setText(this.refs.keepsakeSaveStatus, view.saved ? '纪念与选择仅存本机，不上传。'
+      : view.error === 'read' ? '纪念存档无法读取或不兼容，原数据已保留；当前纪念与选择仅本页有效，关闭后可能丢失。'
+        : '纪念与选择尚未保存，仅本页有效；可重试，关闭后可能丢失。');
+    if (view.saved && this.modalFocus.doc.activeElement === this.refs.retryKeepsakesBtn) this.refs.keepsakeSelect?.focus();
+    setValue(this.refs.retryKeepsakesBtn, 'hidden', view.saved);
+  }
+
+  updateExperience(view) {
+    // Native hidden/disabled changes can blur the active control immediately.
+    const focused = this.modalFocus.doc.activeElement;
+    this.experienceView = view;
+    setValue(this.refs.experienceConsent, 'checked', view.consented || view.status === 'checking');
+    const status = {
+      off: '匿名统计关闭，正常游玩不受影响。',
+      checking: '正在检查匿名统计是否可用，可以取消选择。',
+      unavailable: '本站尚未开启匿名统计，没有发送行为数据。',
+      pending: '已选择参与匿名统计，待发送数据仅保留在本页。',
+      sent: '本页已发送的匿名数据已获确认；后续可随时关闭。',
+      failed: view.consented ? '匿名统计发送失败，未确认的数据保留本页，可重试；不影响游戏。' : '暂时无法连接匿名统计，没有开启采集，可重新选择。',
+      'storage-error': '统计设置无法读取、保存或版本不兼容；当前未开启采集，不覆盖原设置。',
+      'withdrawal-unsaved': '本页已停止统计，但关闭设置未能保存。再次打开前请清除本网站统计设置。',
+      'privacy-blocked': '浏览器的隐私偏好已阻止统计，未开启采集。',
+      expired: '匿名统计同意已到期或被隐私偏好阻止；需要重新选择，当前不再发送。'
+    }[view.status] ?? '匿名统计未开启。';
+    const exclusion = { off: '本页使用过测试模式，不采集试玩行为；统计偏好未改变。',
+      pending: '已停止本页试玩统计，正在发送测试排除标记；此前已发送数据尚不能确认排除。',
+      confirmed: '测试排除标记已确认，本次访问不计入试玩汇总；此前已发送数据未被删除。',
+      unconfirmed: '测试排除标记未获确认：此前已发送数据可能仍计入汇总，可重试。' }[view.testExclusion];
+    setText(this.refs.experienceStatus, (exclusion ?? status) + (view.dropped ? ' 本页队列曾满，部分事件未记录，不能作为完整样本。' : ''));
+    setValue(this.refs.experienceRetryBtn, 'hidden', view.status !== 'failed');
+    setValue(this.refs.experienceFeedbackForm, 'hidden', !view.canFeedback);
+    setValue(this.refs.experienceUnderstoodField, 'hidden', !view.death);
+    setValue(this.refs.experienceFeedbackSubmit, 'disabled', view.feedbackStatus !== 'ready');
+    setValue(this.refs.experienceRelaxed, 'disabled', view.feedbackStatus !== 'ready');
+    setValue(this.refs.experienceUnderstood, 'disabled', view.feedbackStatus !== 'ready');
+    setValue(this.refs.experienceFeedbackRetry, 'hidden', !(view.canFeedback && view.feedbackStatus === 'queued' && view.status === 'failed'));
+    setText(this.refs.experienceFeedbackStatus, view.feedbackStatus === 'sent' ? '谢谢，匿名反馈已确认收到。'
+      : view.feedbackStatus === 'queued' ? view.status === 'failed' ? '反馈尚未发送成功，可重试；也可以直接重开。' : '反馈待发送，仅保留本页；不影响重开。'
+        : view.canFeedback ? '两项都可跳过，不弹窗、不奖励或扣分；每局最多发送一次。'
+          : '如愿意提供反馈，可在菜单自主开启匿名试玩统计；不影响重开。');
+    if (focused === this.refs.experienceFeedbackSubmit && view.feedbackStatus !== 'ready') this.refs.gameOverRestartBtn?.focus();
+    if (focused === this.refs.experienceFeedbackRetry && this.refs.experienceFeedbackRetry.hidden) this.refs.gameOverRestartBtn?.focus();
+    if (focused === this.refs.experienceRetryBtn && this.refs.experienceRetryBtn.hidden) this.refs.experienceConsent?.focus();
+  }
+
+  showQuickChoice(visible, choices = [], stage = 1) {
+    if (!this.refs.quickChoicePanel) return;
+    if (!visible) { this.modalFocus.setVisible(this.refs.quickChoicePanel, false); return; }
+    this.refs.quickChoiceStatus.textContent = `第 ${stage}/3 波完成 · 免费三选一，所有选择都恢复 20 生命。`;
+    this.refs.quickChoices.innerHTML = choices.map((choice) => `<button type="button" data-quick-upgrade="${escapeHtml(choice.id)}"><strong>${escapeHtml(choice.title)}</strong><span>${escapeHtml(choice.description)}</span></button>`).join('');
+    this.modalFocus.setVisible(this.refs.quickChoicePanel, true, this.refs.quickChoices.querySelector?.('button'));
+  }
+
+  updateTutorial(tutorial) {
+    if (!this.refs.tutorialPanel) return;
+    this.refs.tutorialPanel.classList.toggle('hidden', !tutorial);
+    if (tutorial && this.refs.tutorialHint.textContent !== tutorial.hint) this.refs.tutorialHint.textContent = tutorial.hint;
+  }
+
+  updateQuickBest(progress, failed = false) {
+    if (!this.refs.quickBest) return;
+    this.refs.quickBest.textContent = failed ? `本机保存不可用 · 当前页面最佳 ${progress.bestScore}`
+      : progress.runs > 0 ? `本机最佳 ${progress.bestScore} · 通关 ${progress.completions} 次` : '本机最佳 — · 还没有短局记录';
   }
 
   showFinale(visible, view = null) {
     if (!this.refs.finalePanel) return;
-    this.refs.finalePanel.classList.toggle('hidden', !visible);
-    if (!visible || !view) return;
+    if (!visible || !view) {
+      this.modalFocus.setVisible(this.refs.finalePanel, visible, this.refs.finaleReturnBtn, this.modalDismiss.finalePanel);
+      return;
+    }
 
     this.refs.finalePanel.dataset.outcome = view.outcome ?? 'campaign';
     this.refs.finaleKicker.textContent = view.kicker ?? '战役完成';
@@ -192,19 +505,87 @@ export class UIController {
     this.refs.enterHiddenTrialBtn.disabled = !view.trial?.available;
     this.refs.enterHiddenTrialBtn.hidden = view.outcome === 'hidden';
     this.refs.finaleReturnBtn.textContent = view.returnLabel ?? '返回榜单';
+    this.modalFocus.setVisible(this.refs.finalePanel, true, this.refs.finaleReturnBtn, this.modalDismiss.finalePanel);
   }
 
   updateMusicEnabled(enabled) {
     for (const id of ['menuMusicToggle', 'pauseMusicToggle']) {
-      if (this.refs[id]) this.refs[id].checked = Boolean(enabled);
+      setValue(this.refs[id], 'checked', Boolean(enabled));
     }
   }
 
+  updateVisualSettings(settings = {}) {
+    for (const key of VISUAL_SETTING_KEYS) {
+      for (const prefix of ['menu', 'pause']) {
+        setValue(this.refs[`${prefix}${key[0].toUpperCase()}${key.slice(1)}`], 'checked', settings[key] === true);
+      }
+      setValue(this.refs.gameShell.dataset, key, settings[key] ? 'true' : 'false');
+    }
+    const status = settings.settingsSaved === false ? '浏览器未能保存，选项仅在本次访问生效。' : '只调整画面，危险提示与判定不变。首次遵循系统减弱动态效果偏好。';
+    setText(this.refs.visualSettingsStatus, status);
+    setText(this.refs.pauseVisualSettingsStatus, status);
+  }
+
+  updateDailyChallenge(entry) {
+    const challenge = entry.status === 'ready' ? entry.challenge : null;
+    this.resetDailyShare(false);
+    if (entry.fromLink) setValue(this.refs.dailyChallengeEntry, 'open', true);
+    setText(this.refs.dailyChallengeLabel, challenge ? `${challenge.day} · ${challenge.ruleVersion}` : '无法打开这场挑战');
+    setText(this.refs.dailyChallengeStatus, entry.message ?? '');
+    const record = entry.best?.record;
+    const best = entry.best?.available === false
+      ? `本机读写不可用 · ${record ? `本页最佳 ${record.bestScore} · 本次结果未确认保存` : '暂无可读取的纪录'}`
+      : record ? `本机最佳 ${record.bestScore} · ${record.completed ? '本挑战曾通关' : '尚未通关'}` : '还没有这场挑战的本机纪录';
+    setText(this.refs.dailyBest, challenge ? best : '');
+    setValue(this.refs.startDailyBtn, 'disabled', !challenge);
+    setValue(this.refs.copyDailyLinkBtn, 'disabled', !challenge);
+  }
+
+  resetDailyShare(fromResult) {
+    this.dailyShareSequence += 1;
+    const prefix = fromResult ? 'result' : 'daily';
+    setValue(this.refs[`${prefix}ShareLink`], 'hidden', true);
+    setValue(this.refs[`${prefix}ShareLink`], 'value', '');
+    setText(this.refs[`${prefix}ShareStatus`], '');
+  }
+
+  async shareDailyChallenge(share, fromResult) {
+    const sequence = ++this.dailyShareSequence;
+    const prefix = fromResult ? 'result' : 'daily';
+    let result;
+    try { result = await share?.(fromResult); } catch { /* Keep retry available. */ }
+    if (sequence !== this.dailyShareSequence) return;
+    if (!result?.url) {
+      setText(this.refs[`${prefix}ShareStatus`], '暂时无法生成挑战链接，请重试。');
+      return;
+    }
+    const field = this.refs[`${prefix}ShareLink`];
+    setValue(field, 'value', result.url);
+    setValue(field, 'hidden', false);
+    let message = result.copied ? '链接已复制，好友将进入同一日期、同一规则的挑战。' : '浏览器未允许自动复制，请选中上面的链接手动复制。';
+    if (/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?=[:/])/i.test(result.url)) message += '当前是本机预览地址，好友无法从其他设备打开。';
+    setText(this.refs[`${prefix}ShareStatus`], message);
+    if (!result.copied) { field?.focus(); field?.select?.(); }
+  }
+
+  updateControlSettings(settings = {}) {
+    for (const id of ['menuOneHandToggle', 'pauseOneHandToggle']) {
+      setValue(this.refs[id], 'checked', settings.oneHandEnabled === true);
+    }
+    let status = settings.oneHandEnabled
+      ? '拖动摇杆移动并射击；回中或松手停止。未发出的蓄力会取消，保持拖动可蓄满自动发射。发射键仍可单独使用。'
+      : '默认双手：左侧摇杆移动，右侧发射。开启后可用一只手移动并射击。';
+    if (settings.oneHandEnabled && !settings.assistedFireEnabled) status += ' 操作练习期间仍需手动按发射，练习后启用辅助。';
+    if (settings.settingsSaved === false) status += ' 浏览器未能保存，选项仅在本次访问生效。';
+    setText(this.refs.controlSettingsStatus, status);
+    setText(this.refs.pauseControlSettingsStatus, status);
+  }
+
   showUpgrade(visible) {
-    this.refs.upgradePanel.classList.toggle('hidden', !visible);
     if (visible) {
       this.setUpgradeFeedback('选择一项强化，消耗对应晶体。', 'idle');
     }
+    this.modalFocus.setVisible(this.refs.upgradePanel, visible, this.refs.closeUpgradeBtn, this.modalDismiss.upgradePanel);
   }
 
   updateUpgradeReadiness({ draftCharges = 0, forgeReady = false } = {}) {
@@ -214,33 +595,27 @@ export class UIController {
       : draftCharges > 0
         ? 'draft'
         : forgeReady ? 'forge' : 'idle';
-    this.refs.openUpgradeBtn.dataset.ready = ready;
-    this.refs.upgradeReadyCount.textContent = String(draftCharges);
-    this.refs.upgradeReadyCount.hidden = draftCharges <= 0;
-    this.refs.openUpgradeBtn.title = forgeReady
+    setValue(this.refs.openUpgradeBtn.dataset, 'ready', ready);
+    setText(this.refs.upgradeReadyCount, draftCharges);
+    setValue(this.refs.upgradeReadyCount, 'hidden', draftCharges <= 0);
+    setValue(this.refs.openUpgradeBtn, 'title', forgeReady
       ? `协议强化 ${draftCharges} 次，当前武器可锻造`
-      : `协议强化 ${draftCharges} 次`;
+      : `协议强化 ${draftCharges} 次`);
   }
 
   showArmory(visible) {
-    this.refs.armoryPanel.classList.toggle('hidden', !visible);
     if (visible) {
       this.refs.armoryPanel.scrollTop = 0;
     }
+    this.modalFocus.setVisible(this.refs.armoryPanel, visible, this.refs.closeArmoryBtn, this.modalDismiss.armoryPanel);
   }
 
   requestStart(mode, start) {
-    const playerName = this.getPlayerName();
-    if (!playerName) {
-      this.refs.playerNameError.textContent = '输入名字后才能开始。';
-      this.refs.playerNameError.dataset.state = 'error';
-      this.refs.playerNameInput.focus();
-      return;
+    const playerName = this.getPlayerName() || '匿名猎手';
+    const result = start(mode, playerName);
+    if (result?.confirmReplacement && globalThis.confirm?.('开始新战役会替换已有的本机续玩存档，旧关口将无法恢复。确认替换并从第 1 关开始吗？')) {
+      start(mode, playerName, { replaceCheckpoint: result.expectedRaw });
     }
-
-    this.refs.playerNameError.textContent = '登记完成，写入本地榜单。';
-    this.refs.playerNameError.dataset.state = 'ready';
-    start(mode, playerName);
   }
 
   getPlayerName() {
@@ -252,11 +627,11 @@ export class UIController {
     for (const id of ['startNormalBtn', 'startSurvivalBtn']) {
       const button = document.getElementById(id);
       if (button) {
-        button.disabled = !hasName;
+        button.disabled = false;
       }
     }
     if (this.refs.playerNameError) {
-      this.refs.playerNameError.textContent = hasName ? '名字会随本局成绩进入 Top10。' : '输入名字后才能开始。';
+      this.refs.playerNameError.textContent = hasName ? '这是本机代号；结算后可改名并主动选择上传公网榜。' : '不填也能玩，将使用「匿名猎手」；公网上传由你在结算后选择。';
       this.refs.playerNameError.dataset.state = hasName ? 'ready' : 'idle';
     }
   }
@@ -266,15 +641,18 @@ export class UIController {
       return;
     }
 
+    const partitionLabel = meta?.mode ? `${meta.mode === 'survival' ? '生存' : '战役'} · ${meta.ruleVersion === 'legacy-v1' ? '历史规则 v1' : '当前规则 v2'} · ` : '';
+    if (this.refs.leaderboardMode && meta?.mode) setValue(this.refs.leaderboardMode, 'value', meta.mode);
+    if (this.refs.leaderboardRuleVersion && meta?.ruleVersion) setValue(this.refs.leaderboardRuleVersion, 'value', meta.ruleVersion);
     if (this.refs.startLeaderboardTitle) {
       this.refs.startLeaderboardTitle.textContent = source !== 'shared'
-        ? '本地 Top10'
-        : meta?.board === 'weekly'
+        ? `${partitionLabel}${source === 'local' ? '本机' : '公网'} ${meta?.board === 'all_time' ? '总分' : '本周'} Top10`
+        : partitionLabel + (meta?.board === 'weekly'
           ? `${meta.challenge?.title ?? '本周挑战'} Top10`
-          : meta?.board === 'all_time' ? '全球总榜 Top10' : '共享 Top10';
+          : meta?.board === 'all_time' ? '总分 Top10' : '共享 Top10');
     }
     if (this.refs.startLeaderboardStatus) {
-      this.refs.startLeaderboardStatus.textContent = source === 'shared' ? '公网在线' : '离线记录';
+      this.refs.startLeaderboardStatus.textContent = source === 'shared' ? '公网在线' : source === 'loading' ? '连接中…' : '仅显示本机记录';
       this.refs.startLeaderboardStatus.dataset.source = source;
     }
     if (this.refs.weeklyLeaderboardBtn) {
@@ -287,7 +665,8 @@ export class UIController {
     const topEntries = entries.slice(0, 10);
     this.refs.startLeaderboard.innerHTML = topEntries.length
       ? topEntries.map((entry, index) => renderStartLeaderboardEntry(entry, index, meta?.board)).join('')
-      : '<p class="start-leaderboard-empty">暂无上榜记录。第一局会决定榜首。</p>';
+      : source === 'loading' ? '<p class="start-leaderboard-empty">正在读取所选榜单…</p>'
+        : '<p class="start-leaderboard-empty">此模式和规则下暂无上榜记录。</p>';
   }
 
   updateLongTermChallenges(state) {
@@ -325,43 +704,108 @@ export class UIController {
     this.refs.diagnostics.classList.toggle('hidden', !visible);
   }
 
+  updateResultSave(result) {
+    if (this.refs.lastResultPanel) setValue(this.refs.lastResultPanel, 'hidden', !result);
+    const resultId = result?.id ?? null;
+    if (this.resultFormId !== resultId || !result) {
+      this.resultFormId = resultId;
+      this.publicNameDraft = result?.publicName ?? '';
+    }
+    const localMessage = result?.localSaved ? '本局成绩已保存在本机。' : '本机保存失败，成绩仅在当前页面保留。';
+    const uploadMessage = {
+      idle: '尚未上传公网，可自愿确认公开；刷新或开始新局后结束本次上传机会。', submitting: '公网提交中…', submitted: '公网已保存。',
+      failed: '公网提交未确认，可在本页重试；同一成绩不会重复记分。',
+      unavailable: '本局未获得有效票据，不参与公网排名。',
+      rejected: result?.errorStatus === 410 ? '本局票据已过期，无法继续上传。' : '公网未接受本局记录，不能重复上传。'
+    }[result?.uploadStatus] ?? '';
+    const publicNameMessage = result?.publicName && ['submitting', 'submitted', 'failed', 'rejected'].includes(result.uploadStatus)
+      ? ` 本次公开代号：${result.publicName}。${result.uploadStatus === 'failed' ? '重试时名字和成绩保持不变。' : ''}` : '';
+    for (const prefix of ['result', 'menuResult']) {
+      const status = this.refs[`${prefix}SaveStatus`];
+      const upload = this.refs[`${prefix}RetryUploadBtn`];
+      const local = this.refs[`${prefix}RetryLocalBtn`];
+      const form = this.refs[`${prefix}UploadForm`];
+      const input = this.refs[`${prefix}PublicName`];
+      const confirm = this.refs[`${prefix}ConfirmUploadBtn`];
+      const focused = this.modalFocus.doc.activeElement;
+      if (status) setText(status, result ? `${localMessage} ${uploadMessage}${publicNameMessage}` : '');
+      if (form) setValue(form, 'hidden', !result?.canSubmit);
+      if (input) setValue(input, 'value', this.publicNameDraft);
+      if (upload) {
+        setValue(upload, 'hidden', !result || (!result.canRetry && result.uploadStatus !== 'submitting'));
+        setValue(upload, 'disabled', !result?.canRetry);
+        setText(upload, result?.uploadStatus === 'submitting' ? '公网提交中…' : '重试公网提交');
+      }
+      if (local) setValue(local, 'hidden', !result || result.localSaved);
+      if ((focused === upload && (upload?.hidden || upload?.disabled)) || (focused === local && local?.hidden)
+        || ((focused === input || focused === confirm) && form?.hidden)) {
+        this.refs[prefix === 'result' ? 'gameOverRestartBtn' : 'startQuickBtn']?.focus();
+      }
+    }
+  }
+
   updateHud(snapshot) {
+    const quick = Boolean(snapshot.quickRun);
+    const testLabel = snapshot.testModes?.label ?? '';
+    setValue(this.refs.testModeBadge, 'hidden', !testLabel || snapshot.state === 'menu');
+    setText(this.refs.testModeBadge, testLabel);
+    setText(this.refs.menuTestModeStatus, testLabel);
+    setValue(this.refs.gameShell.dataset, 'mode', snapshot.mode);
+    setText(this.refs.levelCaption, quick ? '进度' : '等级');
+    this.refs.quickProgress?.classList.toggle('hidden', !quick || snapshot.state !== 'playing');
+    this.refs.rankedRunStatus?.classList.toggle('hidden', quick || snapshot.state !== 'playing');
+    const rankMessage = {
+      test: '测试局 · 不保存成绩与成长，不参与排名',
+      checkpoint: '检查点续玩 · 不参与本机或公网排名',
+      pending: '公网领票中 · 不影响游玩', ready: `已获得本局票据 · ${snapshot.mode === 'survival' ? '生存' : '战役'}榜 · 当前规则 v2`,
+      local: '公网暂不可用 · 本局仅尝试保存在本机', submitting: '正在提交公网成绩…', submitted: '成绩已提交公网榜单'
+    }[snapshot.leaderboardRunStatus] ?? '';
+    if (this.refs.rankedRunStatus) setText(this.refs.rankedRunStatus, rankMessage);
+    this.updateResultSave(snapshot.leaderboardResult);
+    if (quick) setText(this.refs.quickProgress, snapshot.tutorial
+      ? '操作练习 · 不扣血 · 不计分'
+      : snapshot.quickRun.challenge
+        ? `每日 ${snapshot.quickRun.challenge.day.slice(5)} · ${snapshot.quickRun.stage === 4 ? 'Boss' : `${snapshot.quickRun.stage}/3波 ${snapshot.quickRun.pack}/${snapshot.quickRun.totalPacks}组`} · ${snapshot.score}分\n${snapshot.quickRun.hint}`
+        : `${snapshot.quickRun.stage === 4 ? '最后的 Boss' : `第 ${snapshot.quickRun.stage}/3 波 · ${snapshot.quickRun.pack}/${snapshot.quickRun.totalPacks} 组`} · 分数 ${snapshot.score}\n${snapshot.quickRun.hint}`);
+    this.updateTutorial(snapshot.tutorial);
     this.updateMusicEnabled(snapshot.audio?.musicEnabled !== false);
+    this.updateVisualSettings(snapshot.presentation);
+    this.updateControlSettings(snapshot.controls);
     const cinematic = Boolean(snapshot.presentation?.cinematic);
-    this.refs.gameShell.dataset.cinematic = cinematic ? 'true' : 'false';
-    this.refs.gameShell.dataset.mobileControls = snapshot.controls?.enabled ? 'true' : 'false';
+    setValue(this.refs.gameShell.dataset, 'cinematic', cinematic ? 'true' : 'false');
+    setValue(this.refs.gameShell.dataset, 'mobileControls', snapshot.controls?.enabled ? 'true' : 'false');
     if (this.refs.toggleCinematicBtn) {
-      this.refs.toggleCinematicBtn.textContent = cinematic
+      setText(this.refs.toggleCinematicBtn, cinematic
         ? '关闭录屏净屏（Shift+C）'
-        : '开启录屏净屏（Shift+C）';
+        : '开启录屏净屏（Shift+C）');
     }
     const healthRatio = Math.max(0, snapshot.player.health / snapshot.player.maxHealth);
-    this.refs.levelValue.textContent = snapshot.levelLabel ?? snapshot.level;
-    this.refs.healthFill.style.width = `${Math.round(healthRatio * 100)}%`;
-    this.refs.healthValue.textContent = `${Math.ceil(snapshot.player.health)}/${snapshot.player.maxHealth}`;
-    this.refs.normalGems.textContent = snapshot.gems.normal;
-    this.refs.ultimateGems.textContent = snapshot.gems.ultimate;
-    this.refs.advancedGems.textContent = snapshot.gems.advanced;
-    this.refs.shieldGems.textContent = snapshot.gems.shield;
-    this.refs.relicGems.textContent = snapshot.gems.relic ?? 0;
-    this.refs.chapterValue.textContent = snapshot.chapter.shortName;
-    this.refs.protocolValue.textContent = snapshot.chapter.protocol;
-    this.refs.weaponValue.textContent = `${snapshot.weapon.name} Lv.${snapshot.weapon.level}`;
-    this.refs.comboValue.textContent = `${snapshot.combo.count}x`;
+    setText(this.refs.levelValue, snapshot.levelLabel ?? snapshot.level);
+    setValue(this.refs.healthFill.style, 'width', `${Math.round(healthRatio * 100)}%`);
+    setText(this.refs.healthValue, snapshot.testModes?.god ? '∞' : `${Math.ceil(snapshot.player.health)}/${snapshot.player.maxHealth}`);
+    setText(this.refs.normalGems, snapshot.gems.normal);
+    setText(this.refs.ultimateGems, snapshot.gems.ultimate);
+    setText(this.refs.advancedGems, snapshot.gems.advanced);
+    setText(this.refs.shieldGems, snapshot.gems.shield);
+    setText(this.refs.relicGems, snapshot.gems.relic ?? 0);
+    setText(this.refs.chapterValue, snapshot.chapter.shortName);
+    setText(this.refs.protocolValue, snapshot.chapter.protocol);
+    setText(this.refs.weaponValue, `${snapshot.weapon.name} Lv.${snapshot.weapon.level}`);
+    setText(this.refs.comboValue, `${snapshot.combo.count}x`);
     this.updateUpgradeReadiness(snapshot.upgradeReadiness);
-    this.refs.threatValue.textContent = `${snapshot.threat.label} ${snapshot.threat.score.toFixed(1)}`;
-    this.refs.threatFill.style.width = `${snapshot.threat.score * 10}%`;
+    setText(this.refs.threatValue, `${snapshot.threat.label} ${snapshot.threat.score.toFixed(1)}`);
+    setValue(this.refs.threatFill.style, 'width', `${snapshot.threat.score * 10}%`);
 
-    this.refs.timeBadge.textContent = snapshot.time.label;
-    this.refs.timeBadge.dataset.state = snapshot.time.tone;
-    this.refs.timeBadge.dataset.pressure = snapshot.time.pressure > 0 ? 'active' : 'idle';
+    setText(this.refs.timeBadge, snapshot.time.label);
+    setValue(this.refs.timeBadge.dataset, 'state', snapshot.time.tone);
+    setValue(this.refs.timeBadge.dataset, 'pressure', snapshot.time.pressure > 0 ? 'active' : 'idle');
 
     if (snapshot.messagePriorityMs > 0) {
-      this.refs.messageLine.textContent = snapshot.message;
+      setText(this.refs.messageLine, snapshot.message);
     } else if (snapshot.time.pressure > 0) {
-      this.refs.messageLine.textContent = `静止压力 ${snapshot.time.pressure.toFixed(1)}：下一次移动会提高威胁。`;
+      setText(this.refs.messageLine, `静止压力 ${snapshot.time.pressure.toFixed(1)}：下一次移动会提高威胁。`);
     } else {
-      this.refs.messageLine.textContent = snapshot.message;
+      setText(this.refs.messageLine, snapshot.message);
     }
 
     this.updateLootReveal(snapshot.lootReveal);
@@ -369,6 +813,8 @@ export class UIController {
 
   updateLootReveal(reveal) {
     if (!reveal || !this.refs.lootRevealPanel) {
+      this.visibleLootKey = null;
+      this.modalFocus.setVisible(this.refs.lootRevealPanel, false);
       return;
     }
 
@@ -399,7 +845,7 @@ export class UIController {
     if (this.refs.lootRevealArtLabel) {
       this.refs.lootRevealArtLabel.textContent = reveal.artLabel ?? reveal.branchName;
     }
-    this.refs.lootRevealPanel.classList.remove('hidden');
+    this.modalFocus.setVisible(this.refs.lootRevealPanel, true, this.refs.closeLootRevealBtn, this.modalDismiss.lootRevealPanel);
   }
 
   dismissLootReveal() {
@@ -407,10 +853,11 @@ export class UIController {
       this.dismissedLootKeys.add(this.visibleLootKey);
     }
     this.visibleLootKey = null;
-    this.refs.lootRevealPanel?.classList.add('hidden');
+    this.modalFocus.setVisible(this.refs.lootRevealPanel, false);
   }
 
   updateUpgradeOptions(gems, progression, weaponUpgrade = null, draft = null) {
+    const firstGuide = draft?.firstGuide === true;
     const draftOptions = draft?.options?.length ? draft.options : REGULAR_UPGRADE_IDS;
     const draftCharges = Number.isFinite(draft?.charges) ? draft.charges : 1;
     const quotes = draftOptions
@@ -429,7 +876,7 @@ export class UIController {
       return `
         <button class="upgrade-option" data-upgrade="${quote.id}" data-material-ready="${quote.affordable ? 'true' : 'false'}" data-affordable="${enabled ? 'true' : 'false'}" ${enabled ? '' : 'disabled'}>
           <span>
-            <strong>${quote.label} · Lv.${quote.level}${quote.capped ? ' MAX' : ''}</strong>
+            <strong>${firstGuide ? ({ speed: '移动更快', bulletSize: '投射刃更宽、更有力' }[quote.id] ?? quote.label) : quote.label} · Lv.${quote.level}${quote.capped ? ' MAX' : ''}</strong>
             <small>${escapeHtml(quote.currentValue)}${quote.nextValue ? ` → ${escapeHtml(quote.nextValue)}` : ''}</small>
             <small class="source-hint">${escapeHtml(quote.sourceHint)}</small>
           </span>
@@ -443,14 +890,33 @@ export class UIController {
     }).join('');
 
     if (this.refs.upgradeWallet) {
-      this.refs.upgradeWallet.innerHTML = renderUpgradeWallet(quotes, weaponUpgrade?.forgeQuote);
+      this.updateMarkup(this.refs.upgradeWallet, renderUpgradeWallet(quotes, weaponUpgrade?.forgeQuote));
     }
     if (this.refs.upgradeDraftStatus) {
-      this.refs.upgradeDraftStatus.textContent = draftCharges > 0
+      this.refs.upgradeDraftStatus.textContent = firstGuide
+        ? '安全强化 · 下一波暂停等你。之后可按 U 手动打开。'
+        : draftCharges > 0
         ? `协议强化机会 ${draftCharges} 次 · 本轮从三项中选择一项`
         : '协议强化机会 0 次 · 清理下一关后刷新三项选择';
     }
-    this.refs.upgradeOptions.innerHTML = `${weaponCard}${regularOptions}`;
+    setValue(this.refs.firstUpgradeContinueBtn, 'hidden', !firstGuide);
+    setText(this.refs.firstUpgradeContinueBtn, draftCharges > 0 ? '稍后强化，继续第 2 关' : '带上强化，继续第 2 关');
+    this.updateMarkup(this.refs.upgradeOptions, `${weaponCard}${regularOptions}`, 'upgrade');
+  }
+
+  updateMarkup(container, markup, identityKey) {
+    if (!container || this.markupCache.get(container) === markup) return;
+    const active = this.modalFocus.doc.activeElement;
+    const hadFocus = active && container.contains?.(active);
+    const identity = hadFocus ? active.dataset?.[identityKey] : null;
+    container.innerHTML = markup;
+    // Cache authored markup: the browser normalizes boolean attributes on readback.
+    this.markupCache.set(container, markup);
+    if (!hadFocus) return;
+    const replacement = identity == null ? null : [...container.querySelectorAll('button')]
+      .find((button) => !button.disabled && button.dataset[identityKey] === identity);
+    if (replacement) replacement.focus({ preventScroll: true });
+    else this.modalFocus.focusInside();
   }
 
   updateArmory(armory) {
@@ -458,22 +924,22 @@ export class UIController {
       return;
     }
 
-    this.refs.armorySummary.innerHTML = `
+    this.updateMarkup(this.refs.armorySummary, `
       <span><strong>${armory.unlockedCount}/${armory.totalCount}</strong><small>已解锁</small></span>
       <span><strong>${armory.relics}</strong><small>遗物密钥</small></span>
       <span><strong>${armory.perfectDodges}</strong><small>完美闪避</small></span>
       <span><strong>${armory.buildHeat ?? 0}</strong><small>构筑热度</small></span>
       <span><strong>${armory.longTerm?.resonanceCores ?? 0}</strong><small>可分配共鸣核</small></span>
       <span><strong>${armory.rift.progress}/${armory.rift.requiredRelics}</strong><small>${escapeHtml(armory.rift.label)}</small></span>
-    `;
+    `);
 
-    this.refs.armoryWeapons.innerHTML = armory.weapons.map(renderArmoryWeapon).join('');
-    this.refs.armoryLeaderboard.innerHTML = armory.leaderboard.map(renderLeaderboardEntry).join('');
-    this.refs.armoryDiscoveries.innerHTML = armory.discoveries.length
+    this.updateMarkup(this.refs.armoryWeapons, armory.weapons.map(renderArmoryWeapon).join(''), 'resonanceWeapon');
+    this.updateMarkup(this.refs.armoryLeaderboard, armory.leaderboard.map(renderLeaderboardEntry).join(''), 'buildCode');
+    this.updateMarkup(this.refs.armoryDiscoveries, armory.discoveries.length
       ? armory.discoveries.slice(-4).reverse().map((entry) => `
         <p><strong>Lv.${entry.level}</strong>${escapeHtml(entry.discovery)}</p>
       `).join('')
-      : '<p>暂无隐藏信号。</p>';
+      : '<p>暂无隐藏信号。</p>');
   }
 
   updateDiagnostics(snapshot, fps) {
@@ -662,7 +1128,7 @@ function renderLeaderboardEntry(entry, index) {
 }
 
 function renderStartLeaderboardEntry(entry, index, board = 'all_time') {
-  const modeLabel = entry.mode === 'survival' ? '生存' : '普通';
+  const modeLabel = entry.mode === 'survival' ? '生存' : '战役';
   const displayScore = board === 'weekly' ? entry.rankScore ?? entry.score : entry.score;
   const buildCode = entry.buildCode
     ? `<button class="build-code" type="button" data-build-code="${escapeHtml(entry.buildCode)}" title="复制构筑码">${escapeHtml(entry.buildCode)}</button>`
@@ -764,6 +1230,14 @@ function getEvolutionLine(weapon) {
   }
 
   return `本次满级进化：${weapon.evolution.name}`;
+}
+
+function setValue(target, key, value) {
+  if (target && target[key] !== value) target[key] = value;
+}
+
+function setText(target, value) {
+  setValue(target, 'textContent', String(value));
 }
 
 function escapeHtml(value) {

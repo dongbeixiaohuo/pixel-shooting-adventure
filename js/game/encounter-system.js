@@ -1,4 +1,3 @@
-import { randomBetween } from '../core/math.js';
 import { ENEMY_TYPES, THEMES, WORLD } from './world-data.js';
 import { buildEnemyTypePlan, getBossSpec, getEncounterRecipe, getEnemyRole } from './encounter-grammar.js';
 import { createHostileVisual } from './hostile-visual-system.js';
@@ -53,7 +52,7 @@ export function pickEnemyType(level) {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
-export function createEnemy(typeId, { level, index, theme, encounterRule = null }) {
+export function createEnemy(typeId, { level, index, theme, encounterRule = null, random = Math.random }) {
   const base = ENEMY_TYPES[typeId];
   if (!base) {
     throw new Error(`Unknown enemy type: ${typeId}`);
@@ -68,8 +67,8 @@ export function createEnemy(typeId, { level, index, theme, encounterRule = null 
   const maxHealth = Math.round(base.health * scale * rule.healthMultiplier);
   const laneY = encounterRule === 'gravity_lanes'
     ? 78 + (index % 5) * 102
-    : randomBetween(70, WORLD.height - 70);
-  const x = randomBetween(WORLD.width + 30, WORLD.width + 300) + index * 12;
+    : 70 + random() * (WORLD.height - 140);
+  const x = WORLD.width + 30 + random() * 270 + index * 12;
   const y = laneY;
 
   return {
@@ -106,13 +105,13 @@ export function createEnemy(typeId, { level, index, theme, encounterRule = null 
     splitChildren: base.splitChildren ?? 0,
     splitGeneration: 0,
     telegraph: null,
-    fireCooldownMs: randomBetween(900, 2200) * rule.fireCooldownMultiplier,
-    specialCooldownMs: randomBetween(1400, 3600),
-    familyCooldownMs: 1500 + index * 130 + randomBetween(0, 900),
+    fireCooldownMs: (900 + random() * 1300) * rule.fireCooldownMultiplier,
+    specialCooldownMs: 1400 + random() * 2200,
+    familyCooldownMs: 1500 + index * 130 + random() * 900,
     familyAbilityEnabled: Boolean(base.familyMechanic) && index % 6 === 0,
     familyTelegraphs: [],
     familyMemory: [],
-    phase: Math.random() * Math.PI * 2,
+    phase: random() * Math.PI * 2,
     facingX: -1,
     visual: createHostileVisual(x, y),
     encounterRule

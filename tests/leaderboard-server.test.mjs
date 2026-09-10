@@ -49,6 +49,27 @@ test('game server serves only public game files and sends nosniff headers', asyn
   }
 });
 
+test('game server serves native demo video and captions with their correct media types', async (t) => {
+  const { createGameServer } = await import(serverModuleUrl);
+  const tempDirectory = mkdtempSync(join(tmpdir(), 'prism-demo-media-'));
+  t.after(() => rmSync(tempDirectory, { recursive: true, force: true }));
+  const server = createGameServer({
+    dataFile: join(tempDirectory, 'leaderboard.json'),
+    rootDir: fileURLToPath(new URL('..', import.meta.url))
+  });
+  const baseUrl = await listen(server);
+  t.after(() => server.close());
+  for (const [extension, contentType] of [
+    ['mp4', 'video/mp4'], ['webm', 'video/webm'], ['vtt', 'text/vtt; charset=utf-8']
+  ]) {
+    const response = await fetch(`${baseUrl}/assets/entry/time-control-demo.${extension}`);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), contentType, extension);
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+    assert.ok((await response.arrayBuffer()).byteLength > 0);
+  }
+});
+
 test('game server accepts only same-origin JSON posts', async (t) => {
   const { createGameServer } = await import(serverModuleUrl);
   const tempDirectory = mkdtempSync(join(tmpdir(), 'prism-json-origin-'));
@@ -83,7 +104,7 @@ test('game server accepts only same-origin JSON posts', async (t) => {
       'content-type': 'application/json',
       origin: baseUrl
     },
-    body: JSON.stringify({ mode: 'normal', deviceId: 'same-origin-device' })
+    body: JSON.stringify({ mode: 'normal', ruleVersion: 'ranked-v2', deviceId: 'same-origin-device' })
   });
   assert.equal(sameOrigin.status, 201);
 });
@@ -129,6 +150,35 @@ test('game server recovers after a transient persistence failure', async (t) => 
   const second = await startRunResponse(baseUrl, 'normal', 'write-retry-device');
   assert.equal(second.status, 201);
   assert.equal(existsSync(dataFile), true);
+});
+
+test('unexpected storage failures are observable without logging player or filesystem details', async (t) => {
+  const { createGameServer } = await import(serverModuleUrl);
+  const tempDirectory = mkdtempSync(join(tmpdir(), 'prism-error-observation-'));
+  const dataFile = join(tempDirectory, 'leaderboard.json');
+  mkdirSync(`${dataFile}.tmp`);
+  t.after(() => rmSync(tempDirectory, { recursive: true, force: true }));
+  const records = [];
+  const logger = { error: (...args) => records.push(args) };
+  const server = createGameServer({ dataFile, logger });
+  const baseUrl = await listen(server);
+  t.after(() => server.close());
+  const response = await startRunResponse(baseUrl, 'normal', 'private-device-id');
+  assert.equal(response.status, 500);
+  assert.equal(records.length, 1);
+  assert.equal(records[0][0], 'game_request_failed');
+  assert.equal(typeof records[0][1].code, 'string');
+  assert.notEqual(records[0][1].code, 'UNKNOWN');
+  assert.deepEqual(Object.keys(records[0][1]).sort(), ['code', 'syscall']);
+  assert.doesNotMatch(JSON.stringify(records), /private-device-id|leaderboard\.json|prism-error-observation/);
+  assert.equal((await response.json()).error, '服务器暂时无法处理请求。');
+  const badRequest = await fetch(`${baseUrl}/api/runs`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{}' });
+  assert.equal(badRequest.status, 415);
+  assert.equal(records.length, 1, 'expected client errors do not pollute the unexpected-error log');
+  logger.error = () => { throw new Error('log sink unavailable'); };
+  const stillResponds = await startRunResponse(baseUrl, 'normal', 'second-private-device');
+  assert.equal(stillResponds.status, 500);
+  assert.equal((await stillResponds.json()).error, '服务器暂时无法处理请求。');
 });
 
 test('game server retries loading after a transient read failure', async (t) => {
@@ -246,8 +296,9 @@ test('shared leaderboard accepts multiple players and survives a server restart'
   const shared = await getLeaderboard(firstUrl, 'weekly');
   assert.equal(shared.board, 'weekly');
   assert.match(shared.challenge.id, /^WEEKLY-\d{4}-\d{2}-\d{2}$/);
-  assert.deepEqual(shared.entries.map((entry) => entry.name), ['夜航者', '时零']);
-  assert.deepEqual(shared.entries.map((entry) => entry.score), [2600, 1800]);
+  assert.deepEqual(shared.entries.map((entry) => entry.name), ['时零']);
+  assert.deepEqual(shared.entries.map((entry) => entry.score), [1800]);
+  assert.deepEqual((await getLeaderboard(firstUrl, 'weekly', { mode: 'survival' })).entries.map((entry) => entry.name), ['夜航者']);
 
   await close(firstServer);
   const restartedServer = createGameServer({
@@ -259,7 +310,8 @@ test('shared leaderboard accepts multiple players and survives a server restart'
   t.after(() => restartedServer.close());
 
   const persisted = await getLeaderboard(restartedUrl, 'all_time');
-  assert.deepEqual(persisted.entries.map((entry) => entry.name), ['夜航者', '时零']);
+  assert.deepEqual(persisted.entries.map((entry) => entry.name), ['时零']);
+  assert.deepEqual((await getLeaderboard(restartedUrl, 'all_time', { mode: 'survival' })).entries.map((entry) => entry.name), ['夜航者']);
 });
 
 test('shared leaderboard keeps only the top ten valid scores', async (t) => {
@@ -314,7 +366,7 @@ test('submission outside the visible top ten returns a null rank', async (t) => 
   assert.equal(result.rank, null);
 });
 
-test('public leaderboard rejects unsigned, premature, and replayed submissions', async (t) => {
+test('public leaderboard rejects unsigned, premature, and altered submissions but returns an identical retry', async (t) => {
   const { createGameServer } = await import(serverModuleUrl);
   const tempDirectory = mkdtempSync(join(tmpdir(), 'prism-ticketed-board-'));
   t.after(() => rmSync(tempDirectory, { recursive: true, force: true }));
@@ -329,6 +381,7 @@ test('public leaderboard rejects unsigned, premature, and replayed submissions',
 
   const payload = {
     name: '验收猎手',
+    ruleVersion: 'ranked-v2',
     score: 4200,
     level: 8,
     mode: 'normal',
@@ -360,7 +413,71 @@ test('public leaderboard rejects unsigned, premature, and replayed submissions',
     runId: ticket.runId,
     challengeId: ticket.challengeId
   });
-  assert.equal(replay.status, 409);
+  assert.equal(replay.status, 201);
+  const first = await accepted.json();
+  const repeated = await replay.json();
+  assert.deepEqual(repeated.entry, first.entry);
+  assert.equal(repeated.replayed, true);
+  const altered = await postJson(`${baseUrl}/api/leaderboard`, {
+    ...payload, score: payload.score + 1, runId: ticket.runId, challengeId: ticket.challengeId
+  });
+  assert.equal(altered.status, 409);
+});
+
+test('a failed score write does not consume its ticket or expose a non-durable score', async (t) => {
+  const { createGameServer } = await import(serverModuleUrl);
+  const tempDirectory = mkdtempSync(join(tmpdir(), 'prism-score-write-retry-'));
+  const dataFile = join(tempDirectory, 'leaderboard.json');
+  t.after(() => rmSync(tempDirectory, { recursive: true, force: true }));
+  let now = Date.UTC(2026, 7, 8);
+  const server = createGameServer({ dataFile, now: () => now });
+  const baseUrl = await listen(server);
+  t.after(() => server.close());
+  const ticket = await startRun(baseUrl, 'normal', 'write-retry-score');
+  const payload = { ...scorePayload('写入重试', 800), ...ticket };
+  now += 20_000;
+  mkdirSync(`${dataFile}.tmp`);
+  assert.equal((await postJson(`${baseUrl}/api/leaderboard`, payload)).status, 500);
+  assert.equal((await getLeaderboard(baseUrl)).entries.length, 0);
+  assert.equal(JSON.parse(readFileSync(dataFile, 'utf8')).tickets[0].usedAt, null);
+  rmSync(`${dataFile}.tmp`, { recursive: true });
+  const retried = await postJson(`${baseUrl}/api/leaderboard`, payload);
+  assert.equal(retried.status, 201);
+  assert.equal((await getLeaderboard(baseUrl)).entries.length, 1);
+  await close(server);
+  const restarted = createGameServer({ dataFile, now: () => now });
+  const restartedUrl = await listen(restarted);
+  t.after(() => restarted.close());
+  // New starts must not discard a used ticket's receipt or its rate-limit history.
+  await startRun(restartedUrl, 'normal', 'next-player');
+  now += 30_000;
+  const replay = await postJson(`${restartedUrl}/api/leaderboard`, payload);
+  assert.equal(replay.status, 201);
+  assert.deepEqual((await replay.json()).entry, (await retried.json()).entry);
+});
+
+test('file leaderboard serializes same-ticket submissions and refuses concurrent changes', async (t) => {
+  const { createGameServer } = await import(serverModuleUrl);
+  const tempDirectory = mkdtempSync(join(tmpdir(), 'prism-score-race-'));
+  t.after(() => rmSync(tempDirectory, { recursive: true, force: true }));
+  let now = Date.UTC(2026, 7, 8);
+  const server = createGameServer({ dataFile: join(tempDirectory, 'leaderboard.json'), now: () => now });
+  const baseUrl = await listen(server);
+  t.after(() => server.close());
+  const ticket = await startRun(baseUrl, 'normal', 'concurrent-score');
+  const payload = { ...scorePayload('并发重试', 800), ...ticket };
+  now += 20_000;
+  const responses = await Promise.all(Array.from({ length: 4 }, () => postJson(`${baseUrl}/api/leaderboard`, payload)));
+  assert.deepEqual(responses.map((response) => response.status), [201, 201, 201, 201]);
+  const results = await Promise.all(responses.map((response) => response.json()));
+  assert.equal(new Set(results.map((result) => result.entry.id)).size, 1);
+  assert.equal((await getLeaderboard(baseUrl)).entries.length, 1);
+  const next = await startRun(baseUrl, 'normal', 'concurrent-altered');
+  now += 20_000;
+  const changed = await Promise.all([800, 801].map((score) => postJson(`${baseUrl}/api/leaderboard`, {
+    ...scorePayload('修改重试', score), ...next
+  })));
+  assert.deepEqual(changed.map((response) => response.status).sort(), [201, 409]);
 });
 
 test('weekly board rotates while all-time board retains prior challenge scores', async (t) => {
@@ -395,7 +512,8 @@ async function submitScore(baseUrl, payload, advanceClock = () => {}) {
     body: JSON.stringify({
       ...payload,
       runId: ticket.runId,
-      challengeId: ticket.challengeId
+      challengeId: ticket.challengeId,
+      ruleVersion: ticket.ruleVersion
     })
   });
   assert.equal(response.status, 201);
@@ -412,7 +530,7 @@ function startRunResponse(baseUrl, mode, deviceId) {
   return fetch(`${baseUrl}/api/runs`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ mode, deviceId })
+    body: JSON.stringify({ mode, ruleVersion: 'ranked-v2', deviceId })
   });
 }
 
@@ -424,8 +542,8 @@ async function postJson(url, payload) {
   });
 }
 
-async function getLeaderboard(baseUrl, board = 'weekly') {
-  const response = await fetch(`${baseUrl}/api/leaderboard?board=${board}`);
+async function getLeaderboard(baseUrl, board = 'weekly', selection = {}) {
+  const response = await fetch(`${baseUrl}/api/leaderboard?${new URLSearchParams({ board, ...selection })}`);
   assert.equal(response.status, 200);
   return response.json();
 }
@@ -441,6 +559,35 @@ function scorePayload(name, score) {
     build: `${name}构筑`
   };
 }
+
+test('file API preserves legacy scores and tickets without merging them into the current board', async (t) => {
+  const { createGameServer } = await import(serverModuleUrl);
+  const { getWeeklyChallenge } = await import('../js/shared/leaderboard-rules.js');
+  const tempDirectory = mkdtempSync(join(tmpdir(), 'prism-partitions-'));
+  t.after(() => rmSync(tempDirectory, { recursive: true, force: true }));
+  const dataFile = join(tempDirectory, 'leaderboard.json');
+  let now = Date.UTC(2026, 8, 6);
+  const challengeId = getWeeklyChallenge(now).id;
+  const old = { runId: 'old-run', mode: 'normal', challengeId, issuedAt: now - 10000, expiresAt: now + 60000, usedAt: null };
+  writeFileSync(dataFile, JSON.stringify({ version: 2, entries: [{ id: 'old-high', ...scorePayload('旧榜高分', 9999), createdAt: now }], tickets: [old] }));
+  const server = createGameServer({ dataFile, now: () => now });
+  const baseUrl = await listen(server);
+  t.after(() => server.close());
+  const legacySubmit = await postJson(`${baseUrl}/api/leaderboard`, { ...old, ...scorePayload('旧赛程', 500) });
+  assert.equal(legacySubmit.status, 201);
+  assert.equal((await legacySubmit.json()).ruleVersion, 'legacy-v1');
+  await submitScore(baseUrl, scorePayload('新战役', 100), () => { now += 6000; });
+  const current = await getLeaderboard(baseUrl, 'all_time');
+  assert.equal(current.mode, 'normal');
+  assert.equal(current.ruleVersion, 'ranked-v2');
+  assert.deepEqual(current.entries.map((e) => e.name), ['新战役']);
+  const legacy = await getLeaderboard(baseUrl, 'all_time', { ruleVersion: 'legacy-v1' });
+  assert.deepEqual(legacy.entries.map((e) => e.name), ['旧榜高分', '旧赛程']);
+  assert.equal((await postJson(`${baseUrl}/api/runs`, { mode: 'normal' })).status, 400);
+  assert.equal((await fetch(`${baseUrl}/api/leaderboard?ruleVersion=unknown`)).status, 400);
+  const persisted = JSON.parse(readFileSync(dataFile, 'utf8'));
+  assert.ok(persisted.entries.some((e) => e.name === '旧榜高分' && e.ruleVersion === 'legacy-v1'));
+});
 
 function listen(server) {
   return new Promise((resolve, reject) => {
