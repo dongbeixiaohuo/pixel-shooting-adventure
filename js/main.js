@@ -30,8 +30,17 @@ game.mobileControls = new MobileControls(document.getElementById('mobileControls
   onCancel: () => game.cancelAttack()
 });
 const dailyChallenge = createDailyChallengeActions({ game, ui });
+window.addEventListener('keydown', event => {
+  if (event.code === 'F8' && !event.repeat && !event.isComposing
+    && !event.target?.closest?.('input, textarea, select, [contenteditable="true"]')) {
+    event.preventDefault(); game.openTestConsole();
+  }
+});
 
 ui.bind({
+  openTestConsole: () => game.openTestConsole(),
+  closeTestConsole: () => game.closeTestConsole(),
+  submitTestCode: value => game.submitTestCode(value),
   activateAudio: () => game.activateAudio(),
   start: (mode, playerName, options) => mode === 'normal' ? game.startCampaign(playerName, options) : game.start(mode, playerName),
   continueCampaign: () => game.resumeSavedCampaign(),

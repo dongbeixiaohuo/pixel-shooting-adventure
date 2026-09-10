@@ -23,6 +23,25 @@ function mountUi(t) {
   return { ui: new UIController(), elements };
 }
 
+test('short-run results name the current mode and offer a direct full campaign start', t => {
+  const { ui, elements } = mountUi(t);
+  const { engine } = makeQuickEngine();
+  ui.bind({ start: (mode, name, options) => engine.startCampaign(name, options) });
+  assert.ok(elements.has('gameOverCampaignBtn'));
+  for (const victory of [true, false]) {
+    engine.start('quick'); engine.finishQuickRun(victory);
+    ui.showGameOver(true, '短局结束', '结果', engine.getResultFeedback(victory));
+    assert.equal(elements.get('gameOverCampaignBtn').hidden, false);
+    assert.equal(elements.get('gameOverRestartBtn').textContent, '再玩一局短局');
+  }
+  elements.get('gameOverCampaignBtn').handlers.get('click')();
+  assert.equal(engine.mode, 'normal');
+  assert.equal(engine.quickRun, null);
+  assert.equal(engine.level, 1);
+  ui.showGameOver(true, '战役结束', '结果', engine.getResultFeedback());
+  assert.equal(elements.get('gameOverCampaignBtn').hidden, true);
+});
+
 test('anonymous feedback is optional, native, closed by default and after both main result actions', t => {
   const { ui, elements } = mountUi(t);
   assert.ok(elements.has('experienceConsent'), 'an explicit labelled opt-in control is required');

@@ -6,6 +6,11 @@ import { WORLD } from './world-data.js';
 const resolvingPlayerProjectiles = new WeakSet();
 
 export function applyPlayerDamage({ player, progression, amount }) {
+  if (player.godMode) {
+    const feedback = !(player.godFeedbackMs > 0);
+    if (feedback) player.godFeedbackMs = 420;
+    return { result: 'protected', feedback };
+  }
   if (player.invulnerableMs > 0) {
     return { result: 'ignored' };
   }
@@ -208,12 +213,12 @@ export function resolvePlayerProjectileHits(options) {
         if (enemy.health <= 0) {
           removeDefeatedEnemy(enemy, enemies, onEnemyDefeated, bullet);
         }
-        break;
+        if (!bullet.hitAllTargets) break;
       }
 
       if (isDefeatedBoss(boss)) bossDefeated = true;
       if (
-        !hit &&
+        (!hit || bullet.hitAllTargets) &&
         !bossDefeated &&
         isLiveBoss(boss) &&
         (!bullet.targetOnly || bullet.targetOnly === boss) &&
@@ -879,7 +884,7 @@ function isPerfectDodge({ player, projectile, movementDistance }) {
 function notifyDamageOutcome(outcome, { player, onDamage, onShielded, source }) {
   if (outcome.result === 'shielded') {
     onShielded?.(player, outcome);
-  } else if (outcome.result === 'damaged' || outcome.result === 'dead') {
+  } else if (outcome.result === 'damaged' || outcome.result === 'dead' || (outcome.result === 'protected' && outcome.feedback)) {
     onDamage?.(player, outcome, source);
   }
 }

@@ -16,6 +16,22 @@ const batch = (events) => ({ version: 1, participantId: P, events });
 const rows = (events, participantId = P) => events.map((event) => ({ participantId, event }));
 const bad = (fn) => assert.throws(fn, (error) => error?.statusCode === 400);
 
+test('test markers exclude the entire participant visit regardless of arrival order, never another visit', () => {
+  const events = [visit(), event('run_start', { runId: R, mode: 'quick', ruleVersion: 'quick-v1' }),
+    event('run_end', { runId: R, outcome: 'victory', stage: 4 }), event('test_visit', {})];
+  const normal = visit();
+  normal.visitId = R2;
+  const anotherParticipant = visit();
+  const input = [...rows(events), ...rows([normal]), ...rows([anotherParticipant], R)];
+  const summary = summarizeExperience(input, { asOfDay: '2026-09-09' });
+  assert.equal(summary.sample.excludedTestVisits, 1);
+  assert.equal(summary.sample.orphanEvents, 0);
+  assert.deepEqual(summary.startRate, { numerator: 0, denominator: 2, rate: 0 });
+  assert.deepEqual(summary.partitions, []);
+  assert.deepEqual(summarizeExperience([...input].reverse(), { asOfDay: '2026-09-09' }), summary);
+  bad(() => normalizeExperienceBatch(batch([event('test_visit', { score: 100 })]), { now }));
+});
+
 test('normalizes a strict deep-copied v1 batch', () => {
   const input = batch([visit(), event('ready', { ms: 30 }), event('run_start', { runId: R, mode: 'quick', ruleVersion: 'quick-v1' })]);
   const normalized = normalizeExperienceBatch(input, { now });

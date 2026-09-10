@@ -6,6 +6,7 @@ import { makeQuickEngine } from './helpers/quick-play-harness.mjs';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const panels = {
+  testConsole: ['testCodeInput', 'testCodeSubmit', 'closeTestConsole'],
   menu: ['startQuickBtn', 'startNormalBtn'], pauseMenu: ['resumeBtn', 'quitBtn'],
   gameOverMenu: ['gameOverRestartBtn', 'gameOverQuitBtn'], upgradePanel: ['closeUpgradeBtn'],
   armoryPanel: ['closeArmoryBtn'], finalePanel: ['enterHiddenTrialBtn', 'finaleReturnBtn'],
@@ -55,6 +56,7 @@ test('every modal has dialog semantics and an accessible name in the actual page
 test('all modal entry points move focus inside and prevent background interaction', (t) => {
   const { ui, doc, elements } = mount(t);
   for (const [method, id, args] of [
+    ['showTestConsole', 'testConsole', [{}]],
     ['showMenu', 'menu', []], ['showPause', 'pauseMenu', []], ['showGameOver', 'gameOverMenu', []],
     ['showUpgrade', 'upgradePanel', []], ['showArmory', 'armoryPanel', []],
     ['showFinale', 'finalePanel', [{ outcome: 'hidden' }]], ['showQuickChoice', 'quickChoicePanel', []]

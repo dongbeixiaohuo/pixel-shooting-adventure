@@ -8,6 +8,53 @@ const module = await import('../js/game/experience-client.js').catch(error => {
 const KEY = 'prism-era-experience-v1';
 const DAY = Date.parse('2026-09-08T12:00:00Z');
 
+test('test visits send only a minimal exclusion marker, suppress gameplay and confirm delivery truthfully', async () => {
+  const { client, requests } = setup();
+  await client.setConsent(true); client.startRun('normal', 0); await client.flush();
+  assert.equal(typeof client.excludeTestVisit, 'function');
+  client.excludeTestVisit(); client.excludeTestVisit();
+  assert.equal(client.getView().testExclusion, 'pending');
+  client.startRun('quick', 0); client.markFirstInput(300); client.endRun('victory', 4, 70000);
+  await client.flush();
+  assert.equal(client.getView().testExclusion, 'confirmed');
+  const last = JSON.parse(requests.at(-1).body).events;
+  assert.equal(last.length, 1);
+  assert.equal(last[0].type, 'test_visit');
+  assert.deepEqual(last[0].data, {});
+  assert.equal(client.run, null);
+});
+
+test('test exclusion keeps default-off truly off and does not create an identity', async () => {
+  const { client, requests, writes } = setup();
+  assert.equal(typeof client.excludeTestVisit, 'function');
+  client.excludeTestVisit(); client.startRun('quick', 0); await client.flush();
+  assert.deepEqual(requests, []); assert.deepEqual(writes, []);
+  assert.equal(await client.setConsent(true), false);
+  assert.deepEqual(requests, []);
+});
+
+test('test activation during a pending availability check prevents late identity creation', async () => {
+  let resolveCheck;
+  const { client, writes } = setup({ fetchImpl: () => new Promise(resolve => { resolveCheck = resolve; }) });
+  const pending = client.setConsent(true);
+  client.excludeTestVisit();
+  resolveCheck(new Response('{"enabled":true,"version":1}'));
+  assert.equal(await pending, false);
+  assert.deepEqual(writes, []);
+  assert.equal(client.getView().consented, false);
+  assert.equal(client.getView().queued, 0);
+});
+
+test('failed test exclusion remains explicitly unconfirmed until a matching receipt', async () => {
+  const { client } = setup({ fetchImpl: async (_url, init) => new Response(JSON.stringify(
+    init.method === 'GET' ? { enabled: true, version: 1 } : { accepted: [] })) });
+  await client.setConsent(true);
+  assert.equal(typeof client.excludeTestVisit, 'function');
+  client.excludeTestVisit();
+  await client.flush();
+  assert.equal(client.getView().testExclusion, 'unconfirmed');
+});
+
 function setup(options = {}) {
   assert.equal(typeof module.ExperienceClient, 'function', 'ExperienceClient must implement the consent-gated pipeline');
   const values = new Map();

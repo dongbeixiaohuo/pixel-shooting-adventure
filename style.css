@@ -351,6 +351,20 @@ button:disabled {
   pointer-events: auto;
 }
 
+.test-console { z-index: 80; }
+.test-console .panel { max-height: min(92dvh, 680px); overflow-y: auto; }
+#testCodeForm { display: grid; gap: 12px; text-align: left; }
+#testCodeInput { width: 100%; min-height: 48px; padding: 10px 12px; color: #ecfaff; background: #081522;
+  border: 1px solid #71adbb; font: 600 1.15rem monospace; letter-spacing: 0.12em; }
+#testCodeSubmit { background: #00efa2; color: #031711; }
+#testCodeSubmit:disabled { background: #1c403d; color: #a3cbc7; }
+.test-console-modes { color: #a0f8ff; font-size: 1rem; line-height: 1.6; }
+.test-mode-badge { flex: 1 0 100%;
+  max-width: 100%; margin: 0; padding: 5px 9px;
+  color: #f5deae; background: rgba(6, 15, 27, 0.92); border: 1px solid #ba9860;
+  font-size: 0.875rem; line-height: 1.4; pointer-events: none; }
+@media (max-width: 600px) { .test-mode-badge { font-size: 0.75rem; } }
+
 .hud-group {
   display: flex;
   flex-wrap: wrap;
@@ -1141,7 +1155,8 @@ h2 {
 }
 
 /* Short play keeps the combat canvas and existing long-mode UI, with less noise. */
-.quick-start {
+.start-modes { display: grid; gap: 10px; }
+.quick-start, .campaign-start {
   width: 100%;
   min-height: 86px;
   display: grid;
@@ -1150,7 +1165,9 @@ h2 {
   font-size: 22px;
 }
 
-.quick-start span { font-size: 14px; font-weight: 400; }
+.quick-start span, .campaign-start span { font-size: 14px; font-weight: 400; }
+.campaign-start { color: #dbfaff; border-color: #5ee7ff; background: #112936; font-size: 20px; }
+@media (min-width: 600px) { .start-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .quick-entry-note, .quick-best { color: #bdd6cd; font-size: 12px; line-height: 1.65; }
 .quick-best { color: var(--yellow); }
 .quick-settings { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }

@@ -19,6 +19,7 @@ export function writeCampaignSave(storage, point, expectedRaw) {
   // Protect sequential stale-tab writes. localStorage is not a cross-tab transaction.
   if (previous.raw !== expectedRaw) return { ...previous, error: 'conflict' };
   const checkpoint = point === null ? null : normalizeCampaignCheckpoint(point);
+  if (checkpoint?.testOnly) return { ...previous, error: 'test-checkpoint' };
   if (point !== null && !checkpoint) return { ...previous, error: 'invalid-checkpoint' };
   const raw = JSON.stringify(checkpoint);
   try {

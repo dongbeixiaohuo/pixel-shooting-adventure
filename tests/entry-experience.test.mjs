@@ -6,6 +6,14 @@ const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const liveOrigin = 'https://prism-era-time-hunter.bloodsmickey.chatgpt.site';
 const meta = (key) => html.match(new RegExp(`<meta (?:name|property)="${key}" content="([^"]+)"`))?.[1];
 
+test('full campaign and short play are distinct visible entry choices before the demo or collapsed options', () => {
+  const opening = html.slice(html.indexOf('class="menu-copy"'), html.indexOf('<figure class="entry-demo"'));
+  assert.match(opening, /id="startQuickBtn"[^>]*>轻松短局/);
+  assert.match(opening, /id="startNormalBtn"[^>]*>开始完整战役/);
+  assert.match(opening, /55 关/);
+  assert.equal([...html.matchAll(/id="startNormalBtn"/g)].length, 1, 'reuse the existing start action');
+});
+
 test('initial HTML disables game controls until bindings are ready, with a native reload fallback', () => {
   const controls = html.match(/<fieldset\b[^>]*id="entryControls"[^>]*>[\s\S]*?<\/fieldset>/)?.[0];
   assert.ok(controls, 'early visitors must not see a falsely actionable start button');

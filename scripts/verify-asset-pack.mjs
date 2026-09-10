@@ -14,6 +14,16 @@ const reveals = (await readdir(join(ROOT, 'assets', 'reveals'))).filter((name) =
 const audioManifest = await readJson('assets/audio/manifest.json');
 const backgroundManifest = await readJson('assets/backgrounds/manifest.json');
 const backgroundPaletteLimit = backgroundManifest.pixelArt?.paletteLimit;
+const finalCrown = PNG.sync.read(await readFile(join(ROOT, 'assets/sprites/final-crown-atlas.png')));
+assertCount('crown atlas width', finalCrown.width, 1024);
+assertCount('crown atlas height', finalCrown.height, 1024);
+const crownSolid = [0, 0, 0, 0];
+for (let y = 0; y < 1024; y++) for (let x = 0; x < 1024; x++) {
+  if (finalCrown.data[(y * 1024 + x) * 4 + 3] > 0) crownSolid[(y >= 512 ? 2 : 0) + (x >= 512 ? 1 : 0)]++;
+}
+if (crownSolid.some(count => count < 1000 || count > 512 * 512 * 0.75)) {
+  throw new Error('crown atlas must contain four nonempty sprites with transparent padding');
+}
 
 assertCount('player frames', Object.keys(playerAtlas.frames).length, 75);
 assertCount('weapon icons', Object.keys(iconAtlas.frames).length, 15);
@@ -135,7 +145,8 @@ console.log(JSON.stringify({
   backgroundPaletteLimit,
   gptBackgroundMasters,
   characterAtlases: CHARACTER_ATLAS_JOBS.length,
-  characterFrames
+  characterFrames,
+  finalCrownSprites: crownSolid.length
 }, null, 2));
 
 async function readJson(path) {

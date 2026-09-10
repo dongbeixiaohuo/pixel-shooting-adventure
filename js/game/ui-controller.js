@@ -21,6 +21,8 @@ export class UIController {
 
   cacheRefs() {
     const ids = [
+      'menuTestCodeBtn', 'pauseTestCodeBtn', 'testConsole', 'testCodeForm', 'testCodeInput', 'testCodeSubmit',
+      'testCodeStatus', 'closeTestConsole', 'testConsoleModes', 'testModeBadge', 'menuTestModeStatus',
       'menu',
       'gameShell',
       'gameCanvas',
@@ -28,6 +30,7 @@ export class UIController {
       'continueCampaignBtn', 'campaignSaveStatus', 'pauseCampaignSaveStatus',
       'retryCampaignSaveBtn', 'menuRetryCampaignSaveBtn', 'restartBtn',
       'startQuickBtn',
+      'gameOverCampaignBtn',
       'entryControls', 'startupStatus',
       'entryDemo', 'entryDemoStatus',
       'quickBest',
@@ -153,11 +156,25 @@ export class UIController {
 
   bind(actions) {
     this.modalDismiss = {
+      testConsole: actions.closeTestConsole,
       pauseMenu: actions.resume, upgradePanel: actions.closeUpgrade, armoryPanel: actions.closeArmory,
       gameOverMenu: actions.quit, finalePanel: actions.finishFinale,
       lootRevealPanel: () => { this.dismissLootReveal(); actions.dismissLootReveal?.(); }
     };
     this.refs.startQuickBtn?.addEventListener('click', () => this.requestStart('quick', actions.start));
+    for (const id of ['menuTestCodeBtn', 'pauseTestCodeBtn']) this.refs[id]?.addEventListener('click', actions.openTestConsole);
+    this.refs.closeTestConsole?.addEventListener('click', actions.closeTestConsole);
+    this.refs.testCodeInput?.addEventListener('compositionstart', () => { this.testCodeComposing = true; });
+    this.refs.testCodeInput?.addEventListener('compositionend', () => { this.testCodeComposing = false; });
+    this.refs.testCodeForm?.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && (event.repeat || event.isComposing || this.testCodeComposing)) event.preventDefault();
+    });
+    this.refs.testCodeForm?.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (this.testCodeComposing || this.refs.testCodeSubmit.disabled) return;
+      const accepted = await actions.submitTestCode?.(this.refs.testCodeInput.value);
+      if (accepted) this.refs.testCodeInput.value = '';
+    });
     this.refs.keepsakeSelect?.addEventListener('change', event => actions.selectKeepsake?.(event.currentTarget.value));
     this.refs.retryKeepsakesBtn?.addEventListener('click', () => actions.retryKeepsakes?.());
     this.refs.experienceConsent?.addEventListener('change', event => actions.setExperienceConsent?.(event.currentTarget.checked));
@@ -202,6 +219,7 @@ export class UIController {
     document.getElementById('restartBtn').addEventListener('click', actions.restart);
     document.getElementById('quitBtn').addEventListener('click', actions.quit);
     document.getElementById('gameOverRestartBtn').addEventListener('click', actions.restart);
+    this.refs.gameOverCampaignBtn?.addEventListener('click', () => this.requestStart('normal', actions.start));
     document.getElementById('gameOverQuitBtn')?.addEventListener('click', actions.quit);
     for (const prefix of ['result', 'menuResult']) {
       const form = this.refs[`${prefix}UploadForm`];
@@ -325,6 +343,23 @@ export class UIController {
     this.modalFocus.setVisible(this.refs.pauseMenu, visible, this.refs.resumeBtn, this.modalDismiss.pauseMenu);
   }
 
+  showTestConsole(visible, view) {
+    if (visible && this.refs.testConsole?.classList.contains('hidden')) {
+      this.refs.testCodeInput.value = '';
+      this.testCodeComposing = false;
+      this.updateTestConsole(view, '');
+    }
+    this.modalFocus.setVisible(this.refs.testConsole, visible, this.refs.testCodeInput, this.modalDismiss.testConsole);
+  }
+
+  updateTestConsole(view = {}, message = '') {
+    setText(this.refs.testConsoleModes, `无限生命：${view.god ? '开' : '关'}　终焉星冕：${view.crown ? '开' : '关'}`);
+    setValue(this.refs.testCodeSubmit, 'disabled', Boolean(view.loading));
+    setValue(this.refs.testCodeInput, 'readOnly', Boolean(view.loading));
+    setText(this.refs.testCodeStatus, message);
+    setText(this.refs.menuTestModeStatus, view.label ?? '');
+  }
+
   updateCampaignSave(view) {
     const focused = this.modalFocus.doc.activeElement;
     const saved = view.status === 'ready';
@@ -339,7 +374,7 @@ export class UIController {
     setValue(this.refs.continueCampaignBtn, 'disabled', !saved);
     setText(this.refs.continueCampaignBtn, saved ? `继续第 ${view.level} 关 · 非排名` : '继续本机战役 · 非排名');
     setValue(this.refs.pauseCampaignSaveStatus, 'hidden', !view.active);
-    setText(this.refs.pauseCampaignSaveStatus, failure || (view.completed
+    setText(this.refs.pauseCampaignSaveStatus, view.testOnly ? '测试局不写入或清除正常战役存档；关口重试仍是测试局。' : failure || (view.completed
       ? '战役完成，旧关口已清除。隐藏试炼暂不支持关闭网页后续玩。'
       : `第 ${view.level} 关关口已保存。关内新拾取、伤害与战斗进度不保存；续玩从关口开始，不参与排名。`));
     for (const id of ['retryCampaignSaveBtn', 'menuRetryCampaignSaveBtn']) {
@@ -362,7 +397,8 @@ export class UIController {
     setValue(this.refs.resultChallengePanel, 'hidden', !challenge);
     setText(this.refs.resultChallengeLabel, challenge ? `${challenge.day} · ${challenge.ruleVersion} · 同条件，不带永久加成` : '');
     setText(this.refs.gameOverRestartBtn, challenge ? '重试同一挑战' : feedback.checkpointLevel
-      ? `重试第 ${feedback.checkpointLevel} 关 · 非排名` : '再来一局');
+      ? `重试第 ${feedback.checkpointLevel} 关 · 非排名` : feedback.mode === 'quick' ? '再玩一局短局' : '再来一局');
+    setValue(this.refs.gameOverCampaignBtn, 'hidden', !visible || feedback.mode !== 'quick');
     if (stats) this.refs.finalStats.textContent = stats;
     if (this.refs.gameOverTitle) this.refs.gameOverTitle.textContent = title;
     setText(this.refs.resultRewardNotice, feedback.rewardNotice ?? '');
@@ -410,7 +446,11 @@ export class UIController {
       'privacy-blocked': '浏览器的隐私偏好已阻止统计，未开启采集。',
       expired: '匿名统计同意已到期或被隐私偏好阻止；需要重新选择，当前不再发送。'
     }[view.status] ?? '匿名统计未开启。';
-    setText(this.refs.experienceStatus, status + (view.dropped ? ' 本页队列曾满，部分事件未记录，不能作为完整样本。' : ''));
+    const exclusion = { off: '本页使用过测试模式，不采集试玩行为；统计偏好未改变。',
+      pending: '已停止本页试玩统计，正在发送测试排除标记；此前已发送数据尚不能确认排除。',
+      confirmed: '测试排除标记已确认，本次访问不计入试玩汇总；此前已发送数据未被删除。',
+      unconfirmed: '测试排除标记未获确认：此前已发送数据可能仍计入汇总，可重试。' }[view.testExclusion];
+    setText(this.refs.experienceStatus, (exclusion ?? status) + (view.dropped ? ' 本页队列曾满，部分事件未记录，不能作为完整样本。' : ''));
     setValue(this.refs.experienceRetryBtn, 'hidden', view.status !== 'failed');
     setValue(this.refs.experienceFeedbackForm, 'hidden', !view.canFeedback);
     setValue(this.refs.experienceUnderstoodField, 'hidden', !view.death);
@@ -706,11 +746,16 @@ export class UIController {
 
   updateHud(snapshot) {
     const quick = Boolean(snapshot.quickRun);
+    const testLabel = snapshot.testModes?.label ?? '';
+    setValue(this.refs.testModeBadge, 'hidden', !testLabel || snapshot.state === 'menu');
+    setText(this.refs.testModeBadge, testLabel);
+    setText(this.refs.menuTestModeStatus, testLabel);
     setValue(this.refs.gameShell.dataset, 'mode', snapshot.mode);
     setText(this.refs.levelCaption, quick ? '进度' : '等级');
     this.refs.quickProgress?.classList.toggle('hidden', !quick || snapshot.state !== 'playing');
     this.refs.rankedRunStatus?.classList.toggle('hidden', quick || snapshot.state !== 'playing');
     const rankMessage = {
+      test: '测试局 · 不保存成绩与成长，不参与排名',
       checkpoint: '检查点续玩 · 不参与本机或公网排名',
       pending: '公网领票中 · 不影响游玩', ready: `已获得本局票据 · ${snapshot.mode === 'survival' ? '生存' : '战役'}榜 · 当前规则 v2`,
       local: '公网暂不可用 · 本局仅尝试保存在本机', submitting: '正在提交公网成绩…', submitted: '成绩已提交公网榜单'
@@ -737,7 +782,7 @@ export class UIController {
     const healthRatio = Math.max(0, snapshot.player.health / snapshot.player.maxHealth);
     setText(this.refs.levelValue, snapshot.levelLabel ?? snapshot.level);
     setValue(this.refs.healthFill.style, 'width', `${Math.round(healthRatio * 100)}%`);
-    setText(this.refs.healthValue, `${Math.ceil(snapshot.player.health)}/${snapshot.player.maxHealth}`);
+    setText(this.refs.healthValue, snapshot.testModes?.god ? '∞' : `${Math.ceil(snapshot.player.health)}/${snapshot.player.maxHealth}`);
     setText(this.refs.normalGems, snapshot.gems.normal);
     setText(this.refs.ultimateGems, snapshot.gems.ultimate);
     setText(this.refs.advancedGems, snapshot.gems.advanced);

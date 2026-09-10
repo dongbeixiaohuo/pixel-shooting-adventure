@@ -36,6 +36,8 @@ import { getKeepsakesView, updateKeepsakes } from './keepsakes.js';
 import { captureCampaignCheckpoint, normalizeCampaignCheckpoint, restoreCampaignCheckpoint } from './campaign-checkpoint.js';
 import { readCampaignSave, writeCampaignSave } from './campaign-save.js';
 import { ActivePlayClock } from './active-play-clock.js';
+import { TestModes, parseTestCode, saveTestPreference } from './test-modes.js';
+import { FinalCrownSystem } from './final-crown-system.js';
 import { advanceTutorial, createTutorial, getTutorialView, skipTutorial, tutorialBlocksCombat } from './tutorial-system.js';
 import {
   CAMPAIGN_COMPLETION_SCORE_BONUS,
@@ -86,6 +88,9 @@ export class GameEngine {
     this.renderer = new Renderer(canvas);
     this.ui = ui;
     this.storage = options.storage ?? getDefaultStorage();
+    this.testModes = new TestModes();
+    this.testConsoleOpen = false;
+    this.loadCrownAssets = options.loadCrownAssets ?? (() => import('./final-crown-presentation.js').then(module => module.loadFinalCrownAssets()));
     this.leaderboardClient = options.leaderboardClient ?? null;
     this.experience = options.experienceClient ?? null;
     this.sharedLeaderboard = [];
@@ -146,6 +151,102 @@ export class GameEngine {
     requestAnimationFrame((time) => this.frame(time));
   }
 
+  openTestConsole() {
+    if (this.state !== 'menu' && (this.state !== 'playing' || this.upgradeOpen || this.armoryOpen
+      || this.lootRevealOpen || this.quickRun?.awaitingChoice || this.firstUpgradeGuideOpen)) return false;
+    if (this.state === 'playing') this.setPaused(true);
+    this.cancelAttack();
+    this.mobileControls?.releaseAll();
+    this.input.cancelAll?.();
+    this.testConsoleOpen = true;
+    this.ui.showTestConsole?.(true, this.testModes.getView());
+    return true;
+  }
+
+  closeTestConsole() {
+    this.testModes?.cancelActivation();
+    this.testConsoleOpen = false;
+    this.ui.showTestConsole?.(false);
+    this.input?.cancelAll?.();
+  }
+
+  async submitTestCode(value) {
+    if (!this.testConsoleOpen || this.testModes.loading) return false;
+    const flag = parseTestCode(value);
+    const report = message => this.ui.updateTestConsole?.(this.testModes.getView(), message);
+    if (!flag) { report('口令无效，请重试。'); return false; }
+    if (flag === 'crown' && !this.testModes.crown) {
+      const generation = ++this.testModes.generation;
+      this.testModes.loading = true;
+      report('正在唤醒星冕…');
+      try {
+        const assets = await this.loadCrownAssets();
+        if (generation !== this.testModes.generation || !this.testConsoleOpen) return false;
+        this.crownAssets = assets;
+      } catch {
+        if (generation !== this.testModes.generation) return false;
+        this.testModes.loading = false;
+        report('星冕素材加载失败，原武器未改变；可再次输入口令重试。');
+        return false;
+      }
+      this.testModes.loading = false;
+    }
+    this.testModes.toggle(flag);
+    this.syncTestModes();
+    report(`${flag === 'god' ? '无限生命' : '终焉星冕'}已${this.testModes[flag] ? '开启' : '关闭'}。${this.testModes.tainted ? '本局成绩与成长不保存。' : '设置仅用于下一局。'}`);
+    return true;
+  }
+
+  syncTestModes() {
+    if (this.player) {
+      if (this.testModes.crown !== Boolean(this.player.crownEquipped)) {
+        this.cancelAttack();
+        this.crownSystem?.clear(this.playerProjectiles);
+        this.crownAssets?.stop?.(this.audio);
+        if (this.testModes.crown) {
+          this.crownOriginalWeapon = this.activeWeaponId;
+          this.playerProjectiles.length = 0;
+          this.weaponEffects.clear();
+          this.weaponTriggers.clear();
+        } else if (this.crownOriginalWeapon) {
+          this.activeWeaponId = this.crownOriginalWeapon;
+          this.progression.weaponLevel = this.weaponLevels[this.activeWeaponId];
+        }
+        this.player.crownEquipped = this.testModes.crown;
+      }
+      if (this.testModes.god && !this.player.godMode) this.player.health = this.player.maxHealth;
+      this.player.godMode = this.testModes.god;
+      if (!this.testModes.god) this.player.godFeedbackMs = 0;
+      this.progression.health = this.player.health;
+    }
+    if (this.testModes.tainted) {
+      this.leaderboardRun = this.pendingLeaderboardRun = null;
+      this.leaderboardRunStatus = 'test';
+      this.experience?.excludeTestVisit?.();
+      this.ui.updateCampaignSave?.(this.getCampaignSaveView());
+    }
+  }
+
+  reloadNormalProgress() {
+    this.profile = readPersistentProfile(this.storage);
+    this.unlockedWeapons = [...this.profile.unlockedWeapons];
+    this.hiddenRift = { ...this.profile.hiddenRift };
+    this.hiddenDiscoveries = this.profile.discoveries.map(entry => ({ ...entry }));
+    this.memoryFragments = this.profile.memoryFragments.map(entry => ({ ...entry }));
+    this.quickProgress = readQuickProgress(this.storage);
+    this.dailyRecords = loadDailyRecords(this.storage);
+    this.dailySaveFailed = !this.dailyRecords.readable;
+    this.savedLeaderboard = readSavedLeaderboard(this.storage);
+    this.resultKeepsakeIds = [];
+    this.quickSaveFailed = false;
+  }
+
+  saveProfilePreference(key, value) {
+    return this.testModes?.tainted
+      ? saveTestPreference(this.storage, PROFILE_STORAGE_KEY, key, value, ['musicEnabled', 'oneHandEnabled', ...VISUAL_SETTING_KEYS])
+      : writePersistentProfile(this.storage, this.getPersistentProfile());
+  }
+
   frame(timestamp) {
     this.frameTimestamp = timestamp;
     try {
@@ -166,6 +267,7 @@ export class GameEngine {
 
   setPageVisible(visible) {
     this.pageVisible = Boolean(visible);
+    if (!this.pageVisible) this.crownAssets?.stop?.(this.audio);
     if (!this.pageVisible) this.hostileAttackDirector.observePlayerStop({ active: false });
     this.syncQuickPlayTime();
     this.lastFrameAt = 0;
@@ -215,14 +317,19 @@ export class GameEngine {
   }
 
   start(mode = 'normal', playerName = this.currentPlayerName, options = {}) {
+    this.testModes ??= new TestModes();
     const challenge = options.dailyChallenge ? normalizeDailyChallenge(options.dailyChallenge) : null;
     if (options.dailyChallenge && (!challenge || mode !== 'quick')) return false;
     const checkpoint = options.checkpoint ? normalizeCampaignCheckpoint(options.checkpoint) : null;
     if (options.checkpoint && (!checkpoint || mode !== 'normal')) return false;
+    this.closeTestConsole();
+    if (this.testModes.tainted) this.reloadNormalProgress();
+    this.testModes.beginRun(checkpoint?.testOnly === true || options.testOrigin === true);
     this.mobileControls?.releaseAll();
     this.currentPlayerName = sanitizePlayerName(playerName);
     this.resetRun(mode, { ...options, dailyChallenge: challenge });
     if (checkpoint) restoreCampaignCheckpoint(this, checkpoint);
+    this.syncTestModes();
     this.state = 'playing';
     this.activateAudio();
     this.paused = false;
@@ -238,7 +345,7 @@ export class GameEngine {
     this.ui.updateLootReveal?.(null);
     this.input?.releaseAll?.();
     if (!tutorialBlocksCombat(this.tutorial)) this.spawnLevel();
-    this.experience?.startRun(checkpoint ? 'resumed' : challenge ? 'daily' : mode, this.nowMonotonic());
+    if (!this.testModes.tainted) this.experience?.startRun(checkpoint ? 'resumed' : challenge ? 'daily' : mode, this.nowMonotonic());
     this.beginLeaderboardRun(mode);
     this.ui.updateCampaignSave?.(this.getCampaignSaveView());
     this.ui.focusGameplay?.();
@@ -266,11 +373,12 @@ export class GameEngine {
   getCampaignSaveView() {
     const saved = this.savedCampaign;
     const error = this.campaignSave?.error ?? saved.error;
+    const testOnly = this.testModes?.tainted === true;
     return {
       status: saved.status, level: saved.checkpoint?.level, playerName: saved.checkpoint?.playerName,
       active: Boolean(this.campaignSave), completed: this.campaignSave?.completed === true,
       retryLevel: this.campaignSave && !this.campaignSave.completed ? this.campaignCheckpoint?.level : null,
-      error, canRetry: Boolean(this.campaignSave && error && error !== 'conflict' && error !== 'invalid-checkpoint')
+      testOnly, error, canRetry: Boolean(!testOnly && this.campaignSave && error && error !== 'conflict' && error !== 'invalid-checkpoint')
     };
   }
 
@@ -283,6 +391,7 @@ export class GameEngine {
   }
 
   retryCampaignSave() {
+    if (this.testModes?.tainted) return false;
     if (!this.campaignSave) return false;
     const result = writeCampaignSave(this.storage,
       this.campaignSave.completed ? null : this.campaignCheckpoint, this.campaignSave.expectedRaw);
@@ -305,7 +414,8 @@ export class GameEngine {
       && this.mode === 'normal' && this.runStage === 'campaign') {
       const deathRetry = this.state === 'gameover' && this.player.health <= 0;
       const resumed = this.resumeCampaignCheckpoint(this.campaignCheckpoint, this.campaignSave
-        ? { campaignSave: { expectedRaw: this.campaignSave.expectedRaw } } : {});
+        ? { campaignSave: { expectedRaw: this.campaignSave.expectedRaw }, testOrigin: this.testModes.tainted }
+        : { testOrigin: this.testModes.tainted });
       if (resumed && deathRetry) {
         // Apply only after the original entrance is restored/saved, so ordinary continuation stays exact.
         this.player.health = Math.max(this.player.health, this.player.maxHealth * 0.5);
@@ -331,6 +441,7 @@ export class GameEngine {
   }
 
   saveQuickProgress() {
+    if (this.testModes?.tainted) return;
     this.quickSaveFailed = !saveQuickProgress(this.storage, this.quickProgress);
     this.ui.updateQuickBest?.(this.quickProgress, this.quickSaveFailed);
   }
@@ -395,6 +506,7 @@ export class GameEngine {
 
   finishQuickRun(victory) {
     this.cancelAttack();
+    this.clearCrownScene();
     this.runStage = victory ? 'quick_victory' : 'quick_failed';
     this.state = 'gameover';
     this.quickRun.awaitingChoice = false;
@@ -408,7 +520,7 @@ export class GameEngine {
     const duration = `${Math.floor(seconds / 60)}分${seconds % 60}秒`;
     const challenge = this.quickRun.challenge;
     const dailyBest = this.dailyResult?.best;
-    const storageNote = challenge ? this.dailyResult?.saved
+    const storageNote = this.testModes?.tainted ? '测试局 · 本局成绩与成长不保存' : challenge ? this.dailyResult?.saved
       ? `本机最佳 ${dailyBest.bestScore} · 已保存${this.dailyResult.newBest ? ' · 刷新纪录' : ''} · ${dailyBest.completed ? '本挑战曾通关' : '尚未通关'}`
       : `本机保存失败${dailyBest ? ` · 本页最佳 ${dailyBest.bestScore}` : ''}，本次结果未确认保存`
       : this.quickSaveFailed ? '本机保存失败，本次成绩仅在当前页面保留' : `本机最佳 ${this.quickProgress.bestScore}`;
@@ -429,7 +541,8 @@ export class GameEngine {
       && this.runStage === 'campaign' ? this.campaignCheckpoint?.level : null;
     const retryHint = !victory && checkpointLevel && this.state === 'gameover' && this.player.health <= 0
       ? '关口重试至少恢复 50% 最大生命；普通续玩和主动重试仍按关口原血量。' : '';
-    return { cause: '', ...(!victory && this.deathFeedback), growth: `${growth} · 完美闪避 ${this.perfectDodges} 次`,
+    return { mode: this.mode, cause: '', ...(!victory && this.deathFeedback), growth: this.testModes?.tainted
+      ? `${this.testModes.getView().label} · 本局成绩与成长不保存` : `${growth} · 完美闪避 ${this.perfectDodges} 次`,
       hint: [!victory && this.deathFeedback?.hint, retryHint].filter(Boolean).join(' '),
       keepsake: keepsakes.selected,
       rewardNotice: rewards.length ? `新纪念：${rewards.join('、')} · 仅外观，无属性加成。${keepsakes.saved ? '已存本机，可在菜单佩戴。' : '尚未保存，仅本页有效；可在菜单重试。'}` : '',
@@ -442,6 +555,7 @@ export class GameEngine {
   }
 
   refreshKeepsakes(selection, announce = false) {
+    if (this.testModes?.tainted) return;
     this.keepsakes = updateKeepsakes(this.storage, this.keepsakes, { quick: this.quickProgress, daily: this.dailyRecords }, selection);
     if (announce) this.resultKeepsakeIds = [...this.keepsakes.newlyUnlocked];
     this.ui.updateKeepsakes?.(this.getKeepsakesView());
@@ -454,7 +568,9 @@ export class GameEngine {
   }
 
   setPaused(paused) {
+    if (this.testConsoleOpen && !paused) return;
     this.paused = Boolean(paused);
+    if (this.paused) this.crownAssets?.stop?.(this.audio);
     if (this.paused) this.hostileAttackDirector.observePlayerStop({ active: false });
     this.syncQuickPlayTime();
     if (this.paused) this.cancelAttack();
@@ -468,6 +584,10 @@ export class GameEngine {
   }
 
   quit() {
+    this.closeTestConsole();
+    if (this.testModes.tainted) this.reloadNormalProgress();
+    this.testModes.reset();
+    this.syncTestModes();
     this.syncQuickPlayTime();
     this.experience?.endRun('quit', tutorialBlocksCombat(this.tutorial) ? 0 : this.quickRun?.stage ?? this.level, this.nowMonotonic());
     this.mobileControls?.releaseAll();
@@ -510,7 +630,7 @@ export class GameEngine {
     const profile = this.getPersistentProfile();
     profile.settings ??= {};
     profile.settings.musicEnabled = this.musicEnabled;
-    writePersistentProfile(this.storage, profile);
+    this.saveProfilePreference('musicEnabled', this.musicEnabled);
     this.audio?.setMusicEnabled?.(this.musicEnabled);
     this.ui.updateMusicEnabled?.(this.musicEnabled);
     if (this.musicEnabled) this.syncMusic({ fadeMs: 260 });
@@ -522,7 +642,7 @@ export class GameEngine {
     this.visualSettings = { ...this.visualSettings, [key]: enabled };
     const profile = this.getPersistentProfile();
     profile.settings = { ...profile.settings, ...this.visualSettings };
-    this.visualSettingsSaveFailed = !writePersistentProfile(this.storage, profile);
+    this.visualSettingsSaveFailed = !this.saveProfilePreference(key, enabled);
     this.ui.updateVisualSettings?.({ ...this.visualSettings, settingsSaved: !this.visualSettingsSaveFailed });
     return true;
   }
@@ -533,7 +653,7 @@ export class GameEngine {
     this.mobileControls?.releaseAll();
     const profile = this.getPersistentProfile();
     profile.settings.oneHandEnabled = enabled;
-    this.controlSettingsSaveFailed = !writePersistentProfile(this.storage, profile);
+    this.controlSettingsSaveFailed = !this.saveProfilePreference('oneHandEnabled', enabled);
     this.mobileControls?.updateState(this.getMobileControlState());
     this.ui.updateControlSettings?.(this.getMobileControlState());
     return true;
@@ -598,6 +718,9 @@ export class GameEngine {
   }
 
   resetRun(mode, options = {}) {
+    this.testModes ??= new TestModes();
+    this.crownAssets?.stop?.(this.audio);
+    this.crownSystem = new FinalCrownSystem();
     this.hostileAttackDirector?.clear?.({
       sources: this.boss ? [...(this.enemies ?? []), this.boss] : (this.enemies ?? []),
       projectiles: this.enemyProjectiles ?? [],
@@ -705,6 +828,7 @@ export class GameEngine {
   }
 
   handleGlobalInput() {
+    if (this.testConsoleOpen) return;
     if (this.state !== 'playing') {
       return;
     }
@@ -749,6 +873,11 @@ export class GameEngine {
     }
 
     if (this.mode === 'quick') return;
+
+    if (this.testModes?.crown && ['KeyQ', 'KeyE', 'KeyR'].some(code => this.input.consume(code))) {
+      this.setMessage('星冕接管攻击中；关闭 IDKFA 后恢复切换、双持和武器技能。', 2000);
+      return;
+    }
 
     if (this.input.consume('KeyQ')) {
       this.switchWeapon();
@@ -813,7 +942,12 @@ export class GameEngine {
     const worldDeltaMs = this.timeState.worldDeltaMs;
     this.weaponEffects.update({ realDeltaMs: deltaMs, worldDeltaMs });
     const playerProjectileDeltaMs = worldDeltaMs > 0 ? worldDeltaMs : deltaMs;
+    if (this.testModes?.crown) this.crownSystem.update(playerProjectileDeltaMs, {
+      player: this.player, targets: this.getCombatTargets(), projectiles: this.playerProjectiles,
+      onCue: (kind, index) => this.crownAssets?.play?.(this.audio, kind, index)
+    });
     updateProjectiles(this.playerProjectiles, playerProjectileDeltaMs, this.player, {
+      shouldUpdate: projectile => !projectile.crown,
       targets: this.getCombatTargets(),
       onExpire: (projectile) => this.handlePlayerProjectileExpire(projectile)
     });
@@ -908,6 +1042,7 @@ export class GameEngine {
   }
 
   updateTimers(deltaMs) {
+    this.player.godFeedbackMs = Math.max(0, (this.player.godFeedbackMs ?? 0) - deltaMs);
     this.player.invulnerableMs = Math.max(0, this.player.invulnerableMs - deltaMs);
     this.player.counterWindowMs = Math.max(0, (this.player.counterWindowMs ?? 0) - deltaMs);
     if (this.player.dualWield) {
@@ -920,6 +1055,7 @@ export class GameEngine {
 
   areGameplayControlsEnabled() {
     return this.state === 'playing'
+      && !this.testConsoleOpen
       && !this.paused
       && !this.upgradeOpen
       && !this.armoryOpen
@@ -937,7 +1073,8 @@ export class GameEngine {
       if (readiness.draftCharges > 0 || readiness.forgeReady) availableCodes.push('KeyU');
     }
     return {
-      enabled: this.areGameplayControlsEnabled(), availableCodes,
+      enabled: this.areGameplayControlsEnabled(), availableCodes: this.testModes?.crown
+        ? availableCodes.filter(code => !['KeyQ', 'KeyE', 'KeyR'].includes(code)) : availableCodes,
       oneHandEnabled: this.oneHandEnabled,
       assistedFireEnabled: this.oneHandEnabled && !tutorialBlocksCombat(this.tutorial),
       settingsSaved: !this.controlSettingsSaveFailed
@@ -984,6 +1121,12 @@ export class GameEngine {
 
   processAttackInput() {
     if (this.input.consumeAttackCancellation?.()) this.cancelAttack();
+    if (this.testModes?.crown) {
+      const shoot = this.input.getShootSignal();
+      this.attackTimeActive = shoot.down || shoot.pressed;
+      if (this.attackTimeActive) this.fireFinalCrown();
+      return;
+    }
     const stats = this.getActiveWeaponStats();
     const shoot = this.input.getShootSignal();
     const previousPhase = this.attackState?.phase;
@@ -1068,6 +1211,7 @@ export class GameEngine {
   }
 
   tryShoot() {
+    if (this.testModes?.crown) return this.fireFinalCrown();
     const stats = this.getActiveWeaponStats();
     const shotClockMs = this.fireClockMs ?? this.worldTimeMs;
     if (shotClockMs - this.lastShotAt < stats.cooldownMs) {
@@ -1090,6 +1234,7 @@ export class GameEngine {
   }
 
   releaseAttack(command, stats) {
+    if (this.testModes?.crown) return;
     const level = this.weaponLevels[this.activeWeaponId];
 
     const shotClockMs = this.fireClockMs ?? this.worldTimeMs;
@@ -1344,6 +1489,7 @@ export class GameEngine {
   }
 
   useWeaponSkill() {
+    if (this.testModes?.crown) return false;
     if (this.worldTimeMs < this.skillReadyAt) {
       return;
     }
@@ -1383,6 +1529,7 @@ export class GameEngine {
   }
 
   switchWeapon() {
+    if (this.testModes?.crown) return false;
     this.cancelAttack();
     let next = getNextWeaponId(this.activeWeaponId);
     while (!this.unlockedWeapons.includes(next)) {
@@ -1396,6 +1543,23 @@ export class GameEngine {
 
   queueAction(action) {
     this.time.queueActionTime(getActionTimeMs(action));
+  }
+
+  fireFinalCrown() {
+    if (!this.crownSystem.fire({ player: this.player, targets: this.getCombatTargets(), projectiles: this.playerProjectiles })) return false;
+    this.attackOrdinal++;
+    this.queueAction('shoot');
+    this.player.pose = 'shoot';
+    this.player.poseMs = 180;
+    setCharacterVisualState(this.player, 'attack', 280, { restart: true });
+    if (this.crownSystem.aim.x) this.player.facingX = this.player.visual.facingX = Math.sign(this.crownSystem.aim.x);
+    if (this.crownSystem.charge) this.crownAssets?.play?.(this.audio, 'charge');
+    return true;
+  }
+
+  clearCrownScene() {
+    this.crownSystem?.clear(this.playerProjectiles, { preserveOrdinal: true });
+    this.crownAssets?.stop?.(this.audio);
   }
 
   pushPlayerProjectiles(entries) {
@@ -1449,6 +1613,7 @@ export class GameEngine {
   }
 
   spawnLevel() {
+    this.clearCrownScene();
     this.hostileAttackDirector?.clear?.({
       sources: this.boss ? [...this.enemies, this.boss] : this.enemies,
       projectiles: this.enemyProjectiles,
@@ -1551,6 +1716,11 @@ export class GameEngine {
   renderImpactEffect(effect) {
     const target = effect.target;
     if (!target) {
+      return;
+    }
+    if (effect.projectile?.crown) {
+      this.crownSystem.impact(target, effect.projectile.beam);
+      this.crownAssets?.play?.(this.audio, 'impact');
       return;
     }
 
@@ -1716,6 +1886,7 @@ export class GameEngine {
 
     if (outcome.dead) {
       this.cancelAttack();
+      this.clearCrownScene();
       if (this.runStage === 'hidden_trial') {
         this.runStage = 'hidden_trial_failed';
       }
@@ -1983,7 +2154,7 @@ export class GameEngine {
     if (Array.isArray(this.memoryFragments)) {
       profile.memoryFragments = this.memoryFragments.slice(-60).map((entry) => ({ ...entry }));
     }
-    writePersistentProfile(this.storage, profile);
+    if (!this.testModes?.tainted) writePersistentProfile(this.storage, profile);
   }
 
   applyWeaponGem(weaponId) {
@@ -2149,6 +2320,7 @@ export class GameEngine {
       }
       this.cancelAttack();
       this.hostileAttackDirector.clear({ sources: [], projectiles: this.enemyProjectiles, reason: 'quick-clear' });
+      this.clearCrownScene();
       this.enemyProjectiles = [];
       this.playerProjectiles = [];
       this.weaponEffects.clear();
@@ -2173,6 +2345,7 @@ export class GameEngine {
       this.input.releaseAll?.();
       this.time.pendingActionTimeMs = 0;
       this.hostileAttackDirector.clear({ sources: [], projectiles: this.enemyProjectiles, reason: 'first-upgrade' });
+      this.clearCrownScene();
       this.enemyProjectiles = [];
       this.playerProjectiles = [];
       this.weaponEffects.clear();
@@ -2240,6 +2413,7 @@ export class GameEngine {
     }
 
     this.cancelAttack();
+    this.clearCrownScene();
     this.score += CAMPAIGN_COMPLETION_SCORE_BONUS;
     this.runStage = 'campaign_victory';
     this.state = 'finale';
@@ -2306,6 +2480,7 @@ export class GameEngine {
     if (this.runStage !== 'hidden_trial' || !this.hiddenTrialRun) {
       return false;
     }
+    this.clearCrownScene();
 
     this.hostileAttackDirector?.clear?.({
       sources: this.boss ? [...this.enemies, this.boss] : this.enemies,
@@ -2350,6 +2525,7 @@ export class GameEngine {
     }
 
     this.cancelAttack();
+    this.clearCrownScene();
     this.score += this.hiddenTrialRun.stake + HIDDEN_TRIAL_SCORE_BONUS;
     this.hiddenTrialRun.completed = true;
     this.runStage = 'hidden_victory';
@@ -2371,7 +2547,7 @@ export class GameEngine {
     this.persistCollectionProfile();
     this.syncMusic({ fadeMs: 900 });
     this.audio?.playHighlight?.();
-    this.setMessage('隐藏试炼完成：镜外坐标已写入档案。', 4000);
+    this.setMessage(this.testModes?.tainted ? '测试局隐藏试炼完成：仅本局体验，档案不保存。' : '隐藏试炼完成：镜外坐标已写入档案。', 4000);
     this.ui.showFinale?.(true, this.getFinaleView());
     return true;
   }
@@ -2425,8 +2601,8 @@ export class GameEngine {
       kicker: ending.kicker,
       title: ending.title,
       narrative: [...ending.lines],
-      stats: `${this.currentPlayerName} / 等级 ${this.level} / 分数 ${this.score} / 最大连击 ${this.combo.maxCombo}`,
-      reward: this.finalResult?.reward?.label ?? '永久档案已更新',
+      stats: `${this.testModes?.tainted ? '测试局 / ' : ''}${this.currentPlayerName} / 等级 ${this.level} / 分数 ${this.score} / 最大连击 ${this.combo.maxCombo}`,
+      reward: this.testModes?.tainted ? '测试局 · 奖励仅供本局体验，永久成长与档案不保存。' : this.finalResult?.reward?.label ?? '永久档案已更新',
       returnLabel: ending.returnLabel,
       trial: {
         available: trialAvailable,
@@ -2689,6 +2865,7 @@ export class GameEngine {
   }
 
   getWeaponDisplay() {
+    if (this.testModes?.crown) return { id: 'final_crown', name: '终焉星冕', level: 1, color: '#a0f8ff', rarity: 'mythic' };
     const evolution = this.weaponEvolutions[this.activeWeaponId];
     const mastery = this.weaponMasteries?.[this.activeWeaponId];
     const resonance = this.getResonanceModifiers(this.activeWeaponId);
@@ -2882,6 +3059,10 @@ export class GameEngine {
     if (this.runRecorded) {
       return null;
     }
+    if (this.testModes?.tainted) {
+      this.runRecorded = true;
+      return { mode: this.mode, score: this.score, ranked: false, testOnly: true, outcome: this.runStage };
+    }
 
     this.syncQuickPlayTime();
     this.experience?.endRun(['quick_victory', 'campaign_victory', 'hidden_victory'].includes(this.runStage) ? 'victory' : 'death',
@@ -3002,6 +3183,11 @@ export class GameEngine {
   }
 
   beginLeaderboardRun(mode = this.mode) {
+    if (this.testModes?.tainted) {
+      this.leaderboardRun = this.pendingLeaderboardRun = null;
+      this.leaderboardRunStatus = 'test';
+      return null;
+    }
     if (this.resumedCampaign || mode === 'quick' || !this.leaderboardClient?.startRun) {
       this.leaderboardRun = null;
       this.pendingLeaderboardRun = null;
@@ -3185,6 +3371,8 @@ export class GameEngine {
 
   getSnapshot(options = {}) {
     return {
+      testModes: this.testModes?.getView(),
+      crown: this.testModes?.crown ? { system: this.crownSystem, assets: this.crownAssets } : null,
       mode: this.mode,
       state: this.state,
       runStage: this.runStage,

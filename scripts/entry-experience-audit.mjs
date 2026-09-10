@@ -31,6 +31,8 @@ try {
       const video = document.getElementById('entryDemo');
       return {
         panel: panel.getBoundingClientRect().toJSON(), start: start.getBoundingClientRect().toJSON(),
+        campaign: document.getElementById('startNormalBtn').getBoundingClientRect().toJSON(),
+        campaignCollapsed: document.getElementById('startNormalBtn').closest('details:not([open])') !== null,
         scrollTop: panel.scrollTop, overflow: panel.scrollWidth - panel.clientWidth,
         bodyOverflow: document.documentElement.scrollWidth - innerWidth,
         videoPaused: video.paused, videoTime: video.currentTime, videoMuted: video.muted,
@@ -39,6 +41,8 @@ try {
       };
     });
     assert.ok(initial.start.top >= initial.panel.top && initial.start.bottom <= Math.min(initial.panel.bottom, viewport.height), 'primary action is above the fold');
+    assert.equal(initial.campaignCollapsed, false, 'full campaign is not hidden inside an advanced disclosure');
+    assert.ok(initial.campaign.top >= initial.panel.top && initial.campaign.bottom <= Math.min(initial.panel.bottom, viewport.height), 'full campaign is also visible on the first screen');
     assert.equal(initial.scrollTop, 0, 'no automatic menu scroll');
     assert.ok(initial.overflow <= 1 && initial.bodyOverflow <= 1, 'no horizontal clipping');
     assert.equal(initial.videoPaused, true);
@@ -49,6 +53,8 @@ try {
     assert.equal(requests.filter(({ url }) => /\.(mp4|webm)(?:$|\?)/.test(url)).length, 0, 'video is not downloaded before opting in');
     await page.screenshot({ path: resolve(output, `${viewport.width}x${viewport.height}-initial.png`) });
 
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'startNormalBtn', 'full campaign follows short play in keyboard order');
     await page.keyboard.press('Tab');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'entryDemo', 'native video is reachable after start with Tab');
     await page.keyboard.press('Space');
@@ -117,12 +123,27 @@ try {
   await failure.route('**/time-control-demo*', route => route.abort());
   await failure.goto(base.href, { waitUntil: 'networkidle' });
   await failure.keyboard.press('Tab');
+  await failure.keyboard.press('Tab');
   await failure.keyboard.press('Space');
   await failure.waitForFunction(() => document.getElementById('entryDemoStatus').textContent.includes('仍可直接开始'));
   await failure.locator('#startQuickBtn').click();
   await failure.waitForFunction(() => globalThis.pixelShootingAdventure.state === 'playing');
   reports.push({ scenario: 'blocked-media', gameStarted: true });
   await failureContext.close();
+
+  const campaignContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await campaignContext.route('**/api/**', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"QA isolated"}' }));
+  const campaign = await campaignContext.newPage();
+  await campaign.goto(base.href, { waitUntil: 'networkidle' });
+  await campaign.locator('#startNormalBtn').click();
+  await campaign.waitForFunction(() => window.pixelShootingAdventure.state === 'playing');
+  const fullRun = await campaign.evaluate(() => {
+    const g = window.pixelShootingAdventure;
+    return { mode: g.mode, quickRun: g.quickRun, level: g.level, stage: g.runStage, test: g.testModes.tainted };
+  });
+  assert.deepEqual(fullRun, { mode: 'normal', quickRun: null, level: 1, stage: 'campaign', test: false });
+  reports.push({ scenario: 'visible-campaign-launch', ...fullRun });
+  await campaignContext.close();
 } finally {
   await browser.close();
   await writeFile(resolve(output, 'report.json'), JSON.stringify(reports, null, 2));

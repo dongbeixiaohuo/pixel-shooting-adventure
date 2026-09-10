@@ -69,6 +69,7 @@
       </section>
       <div id="timeBadge" class="time-badge" data-state="frozen" data-pressure="idle">时间静止</div>
       <p id="quickProgress" class="quick-progress hidden"></p>
+      <p id="testModeBadge" class="test-mode-badge" hidden></p>
       <p id="rankedRunStatus" class="ranked-run-status hidden" role="status"></p>
       <aside id="tutorialPanel" class="tutorial-panel hidden" aria-label="操作引导">
         <p id="tutorialHint" role="status"></p>
@@ -108,7 +109,10 @@
             <p class="eyebrow">你行动，世界才行动</p>
             <h1><span>棱镜纪元：</span><span>时骸猎手</span></h1>
             <p class="summary">停下观察，动起来反击。移动和开火都会推进时间。</p>
-            <button id="startQuickBtn" class="primary quick-start" type="button">轻松来一局 <span>三波敌人 + 一个 Boss</span></button>
+            <div class="start-modes" role="group" aria-label="选择玩法">
+              <button id="startQuickBtn" class="primary quick-start" type="button">轻松短局 <span>三波敌人 + 一个 Boss</span></button>
+              <button id="startNormalBtn" class="campaign-start" type="button">开始完整战役 <span>55 关冒险 · 关口自动保存</span></button>
+            </div>
             <p class="quick-entry-note">本机短局 · 免费局间强化 · 不参与公网排名</p>
             <p id="quickBest" class="quick-best">本机最佳 — · 还没有短局记录</p>
             <figure class="entry-demo">
@@ -130,7 +134,7 @@
                 <p>人们把生命写进水晶，把记忆沉入海洋，把火山改造成炉心，把山脉变成重力锚。</p>
                 <p>最后，他们决定连时间也应该服从文明。</p>
                 <p>现在，只有锚点零号能让时间流动。每一步，都会唤醒它们。</p>
-                <p>想了解后面的故事，可以从「更多冒险」进入完整战役。</p>
+                <p>想了解后面的故事，点击首页「开始完整战役」。</p>
               </div>
             </details>
             <details id="dailyChallengeEntry" class="daily-entry">
@@ -161,6 +165,8 @@
               </div>
             </section>
             <div class="quick-settings">
+              <button id="menuTestCodeBtn" type="button">测试口令（F8）</button>
+              <p id="menuTestModeStatus" class="quick-entry-note" role="status"></p>
               <button id="replayTutorialBtn" type="button">体验操作引导</button>
               <label class="music-setting" for="menuMusicToggle"><span>背景音乐</span><input id="menuMusicToggle" type="checkbox" checked></label>
             </div>
@@ -199,14 +205,13 @@
               <button id="experienceRetryBtn" type="button" hidden>重试匿名统计</button>
             </details>
             <details class="advanced-entry">
-              <summary>更多冒险：战役、生存与公网榜</summary>
+              <summary>战役续玩、生存与公网榜</summary>
             <label class="player-name-field" for="playerNameInput">
               <span>猎手代号（选填）</span>
               <input id="playerNameInput" type="text" maxlength="16" autocomplete="off" placeholder="匿名猎手">
             </label>
             <p id="playerNameError" class="player-name-error" role="status">不填也能玩，将使用「匿名猎手」；公网上传由你在结算后选择。</p>
             <div class="menu-actions">
-              <button id="startNormalBtn">完整战役</button>
               <button id="startSurvivalBtn">生存模式</button>
             </div>
             <section class="daily-entry" aria-label="本机战役续玩">
@@ -265,6 +270,7 @@
       <div class="panel compact">
         <h2>游戏暂停</h2>
         <button id="resumeBtn" class="primary">继续</button>
+        <button id="pauseTestCodeBtn" type="button">测试口令（F8）</button>
         <p id="pauseCampaignSaveStatus" class="quick-entry-note" role="status" hidden></p>
         <button id="retryCampaignSaveBtn" type="button" hidden>重试保存关口</button>
         <label class="music-setting" for="pauseMusicToggle">
@@ -289,6 +295,22 @@
       </div>
     </section>
 
+    <section id="testConsole" class="overlay hidden test-console" role="dialog" aria-modal="true" aria-labelledby="testConsoleTitle" tabindex="-1">
+      <div class="panel compact">
+        <h2 id="testConsoleTitle">测试口令</h2>
+        <p class="quick-entry-note">IDDQD：无限生命 · IDKFA：终焉星冕。再次输入可关闭，各自独立。</p>
+        <p class="quick-entry-note">开启后本局成绩与成长不保存，不参与排名。返回菜单或刷新后重置。</p>
+        <p id="testConsoleModes" class="test-console-modes"></p>
+        <form id="testCodeForm">
+          <label for="testCodeInput">输入口令</label>
+          <input id="testCodeInput" type="text" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="testCodeStatus">
+          <button id="testCodeSubmit" type="submit" class="primary">确认口令</button>
+        </form>
+        <p id="testCodeStatus" class="quick-entry-note" role="status" aria-live="polite"></p>
+        <button id="closeTestConsole" type="button">返回（Esc）</button>
+      </div>
+    </section>
+
     <section id="gameOverMenu" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="gameOverTitle" tabindex="-1">
       <div class="panel compact">
         <h2 id="gameOverTitle">游戏结束</h2>
@@ -298,6 +320,7 @@
         <p id="runGrowth" class="quick-entry-note" hidden></p>
         <p id="resultSaveStatus" class="quick-entry-note" role="status"></p>
         <button id="gameOverRestartBtn" class="primary">再来一局</button>
+        <button id="gameOverCampaignBtn" type="button" hidden>开始完整战役 · 55 关</button>
         <button id="gameOverQuitBtn" type="button">返回菜单</button>
         <p id="resultKeepsake" class="keepsake-badge" data-keepsake="" hidden></p>
         <p id="resultRewardNotice" class="quick-entry-note" role="status" hidden></p>

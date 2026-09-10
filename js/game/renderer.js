@@ -67,7 +67,9 @@ export class Renderer {
     drawWeaponProjectileLinks(ctx, playerProjectiles);
     this.drawProjectiles(playerProjectiles);
     drawWeaponEffects(ctx, weaponEffects, 'combat');
+    state.crown?.assets?.draw?.(ctx, state, 'wings');
     this.drawPlayer(state.player);
+    state.crown?.assets?.draw?.(ctx, state, 'combat');
     drawWeaponEffects(ctx, weaponEffects, 'player');
     this.drawParticles(particles, floaters, rings);
     this.drawHostileEdgeIndicators(enemyProjectiles);
@@ -324,6 +326,7 @@ export class Renderer {
   }
 
   drawPlayerProjectile(projectile) {
+    if (projectile.crown) return;
     drawWeaponProjectile(this.ctx, projectile, { reducedEffects: this.reducedEffects });
   }
 

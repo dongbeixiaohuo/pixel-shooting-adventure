@@ -69,6 +69,7 @@ export class ExperienceClient {
       return true;
     }
     if (this.enabled) return true;
+    if (this.testVisit) { this.notify(); return false; }
     this.stop('checking');
     const generation = this.generation;
     let phase = 'storage';
@@ -79,6 +80,7 @@ export class ExperienceClient {
       phase = 'network';
       const availability = await this.request('GET');
       if (generation !== this.generation) return false;
+      if (this.testVisit) { this.status = 'off'; return false; }
       if (this.privacyBlocked()) { this.status = 'privacy-blocked'; return false; }
       if (availability?.enabled !== true || availability.version !== 1) { this.status = 'unavailable'; return false; }
       phase = 'storage';
@@ -146,7 +148,7 @@ export class ExperienceClient {
   }
 
   startRun(mode, timestamp) {
-    if (!this.enabled || !Object.hasOwn(RULES, mode)) return;
+    if (!this.enabled || this.testVisit || !Object.hasOwn(RULES, mode)) return;
     if (this.run && !this.run.ended) this.endRun('quit', this.run.stage, timestamp);
     if (!this.enabled) return;
     if (!this.profile.firstPlayDay) {
@@ -216,7 +218,7 @@ export class ExperienceClient {
   }
 
   emit(type, data) {
-    if (!this.enabled) return false;
+    if (!this.enabled || (this.testVisit && type !== 'test_visit')) return false;
     if (this.profile.expiresAt <= this.now() || this.privacyBlocked()) { this.stop('expired'); this.notify(); return false; }
     if (this.pendingEvents.length >= MAX_QUEUE) { this.dropped += 1; this.notify(); return false; }
     let event;
@@ -261,6 +263,7 @@ export class ExperienceClient {
             || new Set(receipt.accepted).size !== ids.size || receipt.accepted.some(id => !ids.has(id))) throw new Error('Mismatched receipt');
           this.pendingEvents = this.pendingEvents.filter(event => !ids.has(event.id));
           if (this.run?.feedbackId && ids.has(this.run.feedbackId)) this.run.feedbackSent = true;
+          if (this.testMarkerId && ids.has(this.testMarkerId)) this.testMarkerConfirmed = true;
         }
         this.status = this.pendingEvents.length ? 'pending' : 'sent';
         return true;
@@ -304,12 +307,26 @@ export class ExperienceClient {
   getView() {
     const canFeedback = this.enabled && this.run?.ended && this.run.outcome !== 'quit';
     return { consented: this.enabled, status: this.status, queued: this.pendingEvents.length, dropped: this.dropped,
+      testExclusion: !this.testVisit ? null : !this.testMarkerRequired ? 'off' : this.testMarkerConfirmed ? 'confirmed'
+        : this.status === 'failed' || !this.enabled ? 'unconfirmed' : 'pending',
       canFeedback: Boolean(canFeedback), death: canFeedback && this.run.outcome === 'death',
       feedbackStatus: !canFeedback ? 'unavailable' : this.run.feedbackSent ? 'sent' : this.run.feedbackId ? 'queued' : 'ready' };
   }
 
   notify() {
     try { this.onChange(this.getView()); } catch { /* Optional UI must not interrupt gameplay. */ }
+  }
+
+  excludeTestVisit() {
+    if (this.testVisit) return;
+    this.testVisit = true;
+    this.run = this.previousEnd = null;
+    this.clock.reset();
+    this.pendingEvents.length = 0;
+    this.testMarkerRequired = this.enabled;
+    // An already in-flight normal batch may arrive; the server excludes the whole visit.
+    if (this.enabled) this.testMarkerId = this.emit('test_visit', {});
+    this.notify();
   }
 }
 

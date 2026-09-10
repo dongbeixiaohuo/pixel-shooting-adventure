@@ -55,6 +55,7 @@ export function normalizeCampaignCheckpoint(input) {
     const maxHealth = 100 + (upgradeLevels.health - 1) * 20;
     return {
       version: CAMPAIGN_CHECKPOINT_VERSION, mode: 'normal',
+      ...(value.testOnly === true ? { testOnly: true } : {}),
       level, playerName: text(value.playerName, 16).trim() || '匿名猎手',
       savedAt: count(value.savedAt, Number.MAX_SAFE_INTEGER), score: count(value.score),
       worldTimeMs: finite(value.worldTimeMs, 0, 1e12), fireClockMs: finite(value.fireClockMs, 0, 1e12),
@@ -74,6 +75,7 @@ export function captureCampaignCheckpoint(engine) {
   if (engine.mode !== 'normal' || engine.runStage !== 'campaign') return null;
   return normalizeCampaignCheckpoint({
     version: CAMPAIGN_CHECKPOINT_VERSION, mode: 'normal', level: engine.level,
+    ...(engine.testModes?.tainted ? { testOnly: true } : {}),
     playerName: engine.currentPlayerName, savedAt: Date.now(), score: engine.score,
     worldTimeMs: engine.worldTimeMs, fireClockMs: engine.fireClockMs,
     skillCooldownMs: Math.max(0, engine.skillReadyAt - engine.worldTimeMs),

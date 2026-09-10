@@ -1,6 +1,6 @@
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const TYPES = new Set(['visit', 'active_day', 'ready', 'first_input', 'run_start', 'run_minute', 'run_end', 'restart', 'feedback', 'rate_limit']);
+const TYPES = new Set(['visit', 'active_day', 'ready', 'first_input', 'run_start', 'run_minute', 'run_end', 'restart', 'feedback', 'rate_limit', 'test_visit']);
 const keys = (value) => Object.keys(value).sort().join(',');
 const fail = (message = 'Invalid experience data') => { const error = new Error(message); error.statusCode = 400; throw error; };
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -20,6 +20,7 @@ const stable = (value) => Array.isArray(value) ? `[${value.map(stable).join(',')
 function validateData(type, data, eventDay) {
   if (!object(data)) fail();
   switch (type) {
+    case 'test_visit': if (!exact(data, [])) fail(); return;
     case 'visit':
       if (!exact(data, ['firstVisitDay', 'firstPlayDay', 'device', 'network', 'cache']) || !dayValid(data.firstVisitDay) || (data.firstPlayDay !== null && !dayValid(data.firstPlayDay)) || !['pointer', 'touch', 'mixed', 'unknown'].includes(data.device) || !['slow', 'fast', 'offline', 'unknown'].includes(data.network) || !['network', 'cached', 'unknown'].includes(data.cache) || data.firstVisitDay > eventDay || (data.firstPlayDay !== null && (data.firstPlayDay < data.firstVisitDay || data.firstPlayDay > eventDay))) fail();
       return;
@@ -79,6 +80,9 @@ export function summarizeExperience(rows, { asOfDay = today() } = {}) {
     if (previous && (previous.participantId !== row.participantId || previous.fingerprint !== fingerprint)) fail('Conflicting event replay');
     if (!previous) { replay.set(row.event.id, { participantId: row.participantId, fingerprint }); events.push({ participantId: row.participantId, event: clone(row.event) }); }
   }
+  const testVisits = new Set(events.filter(row => row.event.type === 'test_visit').map(row => `${row.participantId}|${row.event.visitId}`));
+  // Marker arrival order does not matter, including normal events already delivered before activation.
+  const eligibleEvents = events.filter(row => !testVisits.has(`${row.participantId}|${row.event.visitId}`));
   const visits = new Map(), runs = new Map(), ready = [], firstInput = [], partitions = new Map(), metricCandidates = [], startCandidates = [];
   const activeDays = new Map();
   const readinessGroups = new Map(), firstInputGroups = new Map();
@@ -86,7 +90,7 @@ export function summarizeExperience(rows, { asOfDay = today() } = {}) {
   const metricSeen = new Map(); let orphanEvents = 0, invalidRelationships = 0;
   const pkey = (mode, version) => `${mode}|${version}`;
   const runKey = (participantId, visitId, runId) => `${participantId}|${visitId}|${runId}`;
-  for (const row of events) {
+  for (const row of eligibleEvents) {
     const { participantId, event } = row, key = `${participantId}|${event.visitId}`;
     if (event.type === 'visit') { const old = visits.get(key); if (old && (stable(old.data) !== stable(event.data) || old.day !== event.day)) fail('Conflicting visit'); visits.set(key, { participantId, visitId: event.visitId, day: event.day, data: event.data }); }
     if (event.type === 'ready' || event.type === 'first_input') metricCandidates.push({ key, event });
@@ -116,7 +120,7 @@ export function summarizeExperience(rows, { asOfDay = today() } = {}) {
     if (!groups.has(groupKey)) groups.set(groupKey, { device: visit.data.device, network: visit.data.network, cache: visit.data.cache, values: [] });
     groups.get(groupKey).values.push(value);
   }
-  for (const { participantId, event } of events) if (event.type === 'active_day') {
+  for (const { participantId, event } of eligibleEvents) if (event.type === 'active_day') {
     const key = `${participantId}|${event.visitId}`;
     if (!visits.has(key)) { orphanEvents++; continue; }
     const run = runs.get(runKey(participantId, event.visitId, event.data.runId));
@@ -125,7 +129,7 @@ export function summarizeExperience(rows, { asOfDay = today() } = {}) {
     const activeKey = `${runKey(participantId, event.visitId, event.data.runId)}|${event.day}`;
     if (!activeDays.has(activeKey)) activeDays.set(activeKey, { run, day: event.day });
   }
-  for (const row of events) {
+  for (const row of eligibleEvents) {
     const { participantId, event } = row, data = event.data;
     if (!['run_minute', 'run_end', 'feedback', 'restart'].includes(event.type)) continue;
     const lookup = (id) => runs.get(runKey(participantId, event.visitId, id));
@@ -134,7 +138,7 @@ export function summarizeExperience(rows, { asOfDay = today() } = {}) {
     if (event.type === 'feedback') { const run = lookup(data.runId); if (run) run.feedback.push(data); else orphanEvents++; }
     if (event.type === 'restart') { const previous = lookup(data.previousRunId), next = lookup(data.runId); if (previous && next) previous.restarts.push(data.runId); else orphanEvents++; }
   }
-  for (const { participantId, event } of events) if (event.type === 'rate_limit') {
+  for (const { participantId, event } of eligibleEvents) if (event.type === 'rate_limit') {
     if (!visits.has(`${participantId}|${event.visitId}`)) { orphanEvents++; continue; }
     rateLimitHits[event.data.mode]++; rateLimitHits.total++;
   }
@@ -200,7 +204,7 @@ export function summarizeExperience(rows, { asOfDay = today() } = {}) {
     readiness: { samples: ready.length, medianMs: median(ready), groups: groupOutput(readinessGroups) }, firstInput: { samples: firstInput.length, medianMs: median(firstInput), groups: groupOutput(firstInputGroups) },
     rateLimitHits,
     partitions: [...partitions.values()],
-    sample: { excludedOutsideWindow, excludedReturnCohorts, orphanEvents, invalidRelationships },
+    sample: { excludedOutsideWindow, excludedReturnCohorts, orphanEvents, invalidRelationships, excludedTestVisits: testVisits.size },
     limitations: ['默认关闭，只有主动同意的参与者子样本；不能代表全站真实转化率。', '反馈为自报，不能鉴定真人真实性。', '缓存分类仅代表文档缓存状态。', '清除存储或多设备可能拆分同一人；刷新会形成新访问。', '中断和本页队列可能造成事件丢失；上传可乱序，UTC日界与30日窗口会使首次游玩日缺证。'],
   };
 }
