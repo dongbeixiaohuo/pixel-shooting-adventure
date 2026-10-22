@@ -53,7 +53,8 @@
         <span>武器 <strong id="weaponValue">符文投射刃 Lv.1</strong></span>
         <span>连击 <strong id="comboValue">0x</strong></span>
         <button id="openUpgradeBtn" class="hud-button upgrade-entry" type="button">
-          升级 U <strong id="upgradeReadyCount" class="upgrade-ready-count" hidden>0</strong>
+          升级 U <strong id="upgradeReadyCount" class="upgrade-ready-count" hidden>强化 0</strong>
+          <small id="weaponUpgradeReady" hidden>武器可升</small>
         </button>
         <button id="openArmoryBtn" class="hud-button" type="button">图鉴 I</button>
       </div>
@@ -390,14 +391,20 @@
     <section id="upgradePanel" class="overlay hidden" role="dialog" aria-modal="true" aria-label="升级选择" tabindex="-1">
       <div class="panel upgrade">
         <div class="panel-heading">
-          <h2>升级选择</h2>
+          <div><small class="upgrade-kicker">战斗暂停 · 从容选择</small><h2>选择你的强化</h2></div>
           <button id="closeUpgradeBtn" class="icon-button" aria-label="关闭升级面板">×</button>
         </div>
-        <p id="upgradeFeedback" class="upgrade-feedback" data-tone="idle">选择一项强化，消耗对应晶体。</p>
-        <div id="upgradeWallet" class="upgrade-wallet" aria-label="本页材料预算"></div>
-        <p id="upgradeDraftStatus" class="upgrade-draft-status">清理关卡后获得协议强化机会。</p>
-        <div id="upgradeOptions" class="upgrade-options"></div>
-        <button id="firstUpgradeContinueBtn" type="button" hidden>稍后强化，继续第 2 关</button>
+        <div id="upgradeTabs" class="upgrade-tabs" role="tablist" aria-label="强化类别">
+          <button id="characterUpgradeTab" type="button" role="tab" aria-controls="characterUpgradePane" aria-selected="true">角色强化 <small id="upgradeCharacterCount">等待清关</small></button>
+          <button id="weaponUpgradeTab" type="button" role="tab" aria-controls="weaponUpgradePane" aria-selected="false" tabindex="-1">武器升级 <small id="upgradeWeaponState">当前装备</small></button>
+        </div>
+        <p id="upgradeFeedback" class="upgrade-feedback" data-tone="idle" role="status" aria-live="polite" aria-atomic="true">战斗已暂停。选好强化后，随时返回战斗。</p>
+        <div id="upgradeScroll" class="upgrade-scroll"><div id="upgradeOptions" class="upgrade-options"></div></div>
+        <div class="upgrade-footer">
+          <p id="upgradeDraftStatus" class="upgrade-draft-status">清理关卡后获得新的强化机会。</p>
+          <button id="firstUpgradeContinueBtn" type="button" hidden>稍后强化，继续第 2 关</button>
+          <button id="returnToBattleBtn" type="button">返回战斗 <kbd>Esc</kbd></button>
+        </div>
       </div>
     </section>
 

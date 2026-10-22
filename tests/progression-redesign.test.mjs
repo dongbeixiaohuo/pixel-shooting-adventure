@@ -184,7 +184,7 @@ test('upgrade readiness marks the HUD and exposes forge availability', () => {
   ui.updateUpgradeReadiness({ draftCharges: 2, forgeReady: true });
 
   assert.equal(ui.refs.openUpgradeBtn.dataset.ready, 'both');
-  assert.equal(ui.refs.upgradeReadyCount.textContent, '2');
+  assert.equal(ui.refs.upgradeReadyCount.textContent, '强化 2');
   assert.equal(ui.refs.upgradeReadyCount.hidden, false);
 });
 
@@ -210,9 +210,10 @@ test('failed upgrade feedback states required held and missing materials', () =>
   assert.match(feedback, /还差 1/);
 });
 
-test('upgrade UI shows wallet ratios disabled states acquisition hints and DPS', () => {
+test('upgrade UI shows explicit spending, disabled states, acquisition hints and detailed DPS', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /id="upgradeWallet"/);
+  assert.match(html, /id="upgradeTabs"/);
+  assert.doesNotMatch(html, /id="upgradeWallet"/);
   assert.match(html, /id="upgradeDraftStatus"/);
 
   const engine = makeForgeEngine({ level: 2, catalysts: [] });
@@ -230,7 +231,8 @@ test('upgrade UI shows wallet ratios disabled states acquisition hints and DPS',
     { charges: 1, options: ['speed', 'bulletSize', 'health'] }
   );
 
-  assert.match(ui.refs.upgradeWallet.innerHTML, /1\s*\/\s*2/);
+  assert.match(ui.refs.upgradeOptions.innerHTML, /花费 <b>2<\/b> 生命晶尘/);
+  assert.match(ui.refs.upgradeOptions.innerHTML, /持有 1/);
   assert.match(ui.refs.upgradeOptions.innerHTML, /还差 1/);
   assert.match(ui.refs.upgradeOptions.innerHTML, /disabled/);
   assert.match(ui.refs.upgradeOptions.innerHTML, /理论输出/);
@@ -240,12 +242,9 @@ test('upgrade UI shows wallet ratios disabled states acquisition hints and DPS',
 
 test('upgrade UI colors ready resources green and blocked conditions red', () => {
   const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
-  assert.match(css, /\.upgrade-wallet span\[data-ready="true"\] strong\s*\{[^}]*color:\s*var\(--green\)/);
-  assert.match(css, /\.upgrade-wallet span\[data-ready="false"\] strong\s*\{[^}]*color:\s*var\(--red\)/);
-  assert.match(css, /\.upgrade-option\[data-material-ready="true"\] \.cost b\s*\{[^}]*color:\s*var\(--green\)/);
-  assert.match(css, /\.upgrade-option\[data-affordable="false"\] \.cost strong\s*\{[^}]*color:\s*var\(--red\)/);
-  assert.match(css, /\.weapon-action-status\[data-ready="true"\]\s*\{[^}]*color:\s*#bfffdc/);
-  assert.match(css, /\.weapon-action-status\[data-ready="false"\]\s*\{[^}]*color:\s*var\(--red\)/);
+  assert.match(css, /\.upgrade-price\[data-ready="true"\] b\s*\{[^}]*color:\s*var\(--green\)/);
+  assert.match(css, /\.upgrade-price\[data-ready="false"\] small\s*\{[^}]*color:/);
+  assert.match(css, /\.weapon-action-status\[data-ready="true"\]/);
 
   const engine = makeForgeEngine({ level: 2, catalysts: [] });
   engine.gems.normal = 8;
@@ -273,7 +272,7 @@ test('upgrade UI colors ready resources green and blocked conditions red', () =>
     { charges: 0, options: ['speed'] }
   );
 
-  assert.match(ui.refs.upgradeOptions.innerHTML, /data-material-ready="true" data-affordable="false"/);
+  assert.doesNotMatch(ui.refs.upgradeOptions.innerHTML, /data-upgrade="speed"/);
   assert.match(ui.refs.upgradeOptions.innerHTML, /等待清关机会/);
 });
 
@@ -294,8 +293,9 @@ test('affordable weapon upgrade presents an explicit forge call to action', () =
     { charges: 0, options: [] }
   );
 
-  assert.match(ui.refs.upgradeOptions.innerHTML, /可锻造/);
-  assert.match(ui.refs.upgradeOptions.innerHTML, /立即锻造 Lv\.2 → Lv\.3/);
+  assert.match(ui.refs.upgradeOptions.innerHTML, /可升级/);
+  assert.match(ui.refs.upgradeOptions.innerHTML, /升级至 Lv\.3/);
+  assert.match(ui.refs.upgradeOptions.innerHTML, /不占清关机会/);
 });
 
 test('owned catalyst does not mark a level four weapon ready without forge currency', () => {

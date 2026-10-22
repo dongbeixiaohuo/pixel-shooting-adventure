@@ -129,6 +129,7 @@ jobs:
           time npm run qa:daily -- http://127.0.0.1:4178 --fail-daily-save --output output/playwright/daily-records-failure
           time npm run qa:campaign-save -- http://127.0.0.1:4178
           time npm run qa:modals -- http://127.0.0.1:4178
+          time npm run qa:upgrades -- http://127.0.0.1:4178
           time npm run qa:hostile-attacks -- http://127.0.0.1:4178
 
       - name: Check patch hygiene
@@ -170,6 +171,7 @@ jobs:
             output/playwright/daily-records-failure
             output/playwright/campaign-save
             output/playwright/modal-flow
+            output/playwright/upgrade-clarity
             output/hostile-attacks
           if-no-files-found: ignore
           retention-days: 7
