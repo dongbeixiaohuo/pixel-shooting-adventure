@@ -45,6 +45,7 @@
     "qa:campaign-save": "python scripts/campaign-save-audit.py",
     "qa:campaign-input": "node scripts/campaign-input-audit.mjs",
     "qa:modals": "python scripts/modal-flow-audit.py",
+    "qa:upgrades": "python scripts/upgrade-clarity-audit.py",
     "qa:startup": "python scripts/startup-readiness-audit.py",
     "qa:startup-performance": "python scripts/startup-performance-audit.py",
     "qa:audio": "python scripts/audio-delivery-audit.py",

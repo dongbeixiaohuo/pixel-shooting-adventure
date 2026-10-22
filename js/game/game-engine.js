@@ -2909,13 +2909,19 @@ export class GameEngine {
     const activeEvolution = this.weaponEvolutions[this.activeWeaponId] ?? null;
     const activeMastery = this.weaponMasteries?.[this.activeWeaponId] ?? null;
     const resonance = this.getResonanceModifiers(this.activeWeaponId);
-    const current = getWeaponStats(this.activeWeaponId, currentLevel, {
-      ...resonance,
+    const previewProgression = this.progression ?? createPlayerProgression();
+    const previewOptions = {
+      damageMultiplier: resonance.damageMultiplier,
+      projectileSpeedMultiplier: resonance.projectileSpeedMultiplier,
+      cooldownMultiplier: resonance.cooldownMultiplier * ((previewProgression.shootCooldownMs ?? 200) / 200)
+    };
+    const current = getFixedWeaponPreview(this.activeWeaponId, currentLevel, previewProgression, {
+      ...previewOptions,
       evolutionRouteId: activeEvolution?.id,
       masteryId: activeMastery?.id
     });
-    const next = currentLevel < 5 ? getWeaponStats(this.activeWeaponId, nextLevel, {
-      ...resonance,
+    const next = currentLevel < 5 ? getFixedWeaponPreview(this.activeWeaponId, nextLevel, previewProgression, {
+      ...previewOptions,
       evolutionRouteId: activeEvolution?.id
     }) : null;
     const evolutionLevel = next?.level ?? currentLevel;
@@ -2923,7 +2929,7 @@ export class GameEngine {
       ? tryEvolveWeapon(this.activeWeaponId, evolutionLevel, this.catalysts)
       : null;
     const catalystId = WEAPONS[this.activeWeaponId].catalyst;
-    const quoteProgression = this.progression ?? { ...createPlayerProgression(), weaponLevel: currentLevel };
+    const quoteProgression = { ...previewProgression };
     quoteProgression.weaponLevel = currentLevel;
     const forgeQuote = getUpgradeQuote(
       quoteProgression,
@@ -2936,27 +2942,11 @@ export class GameEngine {
       name: current.name,
       branchName: current.branchName,
       branchColor: current.branchColor,
+      artKey: WEAPON_ART[this.activeWeaponId]?.artKey ?? 'blade',
       level: currentLevel,
       maxLevel: 5,
-      current: {
-        damage: current.damage,
-        projectileCount: current.projectileCount,
-        cooldownMs: current.cooldownMs,
-        projectileSpeed: current.projectileSpeed,
-        projectileSize: current.projectileSize,
-        pierce: current.pierce,
-        estimatedDps: current.estimatedDps
-      },
-      next: next ? {
-        level: next.level,
-        damage: next.damage,
-        projectileCount: next.projectileCount,
-        cooldownMs: next.cooldownMs,
-        projectileSpeed: next.projectileSpeed,
-        projectileSize: next.projectileSize,
-        pierce: next.pierce,
-        estimatedDps: next.estimatedDps
-      } : null,
+      current,
+      next,
       forgeQuote,
       catalyst: {
         id: catalystId,
@@ -2970,6 +2960,10 @@ export class GameEngine {
         path: route.path,
         summary: route.summary,
         tradeoff: describeRouteTradeoff(this.activeWeaponId, route.id),
+        preview: getFixedWeaponPreview(this.activeWeaponId, 5, previewProgression, {
+          ...previewOptions,
+          evolutionRouteId: route.id
+        }),
         active: activeEvolution?.id === route.id
       })),
       mastery: activeMastery,
@@ -2977,6 +2971,11 @@ export class GameEngine {
       masteries: WEAPON_MASTERIES.map((mastery) => ({
         ...mastery,
         tradeoff: describeMasteryTradeoff(this.activeWeaponId, activeEvolution?.id, mastery.id),
+        preview: activeEvolution ? getFixedWeaponPreview(this.activeWeaponId, 5, previewProgression, {
+          ...previewOptions,
+          evolutionRouteId: activeEvolution.id,
+          masteryId: mastery.id
+        }) : null,
         active: activeMastery?.id === mastery.id
       }))
     };
@@ -3546,6 +3545,62 @@ function getRiftView(hiddenRift, relics) {
     label: opened
       ? `隐藏试炼已解锁，稀有保底还差 ${Math.max(0, rift.rarePityLimit - rift.pity)} 次`
       : `隐藏通道信号 ${progress}/${rift.requiredRelics}`
+  };
+}
+
+function getFixedWeaponPreview(weaponId, level, progression, modifiers = {}) {
+  const stats = getWeaponStats(weaponId, level, modifiers);
+  const sizeMultiplier = progression.bladeSizeMultiplier ?? 1;
+  const damageMultiplier = progression.bladeDamageMultiplier ?? 1;
+  const pierceBonus = progression.bladePierceBonus ?? 0;
+  const hasProjectileUpgrade = sizeMultiplier > 1 || damageMultiplier > 1 || pierceBonus > 0;
+  const damage = hasProjectileUpgrade
+    ? Math.max(1, Math.round(stats.damage * damageMultiplier))
+    : stats.damage;
+  const projectileSize = hasProjectileUpgrade
+    ? Math.round(stats.projectileSize * sizeMultiplier)
+    : stats.projectileSize;
+  const pierce = hasProjectileUpgrade
+    ? Math.max(1, stats.pierce + pierceBonus)
+    : stats.pierce;
+
+  return {
+    scope: 'fixed',
+    id: stats.id,
+    name: stats.name,
+    branchName: stats.branchName,
+    branchColor: stats.branchColor,
+    level: stats.level,
+    damage,
+    projectileCount: stats.projectileCount,
+    cooldownMs: stats.cooldownMs,
+    projectileSpeed: stats.projectileSpeed,
+    projectileSize,
+    pierce,
+    estimatedDps: Math.round(damage * stats.projectileCount * 1000 / stats.cooldownMs),
+    blastRadius: stats.blastRadius,
+    returns: stats.returns,
+    slowMs: stats.slowMs,
+    slowMultiplier: stats.slowMultiplier,
+    chainJumps: stats.chainJumps,
+    chainRadius: stats.chainRadius,
+    pullRadius: stats.pullRadius,
+    pullStrength: stats.pullStrength,
+    homingStrength: stats.homingStrength,
+    homingRange: stats.homingRange,
+    beamLength: stats.beamLength,
+    beamThickness: stats.beamThickness,
+    beamLifeMs: stats.beamLifeMs,
+    zoneRadius: stats.zoneRadius,
+    zoneDurationMs: stats.zoneDurationMs,
+    zoneTickMs: stats.zoneTickMs,
+    summonCount: stats.summonCount,
+    summonOrbitRadius: stats.summonOrbitRadius,
+    summonFireCooldownMs: stats.summonFireCooldownMs,
+    dotMs: stats.dotMs,
+    dotDps: stats.dotDps,
+    curseMs: stats.curseMs,
+    damageTakenMultiplier: stats.damageTakenMultiplier
   };
 }
 

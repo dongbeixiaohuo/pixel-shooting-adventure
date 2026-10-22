@@ -1,5 +1,5 @@
 import { getUpgradeQuote, REGULAR_UPGRADE_IDS } from '../core/progression.js';
-import { GEM_LABELS } from './narrative-data.js';
+import { renderUpgradeContent, regularUpgradePresentation, weaponActionState, weaponBenefitLines } from './upgrade-view.js';
 import { WEAPON_PRESENTATION_ORDER } from './weapon-presentation-data.js';
 import { VISUAL_SETTING_KEYS } from './visual-settings.js';
 import { ModalFocus } from './modal-focus.js';
@@ -17,6 +17,10 @@ export class UIController {
     this.dailyShareSequence = 0;
     this.resultFormId = null;
     this.publicNameDraft = '';
+    this.upgradeSection = 'character';
+    this.upgradeView = null;
+    this.pendingMastery = null;
+    this.upgradeAttempt = null;
   }
 
   cacheRefs() {
@@ -133,7 +137,8 @@ export class UIController {
       'longTermCoreCount',
       'longTermChallenges',
       'upgradeFeedback',
-      'upgradeWallet',
+      'upgradeTabs', 'characterUpgradeTab', 'weaponUpgradeTab', 'upgradeCharacterCount',
+      'upgradeWeaponState', 'weaponUpgradeReady', 'upgradeScroll', 'returnToBattleBtn',
       'upgradeDraftStatus',
       'upgradeOptions',
       'armorySummary',
@@ -241,6 +246,17 @@ export class UIController {
     document.getElementById('finaleReturnBtn').addEventListener('click', actions.finishFinale);
     document.getElementById('closeUpgradeBtn').addEventListener('click', actions.closeUpgrade);
     this.refs.firstUpgradeContinueBtn?.addEventListener('click', actions.closeUpgrade);
+    this.refs.returnToBattleBtn?.addEventListener('click', actions.closeUpgrade);
+    for (const [index, id] of ['characterUpgradeTab', 'weaponUpgradeTab'].entries()) {
+      this.refs[id]?.addEventListener('click', () => this.selectUpgradeSection(index ? 'weapon' : 'character'));
+      this.refs[id]?.addEventListener('keydown', event => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        const section = event.key === 'Home' ? 'character' : event.key === 'End' ? 'weapon' : index ? 'character' : 'weapon';
+        this.selectUpgradeSection(section);
+        this.refs[section === 'weapon' ? 'weaponUpgradeTab' : 'characterUpgradeTab']?.focus();
+      });
+    }
     document.getElementById('openUpgradeBtn').addEventListener('click', actions.openUpgrade);
     document.getElementById('closeArmoryBtn').addEventListener('click', actions.closeArmory);
     document.getElementById('openArmoryBtn').addEventListener('click', actions.openArmory);
@@ -265,10 +281,18 @@ export class UIController {
       actions.dismissLootReveal?.();
     });
 
-    this.refs.upgradeOptions.addEventListener('click', (event) => {
-      const button = event.target.closest('[data-upgrade]');
-      if (button) {
-        actions.upgrade(button.dataset.upgrade);
+    this.refs.upgradeOptions.addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (!button || button.disabled) return;
+      if (button.dataset.cancelMastery) {
+        const id = button.dataset.cancelMastery;
+        this.pendingMastery = null;
+        this.renderUpgradeOptions();
+        this.refs.upgradeOptions.querySelector(`[data-upgrade="mastery:${id}"]`)?.focus();
+      } else if (button.dataset.confirmMastery) {
+        this.confirmWeaponMastery(actions.upgrade);
+      } else if (button.dataset.upgrade) {
+        this.requestUpgrade(button.dataset.upgrade, actions.upgrade);
       }
     });
 
@@ -582,8 +606,14 @@ export class UIController {
   }
 
   showUpgrade(visible) {
+    this.pendingMastery = null;
     if (visible) {
-      this.setUpgradeFeedback('选择一项强化，消耗对应晶体。', 'idle');
+      const view = this.upgradeView;
+      this.upgradeSection = view?.draft.firstGuide || (view?.draft.charges ?? 0) > 0
+        ? 'character' : view && weaponActionState(view.gems, view.weapon).ready ? 'weapon' : 'character';
+      this.renderUpgradeOptions();
+      this.setUpgradeFeedback('战斗已暂停。选好强化后，随时返回战斗。', 'idle');
+      if (this.refs.upgradeScroll) this.refs.upgradeScroll.scrollTop = 0;
     }
     this.modalFocus.setVisible(this.refs.upgradePanel, visible, this.refs.closeUpgradeBtn, this.modalDismiss.upgradePanel);
   }
@@ -596,7 +626,8 @@ export class UIController {
         ? 'draft'
         : forgeReady ? 'forge' : 'idle';
     setValue(this.refs.openUpgradeBtn.dataset, 'ready', ready);
-    setText(this.refs.upgradeReadyCount, draftCharges);
+    setText(this.refs.upgradeReadyCount, `强化 ${draftCharges}`);
+    setValue(this.refs.weaponUpgradeReady, 'hidden', !forgeReady);
     setValue(this.refs.upgradeReadyCount, 'hidden', draftCharges <= 0);
     setValue(this.refs.openUpgradeBtn, 'title', forgeReady
       ? `协议强化 ${draftCharges} 次，当前武器可锻造`
@@ -696,7 +727,8 @@ export class UIController {
       return;
     }
 
-    this.refs.upgradeFeedback.textContent = message;
+    this.refs.upgradeFeedback.textContent = tone === 'success' && this.upgradeAttempt
+      ? `已获得：${this.upgradeAttempt}` : message;
     this.refs.upgradeFeedback.dataset.tone = tone;
   }
 
@@ -857,51 +889,80 @@ export class UIController {
   }
 
   updateUpgradeOptions(gems, progression, weaponUpgrade = null, draft = null) {
-    const firstGuide = draft?.firstGuide === true;
-    const draftOptions = draft?.options?.length ? draft.options : REGULAR_UPGRADE_IDS;
-    const draftCharges = Number.isFinite(draft?.charges) ? draft.charges : 1;
-    const quotes = draftOptions
-      .map((upgradeId) => getUpgradeQuote(progression, gems, upgradeId))
-      .filter(Boolean);
-    const weaponCard = weaponUpgrade ? renderWeaponUpgradeCard(gems, weaponUpgrade) : '';
-    const regularOptions = quotes.map((quote) => {
-      const enabled = draftCharges > 0 && quote.affordable;
-      const shortfall = draftCharges <= 0
-        ? '<strong>等待清关机会</strong>'
-        : quote.capped
-          ? '<strong>已达上限</strong>'
-          : quote.missing > 0
-            ? `<strong>还差 ${quote.missing}</strong>`
-            : '<strong>材料充足</strong>';
-      return `
-        <button class="upgrade-option" data-upgrade="${quote.id}" data-material-ready="${quote.affordable ? 'true' : 'false'}" data-affordable="${enabled ? 'true' : 'false'}" ${enabled ? '' : 'disabled'}>
-          <span>
-            <strong>${firstGuide ? ({ speed: '移动更快', bulletSize: '投射刃更宽、更有力' }[quote.id] ?? quote.label) : quote.label} · Lv.${quote.level}${quote.capped ? ' MAX' : ''}</strong>
-            <small>${escapeHtml(quote.currentValue)}${quote.nextValue ? ` → ${escapeHtml(quote.nextValue)}` : ''}</small>
-            <small class="source-hint">${escapeHtml(quote.sourceHint)}</small>
-          </span>
-          <span class="cost">
-            <small>${gemLabel(quote.gemType)}</small>
-            <b>${quote.held} / ${quote.cost}</b>
-            ${shortfall}
-          </span>
-        </button>
-      `;
-    }).join('');
+    this.upgradeView = {
+      gems, progression, weapon: weaponUpgrade,
+      draft: draft ?? { charges: 1, options: REGULAR_UPGRADE_IDS, firstGuide: false }
+    };
+    this.pendingMastery = null;
+    if (draft?.firstGuide || !weaponUpgrade) this.upgradeSection = 'character';
+    this.renderUpgradeOptions();
+  }
 
-    if (this.refs.upgradeWallet) {
-      this.updateMarkup(this.refs.upgradeWallet, renderUpgradeWallet(quotes, weaponUpgrade?.forgeQuote));
+  selectUpgradeSection(section) {
+    if (!this.upgradeView || (section === 'weapon' && (!this.upgradeView.weapon || this.upgradeView.draft.firstGuide))) return;
+    this.upgradeSection = section;
+    this.pendingMastery = null;
+    this.renderUpgradeOptions();
+    if (this.refs.upgradeScroll) this.refs.upgradeScroll.scrollTop = 0;
+  }
+
+  renderUpgradeOptions() {
+    if (!this.upgradeView) return;
+    const { gems, weapon, draft } = this.upgradeView;
+    const firstGuide = draft.firstGuide === true;
+    const charges = draft.charges ?? 0;
+    const state = weaponActionState(gems, weapon);
+    setValue(this.refs.upgradeTabs, 'hidden', firstGuide || !weapon);
+    setText(this.refs.upgradeCharacterCount, charges > 0 ? `可选 ${charges} 次` : '等待清关');
+    setText(this.refs.upgradeWeaponState, state.label);
+    for (const section of ['character', 'weapon']) {
+      const tab = this.refs[section === 'character' ? 'characterUpgradeTab' : 'weaponUpgradeTab'];
+      tab?.setAttribute?.('aria-selected', String(section === this.upgradeSection));
+      setValue(tab, 'tabIndex', section === this.upgradeSection ? 0 : -1);
     }
-    if (this.refs.upgradeDraftStatus) {
-      this.refs.upgradeDraftStatus.textContent = firstGuide
-        ? '安全强化 · 下一波暂停等你。之后可按 U 手动打开。'
-        : draftCharges > 0
-        ? `协议强化机会 ${draftCharges} 次 · 本轮从三项中选择一项`
-        : '协议强化机会 0 次 · 清理下一关后刷新三项选择';
-    }
+    setText(this.refs.upgradeDraftStatus, firstGuide
+      ? '安全强化 · 下一波暂停等你。'
+      : this.upgradeSection === 'weapon' ? '武器成长只消耗材料，不占清关机会。'
+      : charges > 0 ? `剩余 ${charges} 次清关机会 · 选择一次，消耗一次` : '清理下一关后获得新的强化机会。');
     setValue(this.refs.firstUpgradeContinueBtn, 'hidden', !firstGuide);
-    setText(this.refs.firstUpgradeContinueBtn, draftCharges > 0 ? '稍后强化，继续第 2 关' : '带上强化，继续第 2 关');
-    this.updateMarkup(this.refs.upgradeOptions, `${weaponCard}${regularOptions}`, 'upgrade');
+    setValue(this.refs.returnToBattleBtn, 'hidden', firstGuide);
+    setText(this.refs.firstUpgradeContinueBtn, charges > 0 ? '稍后强化，继续第 2 关' : '带上强化，继续第 2 关');
+    this.updateMarkup(this.refs.upgradeOptions, renderUpgradeContent({
+      ...this.upgradeView, section: this.upgradeSection, pendingMastery: this.pendingMastery
+    }), 'upgrade');
+  }
+
+  requestUpgrade(id, upgrade) {
+    const view = this.upgradeView;
+    if (!view) return;
+    if (id.startsWith('mastery:')) {
+      const item = view.weapon?.masteries.find(entry => `mastery:${entry.id}` === id);
+      if (!item || view.weapon.masteryState !== 'ready' || (view.gems.advanced ?? 0) < item.cost) return;
+      this.pendingMastery = item.id;
+      this.renderUpgradeOptions();
+      this.refs.upgradeOptions?.querySelector?.('[data-confirm-mastery]')?.focus();
+      return;
+    }
+    let benefit = '';
+    if (id.startsWith('weapon')) {
+      const route = view.weapon?.routes.find(entry => `weapon:${entry.id}` === id);
+      const next = route?.preview ?? view.weapon?.next;
+      benefit = `${route?.name ?? view.weapon?.name} · ${weaponBenefitLines(view.weapon.current, next).join(' · ')}`;
+    } else {
+      const quote = getUpgradeQuote(view.progression, view.gems, id);
+      if (quote) benefit = regularUpgradePresentation(quote, view.progression).benefit;
+    }
+    this.upgradeAttempt = benefit;
+    try { upgrade(id); } finally { this.upgradeAttempt = null; }
+  }
+
+  confirmWeaponMastery(upgrade) {
+    const view = this.upgradeView;
+    const item = view?.weapon?.masteries.find(entry => entry.id === this.pendingMastery);
+    if (!item || view.weapon.masteryState !== 'ready' || (view.gems.advanced ?? 0) < item.cost) return;
+    this.pendingMastery = null;
+    this.upgradeAttempt = `${item.name} · ${weaponBenefitLines(view.weapon.current, item.preview).join(' · ')}`;
+    try { upgrade(`mastery:${item.id}`); } finally { this.upgradeAttempt = null; }
   }
 
   updateMarkup(container, markup, identityKey) {
@@ -955,110 +1016,6 @@ export class UIController {
   }
 }
 
-function gemLabel(type) {
-  return GEM_LABELS[type] ?? type;
-}
-
-function renderWeaponUpgradeCard(gems, weapon) {
-  const nextLevel = weapon.next ? `Lv.${weapon.level} → Lv.${weapon.next.level}` : `Lv.${weapon.level}`;
-  const evolutionLine = getEvolutionLine(weapon);
-  const branchColor = escapeHtml(weapon.branchColor ?? '#49a7ff');
-  const actionReady = isWeaponCardReady(gems, weapon);
-  const actionLabel = weapon.masteryState === 'ready'
-    ? actionReady ? '可选择终局专精' : '专精材料不足'
-    : weapon.evolutionState === 'ready'
-      ? actionReady ? '可进化' : '进化材料不足'
-      : actionReady ? '可锻造' : '锻造准备中';
-
-  return `
-    <div class="weapon-upgrade-card weapon-branch-card" data-material-ready="${weapon.forgeQuote?.affordable ? 'true' : 'false'}" data-ready="${actionReady ? 'true' : 'false'}" style="--branch-color: ${branchColor}">
-      <span class="weapon-upgrade-main">
-        <small>当前流派：${escapeHtml(weapon.branchName ?? weapon.name)}</small>
-        <strong>${escapeHtml(weapon.name)} ${nextLevel}</strong>
-        <small>${getWeaponStatLine(weapon)}</small>
-        <small>${getWeaponRoleLine(weapon.current)}</small>
-        <small>${escapeHtml(evolutionLine)}</small>
-      </span>
-      <span class="weapon-upgrade-action">
-        <span class="weapon-action-status" data-ready="${actionReady ? 'true' : 'false'}">${actionLabel}</span>
-        <strong>${GEM_LABELS.ultimate} ${weapon.forgeQuote?.held ?? 0} / ${weapon.forgeQuote?.cost ?? 0}</strong>
-        <span class="branch-rule">重复武器棱核转化为 1 枚${GEM_LABELS.ultimate}</span>
-        <span class="branch-rule">${escapeHtml(getCatalystLine(weapon))}</span>
-        ${renderWeaponRouteChoices(weapon, gems)}
-      </span>
-    </div>
-  `;
-}
-
-function renderWeaponRouteChoices(weapon, gems) {
-  if (weapon.evolutionState === 'active') {
-    if (weapon.masteryState === 'active') {
-      return `<span class="branch-rule">最终专精：${escapeHtml(weapon.mastery.name)} / 已锁定</span>`;
-    }
-
-    return `
-      <span class="branch-rule mastery-warning">最终专精不可逆</span>
-      ${weapon.masteries.map((mastery) => `
-        <button class="weapon-route-button mastery-button" data-ready="${(gems.advanced ?? 0) >= mastery.cost ? 'true' : 'false'}" data-upgrade="mastery:${escapeHtml(mastery.id)}" ${(gems.advanced ?? 0) >= mastery.cost ? '' : 'disabled'}>
-          <span>${escapeHtml(mastery.name)} · ${GEM_LABELS.advanced} ${gems.advanced ?? 0} / ${mastery.cost}</span>
-          <small>${escapeHtml(mastery.tradeoff?.summary ?? mastery.summary)}</small>
-        </button>
-      `).join('')}
-    `;
-  }
-
-  if (weapon.evolutionState === 'locked' && weapon.next?.level === weapon.maxLevel) {
-    const quote = weapon.forgeQuote;
-    const enabled = Boolean(quote?.affordable);
-    return `
-      <button class="weapon-route-button" data-ready="${enabled ? 'true' : 'false'}" data-upgrade="weapon" ${enabled ? '' : 'disabled'}>
-        锻造至 Lv.${weapon.maxLevel} · ${GEM_LABELS.ultimate} ${quote?.held ?? 0} / ${quote?.cost ?? 0}
-        <small>${quote?.missing ? `还差 ${quote.missing} · ` : ''}${escapeHtml(getCatalystLine(weapon))}</small>
-      </button>
-    `;
-  }
-
-  if (weapon.evolutionState === 'locked' && !weapon.next) {
-    return `<span class="branch-rule">已满级，等待${escapeHtml(formatCatalyst(weapon.catalyst?.id))}后选择进化</span>`;
-  }
-
-  if (!weapon.next && weapon.evolutionState !== 'ready') {
-    return `<span class="branch-rule">已满级</span>`;
-  }
-
-  if (weapon.next && (weapon.next.level < weapon.maxLevel || !weapon.routes?.length)) {
-    const quote = weapon.forgeQuote;
-    const enabled = quote?.affordable;
-    return `
-      <button class="weapon-route-button primary-forge-action" data-ready="${enabled ? 'true' : 'false'}" data-upgrade="weapon" ${enabled ? '' : 'disabled'}>
-        ${enabled ? `立即锻造 Lv.${weapon.level} → Lv.${weapon.next.level}` : `锻造至 Lv.${weapon.next.level}`} · ${GEM_LABELS.ultimate} ${quote?.held ?? 0} / ${quote?.cost ?? 0}
-        <small>${quote?.missing ? `还差 ${quote.missing} · ` : ''}${escapeHtml(quote?.sourceHint ?? '')}</small>
-      </button>
-    `;
-  }
-
-  const requiresLevelCost = weapon.level < weapon.maxLevel;
-  const enabled = requiresLevelCost ? weapon.forgeQuote?.affordable : weapon.catalyst?.owned;
-  return weapon.routes.map((route) => `
-    <button class="weapon-route-button" data-ready="${enabled ? 'true' : 'false'}" data-upgrade="weapon:${escapeHtml(route.id)}" ${enabled ? '' : 'disabled'}>
-      <span>${escapeHtml(route.name)}</span>
-      <small>${escapeHtml(route.tradeoff?.summary ?? route.summary)}</small>
-      <small>${requiresLevelCost
-        ? `${GEM_LABELS.ultimate} ${weapon.forgeQuote?.held ?? 0} / ${weapon.forgeQuote?.cost ?? 0}`
-        : `${getCatalystLine(weapon)} · 进化不重复收费`}</small>
-    </button>
-  `).join('');
-}
-
-function isWeaponCardReady(gems, weapon) {
-  if (weapon.masteryState === 'ready') {
-    return weapon.masteries.some((mastery) => (gems.advanced ?? 0) >= mastery.cost);
-  }
-  if (weapon.evolutionState === 'ready') {
-    return weapon.level >= weapon.maxLevel || Boolean(weapon.forgeQuote?.affordable);
-  }
-  return Boolean(weapon.next && weapon.forgeQuote?.affordable);
-}
 
 function renderArmoryWeapon(weapon) {
   const routes = weapon.routes.map((route) => `
@@ -1170,67 +1127,6 @@ function formatPercent(value) {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
 }
 
-function getWeaponStatLine(weapon) {
-  if (!weapon.next) {
-    return `伤害 ${weapon.current.damage} / 弹数 ${weapon.current.projectileCount} / 冷却 ${weapon.current.cooldownMs}ms / 理论输出 ${weapon.current.estimatedDps}/秒`;
-  }
-
-  return [
-    `伤害 ${weapon.current.damage}→${weapon.next.damage}`,
-    `弹数 ${weapon.current.projectileCount}→${weapon.next.projectileCount}`,
-    `冷却 ${weapon.current.cooldownMs}→${weapon.next.cooldownMs}ms`,
-    `理论输出 ${weapon.current.estimatedDps}→${weapon.next.estimatedDps}/秒`
-  ].join(' / ');
-}
-
-function getWeaponRoleLine(stats) {
-  return `刃幅 ${stats.projectileSize}px / 贯穿 ${stats.pierce} / 单轮总伤 ${stats.damage * stats.projectileCount}`;
-}
-
-function getCatalystLine(weapon) {
-  if (!weapon.catalyst?.id) return '无需协议催化剂';
-  return `${formatCatalyst(weapon.catalyst.id)}：${weapon.catalyst.owned ? '已获得' : '未获得，Boss 战后解锁'}`;
-}
-
-function formatCatalyst(id) {
-  return {
-    attack_core: '强攻协议密钥',
-    speed_core: '迅捷协议密钥',
-    precision_core: '精准协议密钥',
-    magnet_core: '引力协议密钥'
-  }[id] ?? id;
-}
-
-function renderUpgradeWallet(quotes, weaponQuote) {
-  const grouped = new Map();
-  for (const quote of [...quotes, weaponQuote].filter(Boolean)) {
-    const current = grouped.get(quote.gemType);
-    if (!current || quote.cost < current.cost) {
-      grouped.set(quote.gemType, quote);
-    }
-  }
-
-  return [...grouped.values()].map((quote) => `
-    <span data-ready="${quote.affordable ? 'true' : 'false'}">
-      <small>${gemLabel(quote.gemType)} · 最低需求</small>
-      <strong>${quote.held} / ${quote.cost}</strong>
-    </span>
-  `).join('');
-}
-
-function getEvolutionLine(weapon) {
-  if (!weapon.evolution) {
-    return 'Lv.5 后根据协议密钥解锁形态';
-  }
-
-  if (weapon.evolutionState === 'active') {
-    return weapon.mastery
-      ? `已进化：${weapon.evolution.name} / 最终专精：${weapon.mastery.name}`
-      : `已进化：${weapon.evolution.name} / 可选择最终专精`;
-  }
-
-  return `本次满级进化：${weapon.evolution.name}`;
-}
 
 function setValue(target, key, value) {
   if (target && target[key] !== value) target[key] = value;
