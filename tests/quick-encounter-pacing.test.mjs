@@ -208,5 +208,6 @@ test('the frame pause gate cannot advance a cleared pack, and restart discards i
   assert.equal(engine.quickRun.pack, 0);
   assert.equal(engine.quickRun.stage, 1);
   assert.equal(engine.quickRun.choices.length, 0);
-  assert.equal(engine.enemies.length, 1);
+  assert.equal(engine.quickRun.combatPacing, true, 'skipping or completing the lesson unlocks replay pacing next run');
+  assert.equal(engine.enemies.length, 4);
 });

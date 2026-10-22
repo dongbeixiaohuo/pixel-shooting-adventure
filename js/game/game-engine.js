@@ -1,4 +1,5 @@
 import { ComboTracker } from '../core/combo-tracker.js';
+import { CombatFeedback, advanceHitReactions, getStrikeStyle, impactDirection } from './combat-feedback.js';
 import { getActionTimeMs } from '../core/action-cost-table.js';
 import { calculateThreat } from '../core/threat-system.js';
 import { TimeController } from '../core/time-controller.js';
@@ -22,6 +23,7 @@ import { updateGems, updateProjectiles } from './motion-system.js';
 import { CAMPAIGN_ENDING, GEM_LABELS, GAME_TITLE, HIDDEN_TRIAL_ENDING, getBossDeathLine, getChapterForLevel, getLevelIntroLine, getMemoryFragment } from './narrative-data.js';
 import { ParticleSystem } from './particle-system.js';
 import { Renderer } from './renderer.js';
+import { DodgeMovementWindow } from './dodge-movement.js';
 import { addGems as addGemReward, collectGems, createGemDrop, createWeaponGemDrop, getBossGemDrops, getEnemyGemDrops, getGemName, getWeaponGemPickupPreview } from './resource-system.js';
 import { WORLD } from './world-data.js';
 import { AudioFeedback } from './audio-system.js';
@@ -731,7 +733,9 @@ export class GameEngine {
     this.campaignCheckpoint = null;
     this.campaignSave = mode === 'normal' && options.campaignSave
       ? { expectedRaw: options.campaignSave.expectedRaw, completed: false, error: null } : null;
-    this.quickRun = mode === 'quick' ? createQuickRun(options.dailyChallenge) : null;
+    this.quickRun = mode === 'quick' ? createQuickRun(options.dailyChallenge, {
+      combatPacing: this.quickProgress?.tutorialComplete === true && !options.tutorial
+    }) : null;
     this.playClock?.reset();
     this.dailyResult = null;
     this.resultKeepsakeIds = [];
@@ -780,10 +784,13 @@ export class GameEngine {
     this.hiddenTrialRun = null;
     this.finalResult = null;
     this.lastMovementDistance = 0;
+    this.dodgeMovementWindow = new DodgeMovementWindow();
+    this.dodgeMovementDistance = 0;
     this.activeWeaponId = 'basic_knife';
     this.catalysts = ['attack_core'];
     this.playerProjectiles = [];
     this.weaponEffects = new WeaponEffectSystem();
+    this.combatFeedback = new CombatFeedback();
     this.weaponTriggers = new WeaponTriggerSystem();
     this.enemyProjectiles = [];
     this.enemies = [];
@@ -911,6 +918,9 @@ export class GameEngine {
     const attackOrdinal = this.attackOrdinal;
     this.fireClockMs += deltaMs;
     this.updateScreenImpact(deltaMs);
+    this.particles.update(deltaMs);
+    advanceDeathVisuals(this.deathVisuals, deltaMs);
+    advanceHitReactions(this.boss ? [...this.enemies, this.boss] : this.enemies, deltaMs);
     const movementDistance = this.movePlayer(deltaMs);
     this.lastMovementDistance = movementDistance;
     this.hostileAttackDirector.observePlayerStop({
@@ -958,7 +968,6 @@ export class GameEngine {
     }
 
     advanceCharacterVisual(this.player, worldDeltaMs);
-    advanceDeathVisuals(this.deathVisuals, worldDeltaMs);
     for (const enemy of this.enemies) advanceHostileVisual(enemy, worldDeltaMs);
     if (this.boss) advanceHostileVisual(this.boss, worldDeltaMs);
     this.updateTimers(worldDeltaMs);
@@ -1015,7 +1024,6 @@ export class GameEngine {
     });
     this.lastHostileAttackOrdinal = this.attackOrdinal;
     updateGems(this.gemsOnMap, worldDeltaMs, this.player);
-    this.particles.update(worldDeltaMs);
     this.combo.update(this.worldTimeMs);
     this.handleCollisions();
     this.advanceLevelIfClear(worldDeltaMs);
@@ -1038,6 +1046,8 @@ export class GameEngine {
     const previous = { x: this.player.x, y: this.player.y };
     this.player.x = clamp(this.player.x + movement.x * speed * deltaMs / 1000, 0, WORLD.width - this.player.width);
     this.player.y = clamp(this.player.y + movement.y * speed * deltaMs / 1000, 0, WORLD.height - this.player.height);
+    this.dodgeMovementWindow ??= new DodgeMovementWindow();
+    this.dodgeMovementDistance = this.dodgeMovementWindow.record(this.player.x - previous.x, this.player.y - previous.y, deltaMs);
     return distance(previous, this.player);
   }
 
@@ -1299,6 +1309,11 @@ export class GameEngine {
   emitWeaponReleaseEffect(weaponId, { origin, targetPoint, direction, projectiles, command }) {
     const profile = getWeaponEffectProfile(weaponId);
     const visibleProjectile = projectiles.find((projectile) => !projectile.hiddenProjectile) ?? projectiles[0];
+    if (projectiles.some(projectile => projectile.countered)) {
+      this.weaponEffects?.emit({ kind: 'counter_release', style: 'counter', x: origin.x, y: origin.y,
+        direction, radius: 38, color: '#fff4ba', lifeMs: 220, timeDomain: 'real', layer: 'combat' });
+      this.audio?.playCounterRelease?.();
+    }
     this.weaponEffects?.emit({
       kind: 'release_signature',
       weaponId,
@@ -1338,7 +1353,7 @@ export class GameEngine {
     } else if (weaponId === 'spirit_bell') {
       effect = { kind: 'bell_wave', x: origin.x, y: origin.y, lifeMs: 420, layer: 'ground' };
     } else if (weaponId === 'chrono_cannon') {
-      effect = { kind: 'chrono_hitstop', x: origin.x, y: origin.y, radius: 34, lifeMs: 140, layer: 'combat' };
+      effect = { kind: 'chrono_hitstop', x: origin.x, y: origin.y, radius: 34, lifeMs: 140, timeDomain: 'real', layer: 'combat' };
     }
     if (effect) {
       this.weaponEffects?.emit(effect);
@@ -1627,7 +1642,7 @@ export class GameEngine {
     this.boss = null;
     this.nextLevelDelayMs = 0;
 
-    const encounter = this.quickRun ? buildQuickEncounter(this.quickRun.stage, this.quickRun.pack, this.player, this.quickRun.challenge) : buildEncounter({ level: this.level, mode: this.mode });
+    const encounter = this.quickRun ? buildQuickEncounter(this.quickRun.stage, this.quickRun.pack, this.player, this.quickRun.challenge, this.quickRun) : buildEncounter({ level: this.level, mode: this.mode });
     const chapter = getChapterForLevel(this.level);
     this.enemies = encounter.enemies;
     this.boss = encounter.boss;
@@ -1678,8 +1693,7 @@ export class GameEngine {
       onBossDefeated: () => this.defeatBoss(),
       onDamageText: (target, damage, projectile) => {
         setHostileVisualState(target, 'hurt');
-        const color = projectile?.weaponId === 'prism_beam' ? '#9cf7ff' : '#fff2a8';
-        this.particles.text(target.x + target.width / 2, target.y, `-${Math.max(1, Math.round(damage))}`, color);
+        (this.combatFeedback ??= new CombatFeedback()).damageText(this.particles, target, damage, projectile);
       },
       onImpactEffect: (effect) => this.renderImpactEffect(effect),
       onHostileAttachmentDestroyed: (entity) => this.hostileAttackDirector.onEntityRemoved(entity),
@@ -1716,6 +1730,14 @@ export class GameEngine {
   renderImpactEffect(effect) {
     const target = effect.target;
     if (!target) {
+      return;
+    }
+    const strike = (this.combatFeedback ??= new CombatFeedback()).impact(effect, this.weaponEffects, this.fireClockMs ?? 0);
+    if (strike) {
+      if (!strike.repeated) {
+        if (strike.intensity > 0) this.triggerScreenImpact(strike.intensity, 150, strike.color);
+        this.audio?.playWeaponImpact?.(effect.projectile.weaponId);
+      }
       return;
     }
     if (effect.projectile?.crown) {
@@ -1823,7 +1845,7 @@ export class GameEngine {
   triggerScreenImpact(intensity = 4, durationMs = 140, color = '#ffffff') {
     this.screenImpact ??= createScreenImpactState();
     const nowMs = this.fireClockMs ?? this.worldTimeMs ?? 0;
-    if (nowMs - (this.lastScreenImpactAt ?? -Infinity) < 80) {
+    if (nowMs - (this.lastScreenImpactAt ?? -Infinity) < 80 && intensity <= this.screenImpact.intensity) {
       return false;
     }
     if (intensity >= this.screenImpact.intensity || this.screenImpact.remainingMs <= 0) {
@@ -1852,7 +1874,7 @@ export class GameEngine {
       enemies: this.enemies,
       enemyProjectiles: this.enemyProjectiles,
       boss: this.boss,
-      movementDistance: this.lastMovementDistance,
+      movementDistance: this.dodgeMovementDistance ?? this.lastMovementDistance,
       nowMs: this.worldTimeMs,
       onHostileRemoved: (entity) => this.hostileAttackDirector.onEntityRemoved(entity),
       onDamage: (_player, damageOutcome, source) => {
@@ -1973,14 +1995,15 @@ export class GameEngine {
     this.emitCorrosiveMist(enemy);
     this.score += enemy.rank === 'elite' ? 50 : enemy.rank === 'support' ? 35 : 20;
     this.particles.burst(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, enemy.color, enemy.rank === 'elite' ? 18 : 10);
-    this.particles.shatter?.(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, enemy.color, enemy.rank === 'elite' ? 28 : 16);
+    this.particles.shatter?.(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, enemy.color, enemy.rank === 'elite' ? 28 : 16,
+      getStrikeStyle(projectile ?? {}) ? impactDirection(projectile) : null);
     this.particles.shockwave?.(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, enemy.color, {
       radius: enemy.rank === 'elite' ? 66 : 42,
       lifeMs: 320,
       width: enemy.rank === 'elite' ? 5 : 3
     });
-    this.triggerScreenImpact(enemy.rank === 'elite' ? 6 : 2.5, enemy.rank === 'elite' ? 190 : 110, enemy.color);
-    this.audio?.playEnemyKill?.();
+    this.triggerScreenImpact(projectile?.countered ? 7 : enemy.rank === 'elite' ? 6 : 2.5, enemy.rank === 'elite' ? 190 : 110, enemy.color);
+    this.audio?.playEnemyKill?.({ elite: enemy.rank === 'elite', countered: projectile?.countered === true });
 
     const comboReward = this.combo.recordKill(this.worldTimeMs);
     this.recordBuildHighlight(enemy, projectile);

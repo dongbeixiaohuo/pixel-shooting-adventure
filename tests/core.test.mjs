@@ -2862,7 +2862,7 @@ test('prism blade width upgrade enlarges and empowers blades without resizing th
   assert.ok(engine.playerProjectiles[0].damage > baselineProjectile.damage);
 });
 
-test('screen impacts are throttled to one accepted shake per 80ms', () => {
+test('screen impacts throttle repeats for 80ms but let a stronger accent take priority', () => {
   const engine = Object.create(GameEngine.prototype);
   engine.screenImpact = { intensity: 0, durationMs: 0, remainingMs: 0, color: '#ffffff' };
   engine.fireClockMs = 1000;
@@ -2872,7 +2872,9 @@ test('screen impacts are throttled to one accepted shake per 80ms', () => {
 
   engine.fireClockMs = 1050;
   engine.triggerScreenImpact(6, 150, '#ff3d5a');
-  assert.equal(engine.screenImpact.intensity, 5);
+  assert.equal(engine.screenImpact.intensity, 6);
+  assert.equal(engine.triggerScreenImpact(5, 150, '#ffd95a'), false);
+  assert.equal(engine.triggerScreenImpact(6, 150, '#ff3d5a'), false);
 
   engine.fireClockMs = 1080;
   engine.triggerScreenImpact(6, 150, '#ff3d5a');

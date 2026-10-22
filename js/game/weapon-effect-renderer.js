@@ -1,4 +1,5 @@
 import { clamp } from '../core/math.js';
+import { drawCombatStrike } from './combat-feedback.js';
 
 const WHITE = '#f7fbff';
 const INK = '#071018';
@@ -23,6 +24,8 @@ export const PROJECTILE_DRAWERS = new Map([
 ]);
 
 const EFFECT_DRAWERS = new Map([
+  ['combat_strike', drawCombatStrike],
+  ['counter_release', drawCombatStrike],
   ['weapon_hit', drawWeaponHit],
   ['slow', (ctx, effect) => drawRing(ctx, effect.x, effect.y, effect.radius ?? 24, '#b56cff', 2, 0.7)],
   ['pull', drawSingularity],

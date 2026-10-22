@@ -23,7 +23,7 @@ export class ParticleSystem {
     }
   }
 
-  shatter(x, y, color, count = 18) {
+  shatter(x, y, color, count = 18, direction = null) {
     for (let i = 0; i < count; i += 1) {
       const angle = i / Math.max(1, count) * Math.PI * 2 + randomBetween(-0.16, 0.16);
       const speed = randomBetween(120, 360);
@@ -32,8 +32,8 @@ export class ParticleSystem {
         y,
         color: i % 3 === 0 ? '#f7fbff' : color,
         size: randomBetween(2, 6),
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
+        vx: Math.cos(angle) * speed * (direction ? 0.5 : 1) + (direction?.x ?? 0) * 170,
+        vy: Math.sin(angle) * speed * (direction ? 0.5 : 1) + (direction?.y ?? 0) * 170,
         lifeMs: randomBetween(260, 620)
       });
     }
@@ -73,14 +73,17 @@ export class ParticleSystem {
   }
 
   text(x, y, value, color = '#ffffff') {
-    this.floaters.push({
+    const floater = {
       x,
       y,
       value,
       color,
       lifeMs: 900,
       maxLifeMs: 900
-    });
+    };
+    if (this.floaters.length >= 64) this.floaters.shift();
+    this.floaters.push(floater);
+    return floater;
   }
 
   update(deltaMs) {

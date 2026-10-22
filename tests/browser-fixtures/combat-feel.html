@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <base href="/"><title>打击反馈 · 隔离试玩</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    body { overflow: auto; display: grid; grid-template-rows: auto minmax(400px, 1fr); }
+    .feel-controls { position: relative; z-index: 100; margin: 10px auto; max-width: 960px; padding: 12px; background: #0b1520; border: 1px solid #557079; color: #e5f7ef; font: 14px/1.6 monospace; }
+    .feel-controls h1 { font-size: 18px; margin: 0 0 4px; color: #ffd28a; }
+    .feel-controls p { margin: 4px 0 8px; }
+    .feel-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .feel-actions button { min-height: 44px; padding: 8px 12px; font: inherit; background: #18303a; color: #e5f7ef; border: 1px solid #62838b; cursor: pointer; }
+    .feel-actions button[aria-pressed="true"] { color: #071018; background: #ffd28a; }
+    #gameShell { margin: 0 auto; height: 100%; }
+    #rankedRunStatus { display: none; }
+    #feelStatus { display: block; margin-top: 8px; }
+    @media (max-width: 600px) { .feel-controls { margin: 4px; padding: 8px; } .feel-actions { gap: 4px; } }
+  </style>
+</head>
+<body>
+  <section class="feel-controls" aria-label="隔离试玩控制">
+    <h1>打击反馈 · 隔离试玩</h1>
+    <p>内存存档，不上传成绩。WASD / 方向键移动，空格射击；长按空格给重炮蓄力。停下松键，时间静止。</p>
+    <div class="feel-actions">
+      <button data-weapon="scatter_fang" aria-pressed="false">裂齿散射枪 · 近距离重击</button>
+      <button data-weapon="pierce_lance" aria-pressed="false">炎阳断刃 · 一线贯穿</button>
+      <button data-weapon="chrono_cannon" aria-pressed="false">逆秒重炮 · 蓄力回响</button>
+      <button id="feelCounter">反击练习</button>
+      <button id="feelCounterDemo">反击演示 · 预置窗口</button>
+      <button id="feelQuick">完整短局 · 新节奏</button>
+    </div>
+    <output id="feelStatus" aria-live="polite">选择一种武器开始。</output>
+  </section>
+  <script type="module" src="/tests/browser-fixtures/combat-feel.js"></script>
+</body>
+</html>

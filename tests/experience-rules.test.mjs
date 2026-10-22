@@ -78,8 +78,8 @@ test('summarizes complete, quit, unfinished and feedback partitions without join
 test('deduplicates exact replays and rejects conflicting or cross-participant event identities', () => {
   const e = visit();
   assert.equal(summarizeExperience([{ participantId: P, event: e }, { participantId: P, event: structuredClone(e) }], { asOfDay: '2026-09-09' }).startRate.denominator, 1);
-  bad(() => summarizeExperience([{ participantId: P, event: e }, { participantId: P, event: { ...e, day: '2026-09-06' } }]));
-  bad(() => summarizeExperience([{ participantId: P, event: e }, { participantId: R, event: structuredClone(e) }]));
+  bad(() => summarizeExperience([{ participantId: P, event: e }, { participantId: P, event: { ...e, day: '2026-09-06' } }], { asOfDay: '2026-09-09' }));
+  bad(() => summarizeExperience([{ participantId: P, event: e }, { participantId: R, event: structuredClone(e) }], { asOfDay: '2026-09-09' }));
 });
 
 test('keeps next-day return aggregation deduplicated and order-independent at a 50,000-row boundary', () => {

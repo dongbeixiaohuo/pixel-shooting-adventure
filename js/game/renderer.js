@@ -1,4 +1,5 @@
 import { clamp } from '../core/math.js';
+import { drawCounterReady, hitRenderOffset } from './combat-feedback.js';
 import { BattlefieldBackgroundRenderer } from './battlefield-background-renderer.js';
 import { CharacterSpriteRenderer } from './character-sprite-renderer.js';
 import { HostileProjectileRenderer } from './hostile-projectile-renderer.js';
@@ -69,6 +70,7 @@ export class Renderer {
     drawWeaponEffects(ctx, weaponEffects, 'combat');
     state.crown?.assets?.draw?.(ctx, state, 'wings');
     this.drawPlayer(state.player);
+    drawCounterReady(ctx, state.player);
     state.crown?.assets?.draw?.(ctx, state, 'combat');
     drawWeaponEffects(ctx, weaponEffects, 'player');
     this.drawParticles(particles, floaters, rings);
@@ -389,7 +391,8 @@ export class Renderer {
         ...(enemy.visualScale ? { scale: enemy.visualScale } : {})
       };
       const metrics = this.characterSprites.measure(subject);
-      const authored = this.characterSprites.draw(ctx, enemy, subject);
+      const hitOffset = hitRenderOffset(enemy, this.reducedEffects);
+      const authored = this.characterSprites.draw(ctx, { ...enemy, x: enemy.x + hitOffset.x, y: enemy.y + hitOffset.y }, subject);
       const layout = resolveCharacterLayout(enemy, metrics);
 
       ctx.save();
@@ -398,7 +401,7 @@ export class Renderer {
         ctx.shadowBlur = this.reducedEffects ? 0 : enemy.rank === 'elite' ? 18 : 8;
         ctx.shadowColor = sprite.glow ?? enemy.color;
         ctx.save();
-        ctx.translate(0, layout.centerY);
+        ctx.translate(hitOffset.x, layout.centerY + hitOffset.y);
         drawPixelSprite(ctx, sprite, Math.max(layout.width, layout.height));
         ctx.restore();
       }
@@ -436,7 +439,8 @@ export class Renderer {
   drawBoss(boss) {
     const { ctx } = this;
     const sprite = getBossSprite(boss.archetype);
-    const authored = this.characterSprites.draw(ctx, boss, {
+    const hitOffset = hitRenderOffset(boss, this.reducedEffects);
+    const authored = this.characterSprites.draw(ctx, { ...boss, x: boss.x + hitOffset.x, y: boss.y + hitOffset.y }, {
       kind: 'boss',
       id: boss.visualId ?? boss.archetype
     });

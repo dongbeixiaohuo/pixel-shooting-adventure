@@ -94,6 +94,8 @@ export class AudioFeedback {
   }
 
   playWeaponImpact(weaponId) {
+    const accent = { scatter_fang: [130, 0.06, 0.035], pierce_lance: [680, 0.045, 0.025], chrono_cannon: [65, 0.14, 0.045] }[weaponId];
+    if (accent) this.playAccent(`strike:${weaponId}`, 100, ...accent);
     const profile = WEAPON_AUDIO_PROFILES[weaponId];
     const status = profile
       ? this.playAsset(`weapon:${weaponId}:impact`, Math.max(45, profile.cooldownMs), { bus: 'impact' })
@@ -212,7 +214,22 @@ export class AudioFeedback {
     this.assetPlayer?.duckMusic?.(0.2, 900);
     return this.playEvent('event:boss-enter', 800, 72, 'boss:enter');
   }
-  playEnemyKill() { return this.playEvent('combat:enemy-kill', 45, 180, 'enemy:kill'); }
+  playEnemyKill({ elite = false, countered = false } = {}) {
+    if (countered || elite) this.playAccent(countered ? 'kill:counter' : 'kill:elite', 160, countered ? 480 : 90, 0.14, 0.045);
+    return this.playEvent('combat:enemy-kill', 45, 180, 'enemy:kill');
+  }
+
+  playCounterRelease() {
+    return this.playAccent('counter:release', 220, 960, 0.12, 0.045);
+  }
+
+  playAccent(name, cooldownMs, frequency, duration, gain) {
+    const now = this.clock();
+    const previous = this.lastPlayedAt.get(name);
+    if (previous !== undefined && now - previous < cooldownMs) return false;
+    this.lastPlayedAt.set(name, now);
+    return this.playCue(name, frequency, duration, gain);
+  }
 
   playEvent(key, cooldownMs, fallbackFrequency, fallbackName) {
     const status = this.playAsset(key, cooldownMs, { bus: key.startsWith('event:') ? 'event' : key.startsWith('combat:') ? 'impact' : 'ui' });
@@ -241,7 +258,7 @@ export class AudioFeedback {
     const gain = this.context.createGain?.();
     if (!oscillator || !gain) return false;
 
-    oscillator.type = name === 'highlight' || name.startsWith('reveal:') || name.startsWith('clear:') ? 'triangle' : 'square';
+    oscillator.type = name === 'highlight' || /^(reveal:|clear:|strike:|counter:|kill:)/.test(name) ? 'triangle' : 'square';
     oscillator.frequency?.setValueAtTime?.(frequency, now);
     gain.gain?.setValueAtTime?.(gainValue, now);
     gain.gain?.exponentialRampToValueAtTime?.(0.0001, now + durationSeconds);
