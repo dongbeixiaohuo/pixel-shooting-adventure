@@ -5,7 +5,10 @@
   "main": "worker/index.js",
   "compatibility_date": "2026-05-15",
   "workers_dev": true,
-  "routes": [{ "pattern": "jarvis3000.com", "custom_domain": true }],
+  "routes": [
+    { "pattern": "ldante.jarvis3000.com", "custom_domain": true },
+    { "pattern": "jarvis3000.com", "custom_domain": true }
+  ],
   "assets": {
     "directory": "./dist/client",
     "binding": "ASSETS",
