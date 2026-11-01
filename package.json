@@ -18,6 +18,8 @@
     "balance:measure": "node scripts/combat-balance-sim.mjs --output balance-results.json",
     "budget:entry": "node scripts/check-entry-budget.mjs",
     "build": "vite build",
+    "deploy:cloudflare": "npm run build && wrangler deploy --config wrangler.cloudflare.jsonc",
+    "db:migrate:cloudflare": "wrangler d1 migrations apply DB --remote --config wrangler.cloudflare.jsonc",
     "dev": "vite",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply DB --local --persist-to .wrangler/state --config dist/server/wrangler.json",

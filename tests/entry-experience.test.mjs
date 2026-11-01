@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-const liveOrigin = 'https://prism-era-time-hunter.bloodsmickey.chatgpt.site';
+const liveOrigin = 'https://jarvis3000.com';
 const meta = (key) => html.match(new RegExp(`<meta (?:name|property)="${key}" content="([^"]+)"`))?.[1];
 
 test('full campaign and short play are distinct visible entry choices before the demo or collapsed options', () => {
