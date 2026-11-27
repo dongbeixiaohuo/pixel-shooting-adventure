@@ -425,6 +425,7 @@ def main():
                     control = page.locator('#startNormalBtn')
                     control.tap() if args.touch else control.click()
                     page.wait_for_function("() => globalThis.pixelShootingAdventure?.state === 'playing'")
+                    page.wait_for_function('() => pixelShootingAdventure.areGameplayControlsEnabled()')
                     if args.touch:
                         page.wait_for_function("() => document.getElementById('gameShell').dataset.mobileControls === 'true'")
                     environment = page.evaluate("""() => ({touchPoints:navigator.maxTouchPoints,
@@ -455,11 +456,16 @@ def main():
                             warning = page.evaluate("""({level, profileId, patternId, reduced, axisDirection}) => {
                                 const g = pixelShootingAdventure;
                                 g.level = level; g.spawnLevel();
-                                const source = [...g.enemies, g.boss].find(s => s?.attackProfileId === profileId);
+                                // Search the authored encounter across the active wave, deferred supply wave and later waves.
+                                const candidates = [...g.enemies, g.boss,
+                                    ...(g.pendingSupplyEncounter?.enemies ?? []), g.pendingSupplyEncounter?.boss,
+                                    ...g.pendingEnemyWaves.flat()];
+                                const source = candidates.find(s => s?.attackProfileId === profileId);
                                 if (!source) throw Error('Actual encounter lacks ' + profileId);
                                 g.hostileAttackDirector.clear({sources:[...g.enemies,g.boss].filter(Boolean),
                                     projectiles:g.enemyProjectiles});
-                                const isBoss = source === g.boss;
+                                const isBoss = source === g.boss || source === g.pendingSupplyEncounter?.boss;
+                                g.supplyAltars = []; g.pendingSupplyEncounter = null; g.pendingEnemyWaves = [];
                                 g.enemies = isBoss ? [] : [source]; g.boss = isBoss ? source : null;
                                 source.x = 600; source.y = 260; source.health = 1;
                                 source.familyAbilityEnabled = false;
@@ -497,7 +503,6 @@ def main():
                                 }
                                 director.update({...frame, deltaMs:pattern.telegraphMs - 1});
                                 g.visualSettings.reduceFlashes = reduced; g.visualSettings.reduceShake = true;
-                                __renderCombatQA();
                                 globalThis.__areaWarningQA = {source, frame, pattern, axisDirection};
                                 return {profileId, patternId, warnings:structuredClone(source.attackTelegraphs)};
                             }""", {'level': level, 'profileId': profile_id, 'patternId': pattern_id, 'reduced': reduced, 'axisDirection': axis_direction})
@@ -507,6 +512,7 @@ def main():
                                 return images.length > 0 && images.every(i => i.complete && i.naturalWidth > 0);
                             }""")
                             page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+                            page.wait_for_function('() => pixelShootingAdventure.areGameplayControlsEnabled()')
                             # Images can finish while the scheduled frame is held; draw the loaded scene before capturing it.
                             page.evaluate('() => __renderCombatQA()')
                             if args.semantics or args.axis:

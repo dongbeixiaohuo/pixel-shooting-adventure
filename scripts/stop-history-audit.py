@@ -96,7 +96,7 @@ def main():
                         assert client_scripts == report.setdefault('clientScripts', client_scripts), 'Build changed during QA.'
                         page.locator('.advanced-entry > summary').click()
                         page.locator('#startNormalBtn').click()
-                        page.wait_for_function("() => globalThis.pixelShootingAdventure?.state==='playing'")
+                        page.wait_for_function("() => globalThis.pixelShootingAdventure?.state==='playing' && pixelShootingAdventure.areGameplayControlsEnabled()")
                         page.evaluate("""options => {
                             const g=pixelShootingAdventure;
                             let source;
@@ -105,8 +105,9 @@ def main():
                                 g.hiddenTrialRun={stage:3,stageCount:3,stake:800,completed:false};
                                 g.spawnHiddenTrialStage(); source=g.boss;
                             } else {
-                                g.level=28; g.spawnLevel();
-                                source=g.enemies.find(s=>s.attackProfileId==='recall_scribe');
+                                g.level=29; g.spawnLevel();
+                                source=[...g.enemies,...g.pendingEnemyWaves.flat()].find(s=>s.attackProfileId==='recall_scribe');
+                                g.pendingEnemyWaves=[];
                             }
                             if(!source) throw Error('Encounter lacks requested source');
                             g.hostileAttackDirector.clear({sources:[...g.enemies,...(g.boss?[g.boss]:[])],projectiles:g.enemyProjectiles});
@@ -126,10 +127,11 @@ def main():
                                 return result;
                             };
                         }""",{'reduced':reduced,'source':args.source})
+                        page.wait_for_function('() => pixelShootingAdventure.areGameplayControlsEnabled()')
                         page.locator('#gameCanvas').focus()
-                        page.wait_for_function('() => __recallQA.source.attackState?.phase===\'cooldown\'')
                         stops = [move_and_stop(page,key) for key in ['ArrowRight','ArrowDown','ArrowRight']]
                         assert page.evaluate('() => pixelShootingAdventure.hostileAttackDirector.playerStopHistory') == stops
+                        page.wait_for_function('() => !pixelShootingAdventure.afterglowActive')
                         before_world = page.evaluate('() => pixelShootingAdventure.worldTimeMs')
                         page.wait_for_timeout(180)
                         assert page.evaluate('() => pixelShootingAdventure.hostileAttackDirector.playerStopHistory') == stops

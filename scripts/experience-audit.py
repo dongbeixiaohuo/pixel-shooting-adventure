@@ -111,7 +111,7 @@ def main():
 
         def start_and_move(page):
             page.locator('#startQuickBtn').press('Space')
-            page.wait_for_function("() => pixelShootingAdventure.state === 'playing'")
+            page.wait_for_function("() => pixelShootingAdventure.state === 'playing' && pixelShootingAdventure.areGameplayControlsEnabled()")
             page.locator('#gameCanvas').focus()
             page.keyboard.down('d')
             page.wait_for_timeout(140)
@@ -287,6 +287,7 @@ def main():
                 drain(page)
                 start_and_move(page)
                 page.evaluate('() => pixelShootingAdventure.skipTutorial()')
+                page.wait_for_function('() => pixelShootingAdventure.areGameplayControlsEnabled()')
                 page.locator('#gameCanvas').focus()
                 page.keyboard.press('Space', delay=120)
                 page.wait_for_function('() => pixelShootingAdventure.attackOrdinal > 0')

@@ -38,7 +38,7 @@ try {
       assert.deepEqual(observedScripts, clientScripts, 'All layout cases must use the same client build');
       if (mode !== 'quick') await page.locator('.advanced-entry > summary').click();
       await page.locator(`#start${mode === 'normal' ? 'Normal' : mode === 'survival' ? 'Survival' : 'Quick'}Btn`).click();
-      await page.waitForFunction(() => globalThis.pixelShootingAdventure?.state === 'playing');
+      await page.waitForFunction(() => globalThis.pixelShootingAdventure?.areGameplayControlsEnabled());
       for (const cinematic of [false, true]) {
         if (cinematic) {
           await page.locator('#gameCanvas').focus();

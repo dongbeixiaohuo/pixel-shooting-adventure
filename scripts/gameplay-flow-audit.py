@@ -68,7 +68,8 @@ def main():
                     quick:g.quickRun ? {stage:g.quickRun.stage, awaitingChoice:g.quickRun.awaitingChoice} : null,
                     timeRelic:g.timeRelicChoiceOpen ? {draft:[...g.timeRelicDraft]} : null,
                     threats:g.enemies.map(e=>({x:e.x,y:e.y})).concat(g.boss?[{x:g.boss.x,y:g.boss.y}]:[]),
-                    focus:document.activeElement.id, worldTime:g.worldTimeMs, activeMs:g.quickRun?.activeMs};
+                    focus:document.activeElement.id, worldTime:g.worldTimeMs, activeMs:g.quickRun?.activeMs,
+                    shots:g.attackOrdinal};
             }""")
 
         def record(label):
@@ -134,6 +135,7 @@ def main():
                 keys({"Space"})
                 page.wait_for_function("() => globalThis.pixelShootingAdventure.tutorial.active === false")
                 keys(set())
+                page.wait_for_function("() => pixelShootingAdventure.areGameplayControlsEnabled()")
                 record("four-tutorial-steps-complete")
                 assert state()["health"] == 100
                 page.screenshot(path=str(output / "tutorial-complete.png"))
@@ -164,7 +166,7 @@ def main():
                     option = ["power", "pierce", "vitality"][stage - 1]
                     page.locator(f'[data-quick-upgrade="{option}"]').press("Space")
                     choices.append(option)
-                    page.wait_for_function("() => !globalThis.pixelShootingAdventure.quickRun.awaitingChoice")
+                    page.wait_for_function("() => pixelShootingAdventure.areGameplayControlsEnabled()")
                     record(f"upgrade-{stage}")
                     continue
                 x, y = current["player"]["x"], current["player"]["y"]

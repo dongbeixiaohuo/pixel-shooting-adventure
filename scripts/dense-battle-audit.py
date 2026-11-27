@@ -163,6 +163,7 @@ def main():
                             page.locator('.advanced-entry > summary').click(); page.locator('#startNormalBtn').click()
                             page.wait_for_function("() => globalThis.pixelShootingAdventure?.state==='playing'")
                             result.update(page.evaluate(PREPARE,{'level':level,'mode':mode,'count':count,'reduced':reduced,'topEdge':args.top_edge}))
+                            page.wait_for_function('() => pixelShootingAdventure.areGameplayControlsEnabled()')
                             page.locator('#gameCanvas').focus(); leg=0
                             for checkpoint in [4000,8000,12000]:
                                 drive=walk_at_top if args.top_edge else walk_until
