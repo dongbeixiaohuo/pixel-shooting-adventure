@@ -108,12 +108,12 @@ def main():
             if args.daily:
                 assert '还没有' in page.locator('#dailyBest').inner_text()
                 page.locator('#startDailyBtn').press('Space')
-                page.wait_for_function("() => pixelShootingAdventure.state === 'playing'")
+                page.wait_for_function("() => pixelShootingAdventure.areGameplayControlsEnabled()")
                 assert state()['tutorial']['active'] is False
                 record('daily-fixed-start')
             else:
                 page.locator("#startQuickBtn").press("Space")
-                page.wait_for_function("() => globalThis.pixelShootingAdventure.tutorial?.step === 'move'")
+                page.wait_for_function("() => pixelShootingAdventure.areGameplayControlsEnabled() && pixelShootingAdventure.tutorial?.step === 'move'")
                 assert state()["focus"] == "gameCanvas"
                 keys({"ArrowRight"})
                 page.wait_for_function("() => globalThis.pixelShootingAdventure.tutorial.step === 'freeze'")
