@@ -1931,7 +1931,7 @@ test('incoming damage drives authored hurt and death player visuals', () => {
   engine.boss = null;
   engine.lastMovementDistance = 0;
   engine.deathVisuals = [];
-  engine.particles = { burst() {} };
+  engine.particles = { burst() {}, text() {}, shockwave() {} };
   engine.audio = { playPlayerHit() {} };
   engine.cancelAttack = () => {};
   engine.recordRunResult = () => {};
@@ -2902,8 +2902,12 @@ test('engine target acquisition launches finite projectiles for every weapon', (
     const engine = makeAttackEngine(weaponId);
     engine.enemies = [{ x: 320, y: 100, width: 24, height: 24, health: 100 }];
     engine.fireClockMs = 1000;
+    const shots = weaponId === 'prism_beam' ? 3 : 1;
 
-    engine.tryShoot();
+    for (let shot = 0; shot < shots; shot += 1) {
+      engine.fireClockMs = 1000 + shot * 500;
+      engine.tryShoot();
+    }
 
     assert.ok(engine.playerProjectiles.length > 0, `${weaponId} should launch a projectile`);
     for (const projectile of engine.playerProjectiles) {

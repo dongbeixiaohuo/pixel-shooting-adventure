@@ -49,6 +49,10 @@ export async function runAudit({ baseUrl = 'http://127.0.0.1:4178', outputDirect
           game.player.health = 100000;
           game.player.shieldCharges = 99;
         }, level);
+        await page.waitForFunction(() => {
+          const game = globalThis.pixelShootingAdventure;
+          return game.renderer.isSceneReady(game);
+        });
         await page.keyboard.down('ArrowUp');
         for (let sample = 0; sample < 16; sample += 1) {
           await page.waitForTimeout(200);

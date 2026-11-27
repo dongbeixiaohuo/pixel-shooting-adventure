@@ -26,7 +26,8 @@ try {
     const page = await context.newPage();
     const pageErrors = [];
     page.on('pageerror', (error) => pageErrors.push(error.message));
-    await page.goto(baseUrl, { waitUntil: 'networkidle' });
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => globalThis.pixelShootingAdventure);
     await page.locator('.advanced-entry > summary').click();
     await page.locator('#playerNameInput').fill(`移动验收-${viewport.name}`);
     await page.locator('#startNormalBtn').click();

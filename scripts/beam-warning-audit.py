@@ -101,8 +101,11 @@ def main():
                                 return {strokes, fills};
                             }""")
                             assert traces['strokes'] and all(s['width'] <= 4 and s['shadow'] == 0 for s in traces['strokes'])
-                            assert sum(s['color'] == '#07131d' for s in traces['strokes']) == expected
-                            assert not traces['fills']
+                            expected_dark = expected + sum(
+                                bool(w.get('visualKind')) and w['kind'] in {'line', 'lane', 'path'}
+                                for w in warning['warnings'])
+                            assert sum(s['color'] == '#07131d' for s in traces['strokes']) == expected_dark
+                            assert len(traces['fills']) >= expected
                             warning_path = output / f'{stem}-warning.png'
                             page.locator('#gameCanvas').screenshot(path=str(warning_path))
                             released = page.evaluate("""() => {

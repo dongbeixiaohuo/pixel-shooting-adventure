@@ -276,6 +276,28 @@ test('binding unlocks the entry without overriding an unsupported daily challeng
   assert.deepEqual(started, ['quick', '匿名猎手']);
 });
 
+test('build sharing previews an exact code, exports the armory build and requires revalidation after edits', (t) => {
+  const { ui, elements } = mountUi(t);
+  const started = [];
+  ui.bind({
+    previewBuildShare: (code) => code === 'PRISM2.valid' ? { ok: true, label: '镜刑刃 · 非排名试玩' } : { ok: false, error: '坏校验' },
+    startImportedBuild: (code) => started.push(code)
+  });
+  elements.get('buildShareInput').value = 'PRISM2.valid';
+  elements.get('previewBuildShareBtn').handlers.get('click')();
+  assert.equal(elements.get('startImportedBuildBtn').disabled, false);
+  assert.match(elements.get('buildShareStatus').textContent, /非排名试玩/);
+  elements.get('startImportedBuildBtn').handlers.get('click')();
+  assert.deepEqual(started, ['PRISM2.valid']);
+  elements.get('buildShareInput').handlers.get('input')();
+  assert.equal(elements.get('startImportedBuildBtn').disabled, true);
+
+  const { engine } = makeQuickEngine();
+  engine.timeRelicIds = ['path_fold'];
+  ui.updateArmory(engine.getArmoryState());
+  assert.match(elements.get('armoryBuildShareCode').value, /^PRISM2\./);
+});
+
 test('entering play pauses the start-screen demo and does not resume it on return', (t) => {
   const { ui, elements } = mountUi(t);
   let pauses = 0;
@@ -285,6 +307,19 @@ test('entering play pauses the start-screen demo and does not resume it on retur
   assert.equal(pauses, 1);
   ui.showMenu(true);
   assert.equal(pauses, 1);
+});
+
+test('time relic dialog renders authored choices and submits the selected id', (t) => {
+  const { ui, elements } = mountUi(t);
+  const selected = [];
+  ui.bind({ chooseTimeRelic: (id) => selected.push(id) });
+  ui.showTimeRelicChoice(true, [{ id: 'stillness_charge', name: '静观电容', school: '停驻爆发', description: '停住蓄力。' }], 0);
+  assert.match(elements.get('timeRelicChoices').innerHTML, /静观电容/);
+  assert.match(elements.get('timeRelicChoiceStatus').textContent, /0\/4/);
+  elements.get('timeRelicChoices').handlers.get('click')({
+    target: { closest: () => ({ dataset: { timeRelic: 'stillness_charge' } }) }
+  });
+  assert.deepEqual(selected, ['stillness_charge']);
 });
 
 test('failed demo media gives a non-blocking fallback and a later successful load clears it', (t) => {

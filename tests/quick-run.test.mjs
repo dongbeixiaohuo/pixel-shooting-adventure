@@ -49,6 +49,9 @@ test('three safe choices lead to a final Boss and an explicit short-run victory'
     assert.equal(engine.paused, false, 'safe choice must not be covered by a second pause modal');
     engine.input.releaseAll();
     assert.equal(engine.chooseQuickUpgrade('not-a-choice'), false);
+    if (engine.timeRelicChoiceOpen) {
+      assert.equal(engine.chooseTimeRelic(engine.timeRelicDraft[0]), true);
+    }
     assert.equal(engine.chooseQuickUpgrade('power'), true);
     assert.equal(engine.quickRun.stage, stage + 1);
     assert.equal(engine.areGameplayControlsEnabled(), true);

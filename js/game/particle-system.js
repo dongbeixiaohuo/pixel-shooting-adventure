@@ -1,16 +1,18 @@
 import { randomBetween } from '../core/math.js';
 
 export class ParticleSystem {
-  constructor() {
+  constructor(options = {}) {
     this.particles = [];
     this.floaters = [];
     this.rings = [];
     this.maxParticles = 240;
     this.particleCursor = 0;
+    this.reducedMotion = options.reducedMotion === true;
   }
 
   burst(x, y, color, count = 12, options = {}) {
-    for (let i = 0; i < count; i += 1) {
+    const emitCount = this.reducedMotion ? Math.ceil(count / 3) : count;
+    for (let i = 0; i < emitCount; i += 1) {
       this.emit({
         x,
         y,
@@ -24,8 +26,9 @@ export class ParticleSystem {
   }
 
   shatter(x, y, color, count = 18, direction = null) {
-    for (let i = 0; i < count; i += 1) {
-      const angle = i / Math.max(1, count) * Math.PI * 2 + randomBetween(-0.16, 0.16);
+    const emitCount = this.reducedMotion ? Math.ceil(count / 3) : count;
+    for (let i = 0; i < emitCount; i += 1) {
+      const angle = i / Math.max(1, emitCount) * Math.PI * 2 + randomBetween(-0.16, 0.16);
       const speed = randomBetween(120, 360);
       this.emit({
         x,
@@ -53,11 +56,12 @@ export class ParticleSystem {
   }
 
   emit(particle) {
+    const motionScale = this.reducedMotion ? 0.25 : 1;
     const nextParticle = {
       x: particle.x,
       y: particle.y,
-      vx: particle.vx ?? 0,
-      vy: particle.vy ?? 0,
+      vx: (particle.vx ?? 0) * motionScale,
+      vy: (particle.vy ?? 0) * motionScale,
       size: particle.size ?? 3,
       color: particle.color ?? '#ffffff',
       lifeMs: particle.lifeMs ?? 500,
@@ -91,7 +95,7 @@ export class ParticleSystem {
       particle.lifeMs -= deltaMs;
       particle.x += particle.vx * deltaMs / 1000;
       particle.y += particle.vy * deltaMs / 1000;
-      particle.vy += 80 * deltaMs / 1000;
+      particle.vy += (this.reducedMotion ? 0 : 80) * deltaMs / 1000;
     }
 
     for (const floater of this.floaters) {

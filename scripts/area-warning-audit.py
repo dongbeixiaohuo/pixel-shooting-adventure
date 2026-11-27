@@ -144,9 +144,9 @@ def check_area_semantics(page, output, stem):
         assert sample['controls']['fireVisible'] == sample['controls']['coarse']
         assert sample['threatReserved'] <= sample['threatLimit']
         assert all(s['width'] <= 4 and s['shadow'] == 0 for s in sample['strokes'])
-        assert not any(f['phase'] == 'warning' for f in sample['fills'])
-        # Reposition floors retain a translucent 18% tint, never an opaque colored bar.
-        assert all(f['color'] == 'rgba(184, 108, 255, 0.18)' for f in sample['fills'])
+        assert all((f['phase'] == 'warning' and f['color'] == '#b86cff' and 0 < f['alpha'] < 0.14)
+                   or (f['phase'] == 'active' and f['color'] == 'rgba(184, 108, 255, 0.18)'
+                       and f['alpha'] == 0.24) for f in sample['fills'])
     return {'pending': pending, 'expectedShapes': expected, 'samples': samples}
 
 
@@ -213,7 +213,8 @@ def check_wall_cast(page, output, stem):
     assert not pending['controls']['paused'] and pending['controls']['enabled']
     assert pending['controls']['fireVisible'] == pending['controls']['coarse']
     assert pending['strokes'] and all(s['width'] <= 4 and s['shadow'] == 0 for s in pending['strokes'])
-    assert any(s['color'] == '#07131d' for s in pending['strokes']) and not pending['fills']
+    assert any(s['color'] == '#07131d' for s in pending['strokes'])
+    assert len(pending['fills']) == sum(len(w.get('shapes', [])) for w in pending['warnings'])
     page.locator('#gameCanvas').screenshot(path=str(output / f'{stem}-pending.png'))
     page.screenshot(path=str(output / f'{stem}-page.png'))
     expected_cues = sum(len(w.get('entryCue', {}).get('paths', []))
@@ -576,7 +577,7 @@ def main():
                             assert placed['rendered'] and not placed['collides']
                             assert placed['strokes'] and all(s['width'] <= 4 and s['shadow'] == 0 for s in placed['strokes'])
                             assert any(s['color'] == '#07131d' for s in placed['strokes'])
-                            assert not placed['fills']
+                            assert len(placed['fills']) == len(placed['warning']['shapes'])
                             if pattern_id == 'archive_route':
                                 assert placed['zoneCount'] == 3 and placed['pulseOffsetMs'] == 1200
                             page.locator('#gameCanvas').screenshot(path=str(output / f'{stem}-arming.png'))

@@ -153,6 +153,7 @@ function fireCommand(input, attackToken, sequenceIndex, damageScale, endsCycle) 
     type: 'fire',
     startsCycle: true,
     endsCycle,
+    pressed: Boolean(input.shoot.pressed),
     attackToken,
     sequenceIndex,
     damageScale,

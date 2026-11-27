@@ -98,6 +98,8 @@ test('a real inter-wave choice stops play time and picking an upgrade resumes it
   assert.equal(engine.quickRun.activeMs, 500);
   frame(30000);
   at(40000);
+  assert.equal(engine.timeRelicChoiceOpen, true);
+  assert.equal(engine.chooseTimeRelic(engine.timeRelicDraft[0]), true);
   assert.equal(engine.chooseQuickUpgrade('power'), true);
   frame(40500);
   assert.equal(engine.quickRun.activeMs, 1000);

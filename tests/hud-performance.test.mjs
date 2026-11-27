@@ -49,3 +49,23 @@ test('unchanged HUD snapshots make no repeated property writes', (t) => {
   assert.equal(refs.get('healthValue').textContent, '93/100');
   assert.equal(writes, 2, 'only the health text and bar should change');
 });
+
+test('real frames reuse the armory briefly while direct snapshots stay immediate', () => {
+  let now = 1000;
+  const { engine } = makeQuickEngine({ nowMonotonic: () => now });
+  engine.armoryOpen = true;
+  let derivations = 0;
+  const encode = engine.getBuildShareCode.bind(engine);
+  engine.getBuildShareCode = () => { derivations += 1; return encode(); };
+  const first = engine.getSnapshot({ armoryCacheMs: 250 }).armory;
+  assert.strictEqual(engine.getSnapshot({ armoryCacheMs: 250 }).armory, first);
+  assert.equal(derivations, 1);
+  now += 249;
+  assert.strictEqual(engine.getSnapshot({ armoryCacheMs: 250 }).armory, first);
+  assert.equal(derivations, 1);
+  now += 1;
+  assert.notStrictEqual(engine.getSnapshot({ armoryCacheMs: 250 }).armory, first);
+  assert.equal(derivations, 2);
+  assert.notStrictEqual(engine.getSnapshot().armory, first, 'fixed-clock tests and diagnostics bypass the frame cache');
+  assert.equal(derivations, 3);
+});

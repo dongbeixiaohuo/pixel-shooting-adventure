@@ -223,6 +223,11 @@ export class AudioFeedback {
     return this.playAccent('counter:release', 220, 960, 0.12, 0.045);
   }
 
+  playTimeTransition(tone) {
+    if (tone !== 'frozen' && tone !== 'flowing') return false;
+    return this.playAccent('time:transition', 180, tone === 'frozen' ? 620 : 260, 0.09, 0.04);
+  }
+
   playAccent(name, cooldownMs, frequency, duration, gain) {
     const now = this.clock();
     const previous = this.lastPlayedAt.get(name);

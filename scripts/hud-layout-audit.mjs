@@ -93,8 +93,17 @@ try {
           await page.setViewportSize(rotated ? { width: viewport.height, height: viewport.width } : viewport);
           await page.evaluate(() => new Promise(resolveFrame => requestAnimationFrame(() => requestAnimationFrame(resolveFrame))));
           const layout = await page.evaluate(readHudLayout);
-          reports.push({ name: `${viewport.width}x${viewport.height}-touch-${rotated ? 'rotated' : 'restored'}-boundary`, layout, errors: [...errors] });
-          assert.deepEqual(layout.issues, [], 'Rotation must retain non-overlapping status, controls and battlefield');
+          const rotationName = `${viewport.width}x${viewport.height}-touch-${rotated ? 'rotated' : 'restored'}-boundary`;
+          reports.push({ name: rotationName, layout, errors: [...errors] });
+          if (layout.issues.length) {
+            await page.screenshot({ path: resolve(outputDirectory, `${rotationName}.png`) });
+            console.error(JSON.stringify({ case: rotationName, geometry: await page.evaluate(() => ({
+              header: { scroll: document.querySelector('.combat-header').scrollHeight, client: document.querySelector('.combat-header').clientHeight },
+              panels: [...document.querySelectorAll('.hud, .battle-guidance, .threat-panel, .time-badge, .time-resources, .ranked-run-status')]
+                .map((element) => ({ name: element.className, rect: element.getBoundingClientRect().toJSON(), gap: getComputedStyle(element).gap }))
+            })) }));
+          }
+          assert.deepEqual(layout.issues, [], `${rotationName}: rotation must retain non-overlapping status, controls and battlefield`);
         }
       }
       if (viewport.width === 390 && mode === 'normal') {

@@ -416,6 +416,49 @@ test('canceling a push releases the wall to its normal speed without a position 
   assert.ok(Math.abs(wall.x - before + 10.5) < 0.001);
 });
 
+test('charge and area warnings preserve entity identity through release, arming and later pulses', () => {
+  for (const [profileId, patternId] of [['cinder_debtor', 'debt_charge'], ['heat_auditor', 'tax_ring']]) {
+    const { source, frame, director, pattern } = startCast(profileId, patternId);
+    const check = (warning, entity = null) => {
+      const actionIndex = entity?.actionIndex ?? warning.actionIndex;
+      const action = pattern.actions[actionIndex];
+      const expected = {
+        profileId, patternId, actionIndex, primitive: action.primitive, visualKind: action.visualKind
+      };
+      for (const candidate of [warning, entity, entity?.attackTelegraph].filter(Boolean)) {
+        if (!candidate.hostileAttack) {
+          assert.deepEqual({ actionIndex: candidate.actionIndex, visualKind: candidate.visualKind },
+            { actionIndex, visualKind: action.visualKind });
+          continue;
+        }
+        assert.deepEqual({
+          profileId: candidate.profileId,
+          patternId: candidate.patternId,
+          actionIndex: candidate.actionIndex,
+          primitive: candidate.primitive,
+          visualKind: candidate.visualKind
+        }, expected);
+      }
+    };
+    source.attackTelegraphs.forEach(warning => check(warning));
+    director.update({ ...frame, deltaMs: pattern.telegraphMs });
+    for (const entity of frame.projectiles) {
+      const warning = source.attackTelegraphs.find(candidate => candidate.actionIndex === entity.actionIndex);
+      if (warning) check(warning, entity);
+      else check(entity.attackTelegraph, entity);
+    }
+    if (patternId !== 'tax_ring') continue;
+    const zone = frame.projectiles.find(entity => entity.primitive === 'zone');
+    zone.pulseActiveMs = 1;
+    updateHostileAttackEntity(zone, 1, frame.player, frame.sources);
+    check(zone.attackTelegraph, zone);
+    updateHostileAttackEntity(zone, zone.pulseMs - 1, frame.player, frame.sources);
+    assert.equal(zone.attackTelegraph, null);
+    updateHostileAttackEntity(zone, 1, frame.player, frame.sources);
+    check(zone.attackTelegraph, zone);
+  }
+});
+
 for (const attachedToSource of [true, false]) {
   test(`a wall-following body stops at its warned endpoint when a frame crosses expiry (attached=${attachedToSource})`, () => {
     const { source, frame, director, pattern } = startCast('fault_ram', 'ram_wall');

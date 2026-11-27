@@ -66,6 +66,7 @@ def main():
                     boss:g.boss ? {x:g.boss.x,y:g.boss.y,health:g.boss.health} : null,
                     player:{x:g.player.x,y:g.player.y}, tutorial:structuredClone(g.tutorial),
                     quick:g.quickRun ? {stage:g.quickRun.stage, awaitingChoice:g.quickRun.awaitingChoice} : null,
+                    timeRelic:g.timeRelicChoiceOpen ? {draft:[...g.timeRelicDraft]} : null,
                     threats:g.enemies.map(e=>({x:e.x,y:e.y})).concat(g.boss?[{x:g.boss.x,y:g.boss.y}]:[]),
                     focus:document.activeElement.id, worldTime:g.worldTimeMs, activeMs:g.quickRun?.activeMs};
             }""")
@@ -148,6 +149,14 @@ def main():
                     boss_seen = True
                 if current["state"] != "playing":
                     break
+                if current["timeRelic"]:
+                    keys(set())
+                    check_dialog("timeRelicChoicePanel")
+                    relic = current["timeRelic"]["draft"][0]
+                    page.locator(f'[data-time-relic="{relic}"]').press("Space")
+                    page.wait_for_function("() => !globalThis.pixelShootingAdventure.timeRelicChoiceOpen")
+                    record(f"time-relic-{current['quick']['stage']}")
+                    continue
                 if current["quick"]["awaitingChoice"]:
                     keys(set())
                     check_dialog("quickChoicePanel")

@@ -90,7 +90,8 @@ export class WeaponTriggerSystem {
       }
       case 'starfall_staff':
         if (projectile.isFinalMeteor) {
-          event = this.makeEvent(projectile, target, nowMs, 'starburst', 0, 0.16, 38);
+          const meteor = projectile.evolutionId === 'meteor_covenant';
+          event = this.makeEvent(projectile, target, nowMs, 'starburst', 0, meteor ? 0.28 : 0.16, meteor ? 56 : 38);
         }
         break;
     }

@@ -7,6 +7,8 @@ import { WarningOverlayLayout } from './warning-overlay-layout.js';
 import { getBossSprite, getEnemySprite, getPlayerSprite } from './sprite-assets.js';
 import { drawWeaponEffects, drawWeaponProjectile, drawWeaponProjectileLinks } from './weapon-effect-renderer.js';
 import { resolvePlayerWeaponFrame, resolveWeaponIconFrame } from './weapon-presentation-data.js';
+import { drawSupplyAltars } from './chapter-scene-renderer.js';
+import { drawSignatureWeaponState } from './signature-weapon-renderer.js';
 
 const REDUCED_EFFECT_ENTITY_THRESHOLD = 48;
 
@@ -28,8 +30,32 @@ export class Renderer {
     this.reducedEffects = false;
   }
 
+  isSceneReady(state) {
+    let ready = this.battlefieldBackgrounds.isReady(state.level);
+    this.battlefieldBackgrounds.preload(state.nextSceneLevel ?? state.level + 1);
+    ready = this.characterSprites.isReady({ kind: 'player', id: 'hunter',
+      weaponId: state.player?.weaponId }) && ready;
+    for (const enemy of state.enemies ?? []) {
+      ready = this.characterSprites.isReady({ kind: 'enemy', id: enemy.visualId ?? enemy.type }) && ready;
+    }
+    if (state.boss) ready = this.characterSprites.isReady({ kind: 'boss',
+      id: state.boss.visualId ?? state.boss.archetype }) && ready;
+    return ready;
+  }
+
   render(state) {
     const { ctx } = this;
+    if (this.battlefieldBackgrounds && this.characterSprites && !this.isSceneReady(state)) {
+      ctx.save();
+      ctx.fillStyle = '#071018';
+      ctx.fillRect(0, 0, this.width, this.height);
+      ctx.fillStyle = '#b1f7ff';
+      ctx.font = 'bold 18px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('正在加载当前时空…', this.width / 2, this.height / 2);
+      ctx.restore();
+      return;
+    }
     const enemyProjectiles = Array.isArray(state.enemyProjectiles) ? state.enemyProjectiles : [];
     const playerProjectiles = Array.isArray(state.playerProjectiles) ? state.playerProjectiles : [];
     const enemies = Array.isArray(state.enemies) ? state.enemies : [];
@@ -61,12 +87,15 @@ export class Renderer {
     this.drawTelegraphs(state);
     if (state.tutorial?.projectile) this.drawEnemyProjectile(state.tutorial.projectile);
     this.drawGems(gemsOnMap);
+    if (state.sceneAnchor?.active) this.drawSceneAnchor(state.sceneAnchor, state.worldTimeMs);
+    drawSupplyAltars(ctx, state.supplyAltars, state.worldTimeMs, this.reducedEffects);
     this.drawProjectiles(enemyProjectiles);
     this.drawEnemies(enemies);
     if (state.boss) this.drawBoss(state.boss);
     this.drawDeathVisuals(deathVisuals);
     drawWeaponProjectileLinks(ctx, playerProjectiles);
     this.drawProjectiles(playerProjectiles);
+    drawSignatureWeaponState(ctx, state.spearTracks, playerProjectiles, this.reducedEffects);
     drawWeaponEffects(ctx, weaponEffects, 'combat');
     state.crown?.assets?.draw?.(ctx, state, 'wings');
     this.drawPlayer(state.player);
@@ -167,7 +196,7 @@ export class Renderer {
 
     ctx.save();
     ctx.globalAlpha = frozen ? 0.44 : 0.28;
-    ctx.strokeStyle = frozen ? '#ff3d5a' : '#5ee7ff';
+    ctx.strokeStyle = frozen ? '#5ee7ff' : '#ffd95a';
     ctx.lineWidth = frozen ? 3 : 2;
     ctx.setLineDash(frozen ? [10, 8] : [18, 14]);
     ctx.beginPath();
@@ -468,6 +497,31 @@ export class Renderer {
         ...(visual.scale ? { scale: visual.scale } : {})
       });
     }
+  }
+
+  drawSceneAnchor(anchor, worldTimeMs) {
+    const { ctx } = this;
+    const x = anchor.x + anchor.width / 2;
+    const y = anchor.y + anchor.height / 2;
+    const pulse = 1 + Math.sin(worldTimeMs / 240) * 0.08;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(pulse, pulse);
+    ctx.strokeStyle = '#5ee7ff';
+    ctx.fillStyle = '#0b2430';
+    ctx.lineWidth = 3;
+    ctx.fillRect(-18, -18, 36, 36);
+    ctx.strokeRect(-18, -18, 36, 36);
+    ctx.rotate(Math.PI / 4);
+    ctx.strokeStyle = '#f7fbff';
+    ctx.strokeRect(-9, -9, 18, 18);
+    ctx.fillStyle = '#5ee7ff';
+    ctx.fillRect(-4, -4, 8, 8);
+    ctx.restore();
+    ctx.fillStyle = '#d8fbff';
+    ctx.font = '12px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('射击 · 静滞锚点', x, y + 38);
   }
 
   drawGems(gems) {

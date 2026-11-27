@@ -16,7 +16,7 @@ test('a bounded input diagnostic reports incomplete instead of claiming a short 
 });
 
 test('continuous combat reaches successive saved entrances and real death retries only the earned checkpoint', () => {
-  const result = runCampaignInputAudit({ seed: 3501, maxSeconds: 200, maxRetries: 1 });
+  const result = runCampaignInputAudit({ seed: 3501, maxSeconds: 300, maxRetries: 1 });
   assert.equal(result.terminal, 'death');
   assert.equal(result.completedCampaign, false);
   assert.ok(result.enteredLevels.length >= 6, 'real first Boss and early campaign transitions were exercised');

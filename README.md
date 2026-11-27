@@ -1,8 +1,10 @@
 # Pixel Shooting Adventure
 
-基于 HTML5 Canvas 的像素射击游戏，核心玩法是“你行动，世界才行动”：移动和开火都会推进时间。
+基于 HTML5 Canvas 的像素射击游戏，核心玩法是“你行动，世界才行动”：移动和开火都会推进时间。冻结后玩家余弹仍会继续飞，但现在消耗可见、可补充且有上限的「余辉」，不能无限点射等待。
 
-本版本新增独立测试口令：电脑按 **F8**，手机打开「暂停 → 测试口令」，输入 `IDDQD` 开关无限生命，输入 `IDKFA` 开关全新六翼浮游炮「终焉星冕」。两项可单独或叠加开启，重复输入关闭对应项；星冕为三轮追踪星矢后接一轮星核重炮，关闭恢复原武器。测试局不保存成绩、成长或覆盖正常战役存档，退出/重新开局清除开关，关闭口令框保持暂停。详见 [`docs/god-modes.md`](docs/god-modes.md)。发布沿用 [PR #3](https://github.com/dongbeixiaohuo/pixel-shooting-adventure/pull/3) → CI → 合并 main → 现有 Sites 站点；实际发布状态以 GitHub 与 Sites 部署记录为准。
+本轮完成六枚时间遗物、进化/专精与永久共鸣实战接线、真实副武器双持、可射击静滞锚点、每五关收束，以及可导入的 `PRISM2` 构筑码。导入构筑进入明确标记的非排名试玩，不写排行榜、永久解锁或长期成长；旧 `PRISM-xxxxxxxx` 仍只是成绩摘要哈希。玩法、构建数据包、完整验证数字与剩余验收边界见 [`docs/gameplay-experience-overhaul.md`](docs/gameplay-experience-overhaul.md)。
+
+本版本另有独立测试口令：电脑按 **F8**，手机打开「暂停 → 测试口令」，输入 `IDDQD` 开关无限生命，输入 `IDKFA` 开关全新六翼浮游炮「终焉星冕」。两项可单独或叠加开启，重复输入关闭对应项；星冕为三轮追踪星矢后接一轮星核重炮，关闭恢复原武器。测试局不保存成绩、成长或覆盖正常战役存档，退出/重新开局清除开关，关闭口令框保持暂停。详见 [`docs/god-modes.md`](docs/god-modes.md)。发布沿用 [PR #3](https://github.com/dongbeixiaohuo/pixel-shooting-adventure/pull/3) → CI → 合并 main → 现有 Sites 站点；实际发布状态以 GitHub 与 Sites 部署记录为准。
 
 新增可选匿名试玩统计与轻量反馈：默认关闭，玩家与服务器双门禁，不接第三方跟踪器；统计失败/拒绝不影响游戏，胜败反馈默认折叠且位于重开之后。字段、真实样本限制、存储/清理、离线汇总与隔离验收方法见 [`docs/experience-metrics.md`](docs/experience-metrics.md)。本地实现不代表启用了真实采集，尚无真人指标基线。
 
@@ -47,7 +49,7 @@
 ## 运行环境
 
 - Node.js 18+，当前开发环境已验证 Node.js v24.18.0 可运行测试。
-- 浏览器需要支持 ES Module、Canvas、LocalStorage 和 Fetch 基础能力。
+- 浏览器需要支持 ES Module、Canvas、LocalStorage 和 Fetch 基础能力；生产构建的攻击数据包还需要原生 `DecompressionStream`。
 - 推荐通过本地 HTTP 服务运行，不建议直接双击 `index.html`。
 
 ## 启动
@@ -89,7 +91,9 @@ npm run build
 npm run budget:entry
 ```
 
-2026-09-08 第四十轮：按确认实现死亡关口重试的 50% 生命保底，普通续玩/主动重试原血量与非排名边界不变。1227/1227、构建和入口预算通过；7 组浏览器验收含三个尺寸的死亡重试。相同连续输入策略经 11 次正常重试完成 55 关和隐藏试炼，不代表真人体验或真机验收。客户端 `index-DhWEuDIV.js`。已创建[草稿 PR #3](https://github.com/dongbeixiaohuo/pixel-shooting-adventure/pull/3)，前一提交 `f109245` 的 CI 全通过（14 分 15 秒），当前增量 CI 以 PR 为准；未合并或部署，采集默认关闭。完整证据与剩余工作见[实施进展](docs/implementation-progress.md)。
+2026-11-18 时间构筑与完整体验改造：**1337/1337** 测试、生产构建、入口预算、素材验证与平衡审计通过。固定入口 841,388B，gzip 估算 403,285B；80 项 HUD、两尺寸触控模拟、27 项升级状态和真实键盘完整短局通过。连续输入诊断进入全部 55 关并完成隐藏试炼，生产 Chrome 验证构筑导出/导入、真实双持、锚点、章节收束和减效接线。这些本地脚本/模拟不替代真人、真机或生产 API 验收。当前仅在独立 worktree，未提交或部署；详见[本轮实施与证据](docs/gameplay-experience-overhaul.md)。
+
+2026-09-08 第四十轮历史：按确认实现死亡关口重试的 50% 生命保底，普通续玩/主动重试原血量与非排名边界不变。1227/1227、构建和入口预算通过；7 组浏览器验收含三个尺寸的死亡重试。相同连续输入策略经 11 次正常重试完成 55 关和隐藏试炼，不代表真人体验或真机验收。客户端 `index-DhWEuDIV.js`。已创建[草稿 PR #3](https://github.com/dongbeixiaohuo/pixel-shooting-adventure/pull/3)，前一提交 `f109245` 的 CI 全通过（14 分 15 秒），当前增量 CI 以 PR 为准；未合并或部署，采集默认关闭。完整证据与剩余工作见[实施进展](docs/implementation-progress.md)。
 
 第三十九轮历史提交前核验：1222/1222 测试、构建、入口预算、素材及既有平衡审计通过，三张攻击画廊重新生成无差异；客户端仍为 `index-Bi9uuM1I.js`。用户授权提交/推送候选 PR 并运行远端 CI，不包含合并或正式部署。
 

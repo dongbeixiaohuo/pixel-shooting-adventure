@@ -12,6 +12,16 @@ export default defineConfig(async () => {
   const { cloudflare } = await import('@cloudflare/vite-plugin');
 
   return {
+    build: {
+      rolldownOptions: {
+        output: {
+          comments: false,
+          minify: {
+            compress: { dropConsole: true, maxIterations: 100 }
+          }
+        }
+      }
+    },
     plugins: [
       sites(),
       cloudflare({

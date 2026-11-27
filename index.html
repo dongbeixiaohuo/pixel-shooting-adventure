@@ -52,6 +52,8 @@
       <div class="hud-group">
         <span>武器 <strong id="weaponValue">符文投射刃 Lv.1</strong></span>
         <span>连击 <strong id="comboValue">0x</strong></span>
+        <span id="skillStatus" hidden>技能 就绪</span>
+        <span id="dualWieldStatus" hidden>双持</span>
         <button id="openUpgradeBtn" class="hud-button upgrade-entry" type="button">
           升级 U <strong id="upgradeReadyCount" class="upgrade-ready-count" hidden>强化 0</strong>
           <small id="weaponUpgradeReady" hidden>武器可升</small>
@@ -69,6 +71,13 @@
         <div class="threat-track"><span id="threatFill"></span></div>
       </section>
       <div id="timeBadge" class="time-badge" data-state="frozen" data-pressure="idle">时间静止</div>
+      <div class="time-resources">
+        <div id="afterglowMeter" class="afterglow-meter" role="meter" aria-label="冻结余弹余辉" aria-valuemin="0" aria-valuemax="360" aria-valuenow="360">
+          <span>余辉</span><strong id="afterglowValue">100%</strong>
+          <span class="afterglow-track" aria-hidden="true"><span id="afterglowFill"></span></span>
+        </div>
+        <p id="timeRelicHud" class="time-relic-hud">时间遗物 0/4</p>
+      </div>
       <p id="quickProgress" class="quick-progress hidden"></p>
       <p id="testModeBadge" class="test-mode-badge" hidden></p>
       <p id="rankedRunStatus" class="ranked-run-status hidden" role="status"></p>
@@ -94,7 +103,7 @@
       </div>
       <div class="mobile-action-pad" aria-label="战斗动作">
         <button class="mobile-control-button mobile-action-button mobile-switch" type="button" data-input-code="KeyQ">切换</button>
-        <button class="mobile-control-button mobile-action-button mobile-dual" type="button" data-input-code="KeyE">双持</button>
+        <button class="mobile-control-button mobile-action-button mobile-dual" type="button" data-input-code="KeyE" aria-pressed="false">双持</button>
         <button class="mobile-control-button mobile-action-button mobile-skill" type="button" data-input-code="KeyR">技能</button>
         <button class="mobile-control-button mobile-action-button mobile-fire" type="button" data-input-code="Space">发射</button>
       </div>
@@ -220,6 +229,15 @@
               <p id="campaignSaveStatus" class="quick-entry-note" role="status">正在读取本机战役存档。</p>
               <button id="menuRetryCampaignSaveBtn" type="button" hidden>重试保存关口</button>
               <p class="quick-entry-note">完整战役进入每关时自动保存一个关口，关内进度不保存；重试或关闭网页后续玩均不参与排名。死亡后关口重试有 50% 最大生命保底，普通续玩和主动重试恢复关口原血量。仅存于当前浏览器，清除网站数据会丢失，不跨设备同步。通关后清除关口，隐藏试炼不存档。</p>
+            </section>
+            <section class="daily-entry build-share-entry" aria-label="导入构筑码">
+              <label for="buildShareInput">导入 PRISM2 构筑码</label>
+              <textarea id="buildShareInput" rows="3" maxlength="2048" spellcheck="false" placeholder="粘贴朋友分享的完整构筑码"></textarea>
+              <div class="menu-actions">
+                <button id="previewBuildShareBtn" type="button">校验并预览</button>
+                <button id="startImportedBuildBtn" type="button" disabled>开始非排名构筑试玩</button>
+              </div>
+              <p id="buildShareStatus" class="quick-entry-note" role="status">导入只在本次试玩生效，不解锁永久收藏，不保存成绩或成长。</p>
             </section>
             <div class="start-console-tabs" role="tablist" aria-label="赛前档案">
               <button id="showLeaderboardTab" type="button" role="tab" aria-selected="true">公网榜</button>
@@ -372,6 +390,15 @@
       </div>
     </section>
 
+    <section id="timeRelicChoicePanel" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="timeRelicChoiceTitle" tabindex="-1">
+      <div class="panel quick-choice-panel time-relic-panel">
+        <p class="eyebrow">Boss 时间核已稳定</p>
+        <h2 id="timeRelicChoiceTitle">接入一枚时间遗物</h2>
+        <p id="timeRelicChoiceStatus">最多接入 4 枚；本局生效，构筑码会完整记录。</p>
+        <div id="timeRelicChoices" class="quick-choices"></div>
+      </div>
+    </section>
+
     <section id="finalePanel" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="finaleTitle" tabindex="-1">
       <div class="panel finale-panel">
         <p id="finaleKicker" class="finale-kicker">战役完成</p>
@@ -415,6 +442,12 @@
           <button id="closeArmoryBtn" class="icon-button" aria-label="关闭武器图鉴">×</button>
         </div>
         <div id="armorySummary" class="armory-summary"></div>
+        <section class="armory-build-share" aria-label="分享当前构筑">
+          <label for="armoryBuildShareCode">当前真实构筑 · 可导入 PRISM2 码</label>
+          <textarea id="armoryBuildShareCode" rows="3" readonly spellcheck="false"></textarea>
+          <button id="copyArmoryBuildShareBtn" type="button">复制构筑码</button>
+          <p id="armoryBuildShareStatus" class="quick-entry-note" role="status">包含武器、强化和时间遗物；不包含永久共鸣或排行榜成绩。</p>
+        </section>
         <div class="armory-layout">
           <div id="armoryWeapons" class="armory-weapons" aria-label="武器收藏"></div>
           <aside class="leaderboard-panel" aria-label="构筑榜">
