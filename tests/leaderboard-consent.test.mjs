@@ -131,7 +131,7 @@ test('blank public names stay anonymous and quick, daily and checkpoint results 
   engine.start('quick');
   engine.recordRunResult();
   assert.equal(confirm(engine, '短局'), null);
-  engine.start('quick', undefined, { dailyChallenge: { day: '2026-09-06', ruleVersion: 'daily-v1' } });
+  engine.start('quick', undefined, { dailyChallenge: { day: '2026-09-06', ruleVersion: 'daily-v2' } });
   engine.recordRunResult();
   assert.equal(confirm(engine, '每日'), null);
   engine.start('normal');

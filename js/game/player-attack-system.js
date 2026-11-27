@@ -6,6 +6,7 @@ export function createPlayerAttackState() {
     phase: 'idle',
     weaponId: null,
     attackToken: null,
+    startedByPress: false,
     startedAtMs: 0,
     releaseAtMs: 0,
     queue: [],
@@ -66,6 +67,7 @@ function updateBurst(state, input) {
     damageScale: input.profile.baseDamageScale,
     release: { projectileCount: 1, chargeRatio: 0, finisherDamageScale: 0 },
     attackToken,
+    pressed: Boolean(input.shoot.pressed),
     startsCycle: sequenceIndex === 0,
     endsCycle: sequenceIndex === input.profile.burstOffsetsMs.length - 1
   }));
@@ -78,6 +80,7 @@ function updateBurst(state, input) {
 function updateWindup(state, input) {
   if (state.phase === 'idle' && isShootRequested(input.shoot) && input.cooldownReady) {
     state.phase = 'windup';
+    state.startedByPress = Boolean(input.shoot.pressed);
     state.attackToken = createAttackToken(input);
     state.startedAtMs = input.nowMs;
     state.releaseAtMs = input.nowMs + input.profile.windupMs;
@@ -94,6 +97,7 @@ function updateWindup(state, input) {
   if (state.phase === 'windup' && input.nowMs >= state.releaseAtMs) {
     state.phase = 'idle';
     const command = fireCommand(input, state.attackToken, 0, input.profile.baseDamageScale ?? 1, true);
+    command.pressed = state.startedByPress;
     state.attackToken = null;
     return { state, commands: [command] };
   }
@@ -105,6 +109,7 @@ function updateCharge(state, input) {
   const commands = [];
   if (state.phase === 'idle' && isShootRequested(input.shoot) && input.cooldownReady) {
     state.phase = 'charging';
+    state.startedByPress = Boolean(input.shoot.pressed);
     state.attackToken = createAttackToken(input);
     state.startedAtMs = input.nowMs;
     state.thresholdIndex = 0;
@@ -138,6 +143,7 @@ function updateCharge(state, input) {
       endsCycle: true,
       attackToken: state.attackToken,
       sequenceIndex: 0,
+      pressed: state.startedByPress,
       damageScale: release.projectileDamageScale,
       release
     });

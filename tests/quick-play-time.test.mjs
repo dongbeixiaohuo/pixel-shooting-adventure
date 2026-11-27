@@ -131,7 +131,7 @@ test('daily play uses the same wall-time clock and ignores changes to the system
   const { engine, frame } = clockEngine(t);
   const originalDateNow = Date.now;
   t.after(() => { Date.now = originalDateNow; });
-  engine.start('quick', undefined, { dailyChallenge: { day: '2026-09-06', ruleVersion: 'daily-v1' } });
+  engine.start('quick', undefined, { dailyChallenge: { day: '2026-09-06', ruleVersion: 'daily-v2' } });
   frame(100);
   const before = engine.quickRun.activeMs;
   Date.now = () => 0;
@@ -139,7 +139,7 @@ test('daily play uses the same wall-time clock and ignores changes to the system
   Date.now = () => 1e15;
   frame(2100);
   assert.equal(engine.quickRun.activeMs - before, 2000);
-  assert.deepEqual(engine.quickRun.challenge, { day: '2026-09-06', ruleVersion: 'daily-v1' });
+  assert.deepEqual(engine.quickRun.challenge, { day: '2026-09-06', ruleVersion: 'daily-v2' });
 });
 
 test('overlapping pause and hidden states exclude their union, not just the most recent state', (t) => {

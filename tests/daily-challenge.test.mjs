@@ -4,7 +4,7 @@ import { buildQuickEncounter } from '../js/game/quick-run-system.js';
 import { makeQuickEngine } from './helpers/quick-play-harness.mjs';
 import * as daily from '../js/game/daily-challenge.js';
 
-const descriptor = { day: '2026-09-06', ruleVersion: 'daily-v1' };
+const descriptor = { day: '2026-09-06', ruleVersion: 'daily-v2' };
 
 test('daily encounters reproduce every initial entity across all stages and packs despite cosmetic randomness', () => {
   for (let stage = 1; stage <= 4; stage += 1) {
@@ -37,7 +37,7 @@ test('invalid or unsupported daily conditions cannot silently start a different 
   const { engine } = makeQuickEngine();
   for (const dailyChallenge of [
     {}, [], { ...descriptor, day: '2026-02-30' }, { ...descriptor, day: '2099-01-01' },
-    { ...descriptor, day: '2026-9-6' }, { ...descriptor, ruleVersion: 'daily-v2' },
+    { ...descriptor, day: '2026-9-6' }, { ...descriptor, ruleVersion: 'daily-v1' },
     { ...descriptor, seed: 123 }, { ...descriptor, health: 999 }, { ...descriptor, day: '2025-12-31' }
   ]) {
     assert.equal(engine.start('quick', '甲', { dailyChallenge }), false);
@@ -77,12 +77,12 @@ test('daily results never mix with ordinary quick personal best, campaign progre
   engine.finishQuickRun(true);
   assert.deepEqual(engine.quickProgress, progress);
   assert.deepEqual(engine.profile, profile);
-  assert.deepEqual([...values.keys()], ['prism-era-daily-records-daily-v1', 'prism-era-keepsakes-v1']);
+  assert.deepEqual([...values.keys()], ['prism-era-daily-records-daily-v2', 'prism-era-keepsakes-v1']);
   assert.deepEqual(JSON.parse(values.get('prism-era-keepsakes-v1')),
     { version: 1, unlocked: ['daily_wanderer'], selected: '' }, 'only cosmetic IDs are stored, never scores or player names');
   assert.deepEqual(calls, []);
   assert.equal(engine.recordRunResult(), null);
-  assert.match(ui.last.showGameOver[1], /每日挑战.*2026-09-06.*daily-v1/);
+  assert.match(ui.last.showGameOver[1], /每日挑战.*2026-09-06.*daily-v2/);
   assert.match(ui.last.showGameOver[1], /本机最佳 600.*已保存/);
   assert.deepEqual(ui.last.showGameOver[3].challenge, descriptor);
   assert.deepEqual(engine.getSnapshot().quickRun.challenge, descriptor);
@@ -138,7 +138,7 @@ test('daily save failure retains page best, is disclosed on result and menu, and
 });
 
 test('a corrupted daily archive is not overwritten by play and daily best is not queried from storage on every snapshot', () => {
-  const key = 'prism-era-daily-records-daily-v1';
+  const key = 'prism-era-daily-records-daily-v2';
   const values = new Map([[key, '{corrupt']]);
   let reads = 0;
   const storage = { getItem: (name) => { reads += 1; return values.get(name) ?? null; },
@@ -161,7 +161,7 @@ test('menu actions attach the selected day best and never carry yesterday best t
   engine.start('quick', undefined, { dailyChallenge: descriptor });
   engine.score = 500;
   engine.finishQuickRun(true);
-  let address = 'https://game.example/?daily=2026-09-06&rules=daily-v1';
+  let address = 'https://game.example/?daily=2026-09-06&rules=daily-v2';
   let entry;
   const actions = daily.createDailyChallengeActions({ game: engine,
     ui: { updateDailyChallenge: (value) => { entry = value; } }, getAddress: () => address,
@@ -185,7 +185,7 @@ test('challenge day changes at Beijing midnight and past links keep their origin
   const entry = daily.getDailyChallengeEntry('https://game.example/play/', midnight);
   assert.deepEqual(entry.challenge, { ...descriptor, day: '2026-09-07' });
   assert.equal(entry.fromLink, false);
-  const past = daily.getDailyChallengeEntry('https://game.example/play/?daily=2026-09-06&rules=daily-v1', midnight);
+  const past = daily.getDailyChallengeEntry('https://game.example/play/?daily=2026-09-06&rules=daily-v2', midnight);
   assert.deepEqual(past.challenge, descriptor);
   assert.equal(past.fromLink, true);
 });
@@ -194,10 +194,10 @@ test('malformed, future and unsupported challenge links fail closed while tracki
   assert.equal(typeof daily.getDailyChallengeEntry, 'function');
   const now = Date.parse('2026-09-06T04:00:00Z');
   const invalid = [
-    '?daily=2026-02-30&rules=daily-v1', '?daily=2026-09-07&rules=daily-v1',
-    '?daily=2026-09-06', '?rules=daily-v1', '?daily=&rules=daily-v1',
-    '?daily=2026-09-06&daily=2026-09-06&rules=daily-v1',
-    '?daily=2026-09-06&rules=daily-v1&rules=daily-v1', '?daily=not-a-date&rules=daily-v1'
+    '?daily=2026-02-30&rules=daily-v2', '?daily=2026-09-07&rules=daily-v2',
+    '?daily=2026-09-06', '?rules=daily-v2', '?daily=&rules=daily-v2',
+    '?daily=2026-09-06&daily=2026-09-06&rules=daily-v2',
+    '?daily=2026-09-06&rules=daily-v2&rules=daily-v2', '?daily=not-a-date&rules=daily-v2'
   ];
   for (const query of invalid) {
     const entry = daily.getDailyChallengeEntry(`https://game.example/${query}`, now);
@@ -214,7 +214,7 @@ test('malformed, future and unsupported challenge links fail closed while tracki
 test('a share link contains only the fixed day and rule version, not user data or unrelated URL parameters', () => {
   assert.equal(typeof daily.createDailyChallengeUrl, 'function');
   const url = daily.createDailyChallengeUrl(descriptor, 'https://game.example/play/?name=private&runId=secret#private');
-  assert.equal(url, 'https://game.example/play/?daily=2026-09-06&rules=daily-v1');
+  assert.equal(url, 'https://game.example/play/?daily=2026-09-06&rules=daily-v2');
   assert.deepEqual(daily.getDailyChallengeEntry(url).challenge, descriptor);
   assert.equal(daily.createDailyChallengeUrl(descriptor, 'javascript:alert(1)'), null);
   assert.equal(daily.createDailyChallengeUrl(descriptor, 'https://name:secret@game.example/'), null);
@@ -223,7 +223,7 @@ test('a share link contains only the fixed day and rule version, not user data o
 
 test('share copying reports success only after the real clipboard operation succeeds and always offers the plain URL', async () => {
   assert.equal(typeof daily.copyDailyChallengeLink, 'function');
-  const url = 'https://game.example/?daily=2026-09-06&rules=daily-v1';
+  const url = 'https://game.example/?daily=2026-09-06&rules=daily-v2';
   assert.deepEqual(await daily.copyDailyChallengeLink(descriptor, 'https://game.example', null), { url, copied: false });
   assert.deepEqual(await daily.copyDailyChallengeLink(descriptor, 'https://game.example', {
     writeText: async () => { throw new Error('denied'); }
@@ -258,14 +258,14 @@ test('the actual menu actions refresh today, start anonymous play, and share the
   now = Date.parse('2026-09-07T12:00:00Z');
   actions.refresh();
   await actions.share(true);
-  assert.equal(copied, 'https://game.example/?daily=2026-09-06&rules=daily-v1');
+  assert.equal(copied, 'https://game.example/?daily=2026-09-06&rules=daily-v2');
 });
 
 test('an invalid incoming link cannot be started through the real menu action', () => {
   assert.equal(typeof daily.createDailyChallengeActions, 'function');
   const { engine } = makeQuickEngine();
   const actions = daily.createDailyChallengeActions({ game: engine,
-    ui: { updateDailyChallenge() {} }, getAddress: () => 'https://game.example/?daily=bad&rules=daily-v1'
+    ui: { updateDailyChallenge() {} }, getAddress: () => 'https://game.example/?daily=bad&rules=daily-v2'
   });
   assert.equal(actions.start('匿名'), false);
   assert.equal(engine.state, 'menu');
@@ -314,4 +314,38 @@ test('two real engines driven by identical continuous input reproduce all daily 
   assert.deepEqual(first.quickRun.choices, ['power', 'pierce', 'vitality']);
   assert.equal(first.quickProgress.runs, 0);
   t.diagnostic(JSON.stringify({ kind: 'synthetic-continuous-input-not-human', day: descriptor.day, simulatedSeconds: frames * 0.05, score: first.score }));
+});
+
+
+test('daily relic draft is independent of each instance random stream', () => {
+  const { engine: first } = makeQuickEngine();
+  const { engine: second } = makeQuickEngine();
+  first.random = () => 0;
+  second.random = () => 0.999;
+  first.start('quick', '甲', { dailyChallenge: descriptor });
+  second.start('quick', '乙', { dailyChallenge: descriptor });
+  for (const engine of [first, second]) {
+    for (let pack = 0; pack < 4; pack++) {
+      engine.enemies = [];
+      engine.advanceLevelIfClear(16);
+    }
+    assert.equal(engine.timeRelicChoiceOpen, true);
+    assert.equal(engine.timeRelicDraft.length, 3);
+  }
+  assert.deepEqual(first.timeRelicDraft, second.timeRelicDraft);
+  assert.equal(daily.getDailyChallengeEntry('https://game.example/?daily=2026-09-06&rules=daily-v1').status, 'unsupported');
+});
+
+test('v1 stored scores are isolated from v2', () => {
+  const { storage } = makeQuickEngine();
+  const legacyKey = 'prism-era-daily-records-daily-v1';
+  const legacy = JSON.stringify({ version: 1, records: [{ ...descriptor, ruleVersion: 'daily-v1', bestScore: 999, completed: true }] });
+  storage.setItem(legacyKey, legacy);
+  const { engine } = makeQuickEngine({ storage });
+  assert.equal(engine.getDailyBest(descriptor).record, null);
+  engine.start('quick', '甲', { dailyChallenge: descriptor });
+  engine.score = 12;
+  engine.finishQuickRun(false);
+  assert.equal(engine.getDailyBest(descriptor).record.bestScore, 12);
+  assert.equal(storage.getItem(legacyKey), legacy);
 });

@@ -37,7 +37,7 @@ def main():
                     page.goto(args.url, wait_until='networkidle')
                     page.wait_for_function('window.pixelShootingAdventure?.state === "menu"')
                     page.locator('#startNormalBtn').click()
-                    page.wait_for_function('window.pixelShootingAdventure.state === "playing"')
+                    page.wait_for_function('window.pixelShootingAdventure.areGameplayControlsEnabled()')
 
                     def snapshot(name):
                         panel = page.locator('#upgradePanel')

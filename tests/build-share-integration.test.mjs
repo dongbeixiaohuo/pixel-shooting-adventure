@@ -44,3 +44,14 @@ test('unknown game content and oversized relic collections cannot enter a build 
   assert.equal(engine.startImportedBuild('PRISM-12345678'), false);
   assert.equal(engine.state, 'menu');
 });
+
+test('secondary weapon level roundtrips independently and legacy codes retain their prior behavior', () => {
+  const { engine } = makeQuickEngine();
+  assert.equal(engine.startImportedBuild(encodeBuildShare({ ...imported, secondaryWeaponLevel: 2 })), true);
+  assert.equal(engine.weaponLevels.basic_knife, 2);
+  assert.equal(decodeBuildShare(engine.getBuildShareCode()).secondaryWeaponLevel, 2);
+  assert.equal(engine.startImportedBuild(encodeBuildShare(imported)), true);
+  assert.equal(engine.weaponLevels.basic_knife, 5);
+  assert.throws(() => encodeBuildShare({ ...imported, secondaryWeaponLevel: 6 }), /secondaryWeaponLevel/);
+  assert.throws(() => encodeBuildShare({ ...imported, secondaryWeaponId: imported.weaponId, secondaryWeaponLevel: 2 }), /conflicts/);
+});

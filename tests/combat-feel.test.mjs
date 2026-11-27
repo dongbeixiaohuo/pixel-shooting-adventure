@@ -137,7 +137,7 @@ test('replay combat pacing is opt-in by completed tutorial, but daily and explic
   assert.ok(engine.enemies.length >= 4);
   engine.start('quick', 'Tester', { tutorial: true });
   assert.notEqual(engine.quickRun.combatPacing, true);
-  engine.start('quick', 'Tester', { dailyChallenge: { day: '2026-10-23', ruleVersion: 'daily-v1' } });
+  engine.start('quick', 'Tester', { dailyChallenge: { day: '2026-10-23', ruleVersion: 'daily-v2' } });
   assert.notEqual(engine.quickRun.combatPacing, true);
   assert.equal(engine.enemies.length, 1);
 });

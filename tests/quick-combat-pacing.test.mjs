@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createQuickRun, buildQuickEncounter, getQuickStageProgress, QUICK_WAVES } from '../js/game/quick-run-system.js';
 
 const pacing = { combatPacing: true };
-const challenge = { ruleVersion: 'daily-v1', day: '2026-09-06' };
+const challenge = { ruleVersion: 'daily-v2', day: '2026-09-06' };
 const player = { x: 96, y: 290, width: 24, height: 24 };
 const layout = (enemies) => enemies.map(({ x, y, width, height, health, maxHealth, damage, attackProfileId,
   attackInitialDelayMs, quickFodder }) => ({ x, y, width, height, health, maxHealth, damage, attackProfileId,

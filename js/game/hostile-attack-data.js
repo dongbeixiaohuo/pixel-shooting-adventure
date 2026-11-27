@@ -1,4 +1,3 @@
-import { HOSTILE_ATTACK_PROFILE_PACK } from './hostile-attack-profile-pack.js';
 
 export const ATTACK_PRIMITIVE = Object.freeze({
   AIMED: 'aimed',
@@ -963,15 +962,15 @@ export function createPackedAttackRegistry(profiles) {
     Object.fromEntries(profiles.map((profile) => [profile.id, profile]))));
 }
 
-async function decodeAuthoredAttackData() {
-  const bytes = Uint8Array.from(atob(HOSTILE_ATTACK_PROFILE_PACK), (character) => character.charCodeAt(0));
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  return JSON.parse(await new Response(stream).text());
+async function loadAuthoredAttackData() {
+  const response = await fetch(new URL('./hostile-attack-profiles.json', import.meta.url));
+  if (!response.ok) throw new Error(`Attack profiles: HTTP ${response.status}`);
+  return expandAuthoredAttackData(await response.json());
 }
 
-// Keep readable authoring tables in source/dev; ship their verified normalized Deflate pack.
+// Production shares one content-hashed JSON asset with the HTML preload.
 const RUNTIME_ATTACK_DATA = import.meta.env?.DEV === false
-  ? expandAuthoredAttackData(await decodeAuthoredAttackData())
+  ? await loadAuthoredAttackData()
   : { profiles: PROFILE_DEFINITIONS, hidden: HIDDEN_TRIAL_DEFINITION };
 
 export const AUTHORED_ATTACK_DATA = RUNTIME_ATTACK_DATA;

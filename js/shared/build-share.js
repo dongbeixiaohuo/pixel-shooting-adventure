@@ -3,7 +3,7 @@ const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const CODE = /^PRISM2\.([A-Za-z0-9_-]+)\.([0-9a-f]{8})$/;
 const INPUT_FIELDS = new Set([
   'weaponId', 'weaponLevel', 'evolutionId', 'specializationId',
-  'secondaryWeaponId', 'upgrades', 'timeRelics'
+  'secondaryWeaponId', 'secondaryWeaponLevel', 'upgrades', 'timeRelics'
 ]);
 const PAYLOAD_FIELDS = [
   'version', 'weaponId', 'weaponLevel', 'evolutionId', 'specializationId',
@@ -32,7 +32,7 @@ function nullableId(value, field) {
 
 function normalize(build, encoded = false) {
   if (!plainObject(build)) fail('build must be a plain object');
-  const allowed = encoded ? new Set(PAYLOAD_FIELDS) : INPUT_FIELDS;
+  const allowed = encoded ? new Set([...PAYLOAD_FIELDS, 'secondaryWeaponLevel']) : INPUT_FIELDS;
   for (const key of Object.keys(build)) {
     if (!allowed.has(key)) fail(`unknown field: ${key}`);
   }
@@ -45,6 +45,16 @@ function normalize(build, encoded = false) {
   if (!validId(build.weaponId)) fail('weaponId must be a valid id');
   if (!Number.isInteger(build.weaponLevel) || build.weaponLevel < 1 || build.weaponLevel > 5) {
     fail('weaponLevel must be an integer from 1 to 5');
+  }
+
+  if (build.secondaryWeaponLevel !== undefined) {
+    const level = build.secondaryWeaponLevel;
+    if (!build.secondaryWeaponId || !Number.isInteger(level) || level < 1 || level > 5) {
+      fail('secondaryWeaponLevel must be an integer from 1 to 5 with a secondary weapon');
+    }
+    if (build.secondaryWeaponId === build.weaponId && level !== build.weaponLevel) {
+      fail('secondaryWeaponLevel conflicts with the level of the same weapon');
+    }
   }
 
   const sourceUpgrades = build.upgrades === undefined ? {} : build.upgrades;
@@ -79,6 +89,7 @@ function normalize(build, encoded = false) {
     evolutionId: nullableId(build.evolutionId, 'evolutionId'),
     specializationId: nullableId(build.specializationId, 'specializationId'),
     secondaryWeaponId: nullableId(build.secondaryWeaponId, 'secondaryWeaponId'),
+    ...(build.secondaryWeaponLevel !== undefined ? { secondaryWeaponLevel: build.secondaryWeaponLevel } : {}),
     upgrades: Object.fromEntries(entries),
     timeRelics
   };

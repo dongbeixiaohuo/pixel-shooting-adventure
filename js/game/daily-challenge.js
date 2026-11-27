@@ -1,6 +1,6 @@
 // Bump this version whenever challenge combat, starting stats or scoring changes.
 // Old, unsupported links must be rejected, never relabelled with current rules.
-export const DAILY_RULE_VERSION = 'daily-v1';
+export const DAILY_RULE_VERSION = 'daily-v2';
 
 export function getChallengeDay(now = Date.now()) {
   const time = now instanceof Date ? now.getTime() : now;

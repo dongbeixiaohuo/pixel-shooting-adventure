@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { makeQuickEngine } from './helpers/quick-play-harness.mjs';
-import { getWeaponStats } from '../js/core/weapon-system.js';
+import { getWeaponStats, WEAPON_ORDER } from '../js/core/weapon-system.js';
 
 function equip(engine, weaponId) {
   engine.activeWeaponId = weaponId;
@@ -88,7 +88,7 @@ test('supply level waits for one altar shot, applies the choice, then activates 
   assert.equal(engine.enemies.length, 0);
   assert.equal(engine.supplyAltars.length, 3);
   const capacitor = engine.supplyAltars.find(altar => altar.id === 'capacitor');
-  engine.playerProjectiles.push({ weaponId: 'basic_knife', x: capacitor.x + 20, y: capacitor.y + 20,
+  engine.playerProjectiles.push({ weaponId: 'basic_knife', supplyChoice: true, x: capacitor.x + 20, y: capacitor.y + 20,
     width: 6, height: 6, damage: 1, pierceLeft: 1, hitTimes: new Map() });
   engine.handlePlayerProjectiles();
   assert.ok(engine.enemies.length > 0);
@@ -133,6 +133,33 @@ test('supply altars block the legacy clear condition until a real choice is made
   assert.equal(engine.level, 3);
   assert.equal(engine.supplyAltars.length, 3);
 });
+
+for (const weaponId of WEAPON_ORDER) {
+  test(`a fresh attack with ${weaponId} can select a supply altar after holding fire across the entrance`, () => {
+    const { engine } = makeQuickEngine();
+    engine.state = 'playing';
+    equip(engine, weaponId);
+    engine.player.x = 180;
+    engine.player.y = 244;
+    const step = () => { engine.update(1000 / 60); engine.input.endFrame(); };
+    engine.input.setVirtualButton('Space', true);
+    step();
+    engine.level = 3;
+    engine.spawnLevel();
+    for (let frame = 0; frame < 150; frame++) step();
+    assert.equal(engine.supplyAltars.length, 3);
+    engine.input.setVirtualButton('Space', false);
+    for (let frame = 0; frame < 90; frame++) step();
+    assert.equal(engine.supplyAltars.length, 3, 'the release of the old attack cannot choose a reward');
+    for (let frame = 0; frame < 390 && engine.supplyAltars.length; frame++) {
+      if (frame % 65 === 0) engine.input.setVirtualButton('Space', true);
+      if (frame % 65 === 22) engine.input.setVirtualButton('Space', false);
+      step();
+    }
+    assert.equal(engine.supplyAltars.length, 0);
+    assert.ok(engine.enemies.length > 0);
+  });
+}
 
 test('later non-boss encounters use two real waves with a safe afterglow breather', () => {
   const { engine } = makeQuickEngine();

@@ -36,7 +36,7 @@ export async function auditEntryBudget(directory) {
     }
     if (!bytes.length) throw new Error(`Empty ${kind}: ${inline ? 'inline icon' : url}`);
     resources.push({ kind, file: inline ? 'inline PNG icon' : file, inline, bytes: bytes.length,
-      gzipBytes: ['html', 'js', 'css'].includes(kind) ? gzipSync(bytes, { level: 9 }).length : bytes.length });
+      gzipBytes: ['html', 'js', 'css', 'data'].includes(kind) ? gzipSync(bytes, { level: 9 }).length : bytes.length });
   }
   await add('html', '/index.html');
   const html = await readFile(resolve(root, 'index.html'), 'utf8');
@@ -47,6 +47,7 @@ export async function auditEntryBudget(directory) {
     if (tagName === 'link') {
       const rel = attrs.rel?.toLowerCase();
       if (rel === 'modulepreload') await add('js', attrs.href);
+      if (rel === 'preload' && attrs.as?.toLowerCase() === 'fetch') await add('data', attrs.href);
       if (rel === 'stylesheet') await add('css', attrs.href);
       if (rel === 'icon') await add('icon', attrs.href);
     }
@@ -60,6 +61,8 @@ export async function auditEntryBudget(directory) {
       if (entry.isDirectory()) await scan(file);
       else if (entry.isFile() && ['.js', '.css'].includes(extname(entry.name)))
         await add(extname(entry.name).slice(1), `/${relative(root, file).split(sep).join('/')}`);
+      else if (entry.isFile() && /^hostile-attack-profiles(?:-[\w-]+)?\.json$/.test(entry.name))
+        await add('data', `/${relative(root, file).split(sep).join('/')}`);
     }
   }
   await scan(root);
@@ -69,7 +72,7 @@ export async function auditEntryBudget(directory) {
   const external = [...new Map(resources.filter(r => !r.inline).map(r => [r.file, r])).values()];
   const totals = { rawBytes: external.reduce((n, r) => n + r.bytes, 0),
     gzipEstimateBytes: external.reduce((n, r) => n + r.gzipBytes, 0) };
-  const measured = { 'html.raw': sum(['html']), 'js.raw': sum(['js']), 'js.gzip': sum(['js'], 'gzipBytes'),
+  const measured = { 'html.raw': sum(['html']), 'js.raw': sum(['js']), 'js.gzip': sum(['js', 'data'], 'gzipBytes'),
     'css.raw': sum(['css']), 'css.gzip': sum(['css'], 'gzipBytes'), 'icon.raw': sum(['icon']),
     'art.raw': sum(['icon', 'poster']), 'total.raw': totals.rawBytes, 'total.gzipEstimate': totals.gzipEstimateBytes };
   const violations = Object.entries(ENTRY_BUDGETS).flatMap(([metric, limit]) => measured[metric] > limit

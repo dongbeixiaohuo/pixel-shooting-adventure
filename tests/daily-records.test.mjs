@@ -25,13 +25,13 @@ class MapStorage {
 }
 
 const NOW = Date.UTC(2026, 8, 7, 12);
-const TODAY = { day: '2026-09-07', ruleVersion: 'daily-v1' };
-const YESTERDAY = { day: '2026-09-06', ruleVersion: 'daily-v1' };
+const TODAY = { day: '2026-09-07', ruleVersion: 'daily-v2' };
+const YESTERDAY = { day: '2026-09-06', ruleVersion: 'daily-v2' };
 
 test('缺失存储键返回可写空状态和当前规则键', () => {
   const storage = new MapStorage();
 
-  assert.equal(DAILY_RECORDS_KEY, 'prism-era-daily-records-daily-v1');
+  assert.equal(DAILY_RECORDS_KEY, 'prism-era-daily-records-daily-v2');
   assert.deepEqual(loadDailyRecords(storage, Date.UTC(2026, 8, 7)), {
     records: [],
     readable: true
@@ -44,7 +44,7 @@ test('首次零分往返保存，和空记录明确区分', () => {
 
   assert.equal(first.saved, true);
   assert.equal(first.newBest, true);
-  assert.deepEqual(first.best, { day: '2026-09-07', ruleVersion: 'daily-v1', bestScore: 0, completed: false });
+  assert.deepEqual(first.best, { day: '2026-09-07', ruleVersion: 'daily-v2', bestScore: 0, completed: false });
   assert.deepEqual(loadDailyRecords(storage, NOW).records, [first.best]);
 });
 
@@ -59,7 +59,7 @@ test('同日通关独立合并，只有首次成绩或更高分才是 newBest', 
   assert.equal(sameScore.newBest, false);
   assert.equal(completedAtLowerScore.newBest, false);
   assert.equal(higherScore.newBest, true);
-  assert.deepEqual(completedAtLowerScore.best, { day: '2026-09-07', ruleVersion: 'daily-v1', bestScore: 80, completed: true });
+  assert.deepEqual(completedAtLowerScore.best, { day: '2026-09-07', ruleVersion: 'daily-v2', bestScore: 80, completed: true });
   assert.deepEqual(loadDailyRecords(storage, NOW).records, [higherScore.best]);
 });
 
@@ -68,8 +68,8 @@ test('按日期和版本隔离，不把旧日期或旧规则当作今天', () =>
   const yesterday = saveDailyResult(storage, { records: [], readable: true }, YESTERDAY, { score: 70, completed: true }, NOW);
   const today = saveDailyResult(storage, yesterday.state, TODAY, { score: 10, completed: false }, NOW);
 
-  assert.deepEqual(getDailyRecord(today.state, YESTERDAY), { day: '2026-09-06', ruleVersion: 'daily-v1', bestScore: 70, completed: true });
-  assert.deepEqual(getDailyRecord(today.state, TODAY), { day: '2026-09-07', ruleVersion: 'daily-v1', bestScore: 10, completed: false });
+  assert.deepEqual(getDailyRecord(today.state, YESTERDAY), { day: '2026-09-06', ruleVersion: 'daily-v2', bestScore: 70, completed: true });
+  assert.deepEqual(getDailyRecord(today.state, TODAY), { day: '2026-09-07', ruleVersion: 'daily-v2', bestScore: 10, completed: false });
   storage.setItem('prism-era-daily-records-daily-v0', JSON.stringify({ version: 1, records: [{ day: '2026-09-07', ruleVersion: 'daily-v0', bestScore: 999, completed: true }] }));
   assert.match(storage.value('prism-era-daily-records-daily-v0'), /daily-v0/);
 });

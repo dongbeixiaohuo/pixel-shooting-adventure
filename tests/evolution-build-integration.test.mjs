@@ -134,5 +134,29 @@ test('dual wield fires the real secondary weapon once instead of duplicating the
   assert.equal(engine.playerProjectiles.filter(projectile => projectile.weaponId === 'combat_knife').length, 1);
   const secondary = engine.playerProjectiles.find(projectile => projectile.weaponId === 'combat_knife');
   assert.equal(secondary.secondaryWeapon, true);
-  assert.ok(secondary.damage < secondary.baseAttackDamage, 'secondary casts use the bounded 65% damage coefficient');
+  assert.equal(secondary.baseAttackDamage, getWeaponStats('combat_knife', 5).damage * 0.65);
+});
+
+test('secondary singularity scales both the field and the collapse after absorbing a shot', () => {
+  const cast = dual => {
+    const engine = makeCombatEngine(dual ? 'basic_knife' : 'singularity_lotus', null);
+    engine.unlockedWeapons.push('singularity_lotus');
+    engine.weaponLevels.singularity_lotus = 5;
+    engine.secondaryWeaponId = dual ? 'singularity_lotus' : null;
+    engine.player.dualWield = dual;
+    engine.tryShoot();
+    const field = engine.playerProjectiles.find(p => p.persistentType === 'singularity');
+    const direct = field.damage;
+    field.ageMs = field.activationDelayMs;
+    engine.enemyProjectiles = [{ x: field.x + field.width / 2, y: field.y + field.height / 2, width: 6, height: 6 }];
+    engine.handleSingularityAbsorption();
+    assert.equal(field.storedShots, 1);
+    updateProjectiles(engine.playerProjectiles, 2000, engine.player, { onExpire: p => engine.handlePlayerProjectileExpire(p) });
+    const finisher = engine.playerProjectiles.find(p => p.visualType === 'lotus_collapse');
+    assert.ok(finisher);
+    return { direct, terminal: finisher.damage };
+  };
+  const single = cast(false), secondary = cast(true);
+  assert.ok(Math.abs(secondary.direct - single.direct * 0.65) < 1e-9);
+  assert.ok(Math.abs(secondary.terminal - single.terminal * 0.65) < 1e-9);
 });

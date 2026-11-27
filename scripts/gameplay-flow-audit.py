@@ -24,9 +24,9 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     report = {"kind": "real-browser-scripted-keyboard-not-human", "daily": args.daily,
               "dailySaveFaultInjected": args.fail_daily_save, "steps": [], "errors": []}
-    daily_key = 'prism-era-daily-records-daily-v1'
+    daily_key = 'prism-era-daily-records-daily-v2'
 
-    def challenge_url(day, rules='daily-v1'):
+    def challenge_url(day, rules='daily-v2'):
         return urlparse(args.url)._replace(query=urlencode({'daily': day, 'rules': rules}), fragment='').geturl()
 
     with sync_playwright() as playwright:
@@ -41,7 +41,7 @@ def main():
             context.add_init_script("""(() => {
                 const write = Storage.prototype.setItem;
                 Storage.prototype.setItem = function(key, value) {
-                    if (key === 'prism-era-daily-records-daily-v1') throw new DOMException('QA quota fault', 'QuotaExceededError');
+                    if (key === 'prism-era-daily-records-daily-v2') throw new DOMException('QA quota fault', 'QuotaExceededError');
                     return write.call(this, key, value);
                 };
             })();""")
@@ -229,7 +229,7 @@ def main():
                 else:
                     assert '已保存' in report['dailyResultText']
                     assert report['dailyArchive'] == {'version': 1, 'records': [{
-                        'day': args.daily, 'ruleVersion': 'daily-v1', 'bestScore': report['dailyScore'],
+                        'day': args.daily, 'ruleVersion': 'daily-v2', 'bestScore': report['dailyScore'],
                         'completed': report['dailyOutcome'] == 'quick_victory'}]}
                 # Close the document, not just its modal. A new page has a new
                 # engine and must reconstruct the best from real localStorage.
@@ -262,7 +262,7 @@ def main():
             assert state()["quick"]["stage"] == 1
             assert state()["focus"] == "gameCanvas"
             if args.daily:
-                assert page.evaluate('pixelShootingAdventure.quickRun.challenge') == {'day': args.daily, 'ruleVersion': 'daily-v1'}
+                assert page.evaluate('pixelShootingAdventure.quickRun.challenge') == {'day': args.daily, 'ruleVersion': 'daily-v2'}
             record('same-day-new-visit-start' if args.daily else 'direct-restart')
             page.keyboard.press("Escape")
             page.locator("#quitBtn").wait_for(state="visible")

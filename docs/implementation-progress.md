@@ -1,11 +1,11 @@
 # 项目实施进展
 
-更新时间：2026-11-18
-当前代码：独立 worktree `gameplay-experience-overhaul`，分支 `worktree-gameplay-experience-overhaul`，基点 `origin/main` / `a29de14`。当前增量未提交、未推送、未部署；下方历史轮次中的提交、PR、CI 和部署状态只代表当时，不覆盖当前增量。
+更新时间：2026-11-27
+当前玩法分支为 `worktree-gameplay-experience-overhaul`，基点为 `origin/main` 的 `a29de14`。11 月 25 日玩法改造与合并前修正见 [完整体验改造](gameplay-experience-overhaul.md)。下方各轮的验证和发布状态按当时的版本记录。
 
 本文是当前实现状态的权威快照。`docs/superpowers/specs/` 与 `docs/superpowers/plans/` 保留设计和执行历史；当历史计划与本文冲突时，以代码、自动验证结果和本文为准。
 
-## 第四十五轮：时间构筑与完整体验改造（2026-11-18，当前 worktree）
+## 第四十五轮：时间构筑与完整体验改造（2026-11-18）
 
 完成有限余辉、六枚时间遗物、进化/专精/永久共鸣实战接线、真实副武器双持、PRISM2 可导入非排名构筑、静滞锚点、每五关收束、时间 HUD/声音和移动端边界修正。生产攻击档案改为可复现 deflate-base64 数据包，构建前检查新鲜度，浏览器用原生 DecompressionStream 解码；保留 Rolldown，未采用实测更差或增加依赖的压缩方案。
 

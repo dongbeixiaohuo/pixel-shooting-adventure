@@ -37,7 +37,7 @@ import { WeaponEffectSystem } from './weapon-effect-system.js';
 import { WeaponTriggerSystem } from './weapon-trigger-system.js';
 import { applyQuickUpgrade, buildQuickEncounter, createQuickRun, getQuickStageProgress, QUICK_STAGE_LEVELS, QUICK_UPGRADES, readQuickProgress, saveQuickProgress } from './quick-run-system.js';
 import { getQuickAttackProfile } from './quick-attack-data.js';
-import { normalizeDailyChallenge } from './daily-challenge.js';
+import { createChallengeRandom, normalizeDailyChallenge } from './daily-challenge.js';
 import { getDailyRecord, loadDailyRecords, saveDailyResult } from './daily-records.js';
 import { getKeepsakesView, updateKeepsakes } from './keepsakes.js';
 import { captureCampaignCheckpoint, normalizeCampaignCheckpoint, restoreCampaignCheckpoint } from './campaign-checkpoint.js';
@@ -71,6 +71,7 @@ import {
 const LOCAL_LEADERBOARD_KEY = 'prism-era-build-leaderboard-v1';
 const PROFILE_STORAGE_KEY = 'prism-era-collection-profile-v1';
 const PLAYER_LEADERBOARD_LIMIT = 10;
+const SECONDARY_DAMAGE_SCALE = 0.65;
 const DEFAULT_PLAYER_NAME = '匿名猎手';
 const WEAPON_ART = Object.fromEntries([
   ['basic_knife', 'blade', '投射刃', 'projectile'],
@@ -332,6 +333,7 @@ export class GameEngine {
       evolutionId: this.weaponEvolutions?.[weaponId]?.id ?? null,
       specializationId: this.weaponMasteries?.[weaponId]?.id ?? null,
       secondaryWeaponId: this.secondaryWeaponId ?? null,
+      ...(this.secondaryWeaponId ? { secondaryWeaponLevel: this.weaponLevels?.[this.secondaryWeaponId] ?? 1 } : {}),
       upgrades: Object.fromEntries(REGULAR_UPGRADE_IDS.map((id) => [
         id,
         this.progression?.[UPGRADE_DEFINITIONS[id].levelKey] ?? 0
@@ -367,7 +369,7 @@ export class GameEngine {
     this.unlockedWeapons = [...new Set(['basic_knife', build.weaponId, build.secondaryWeaponId].filter(Boolean))];
     this.weaponLevels = Object.fromEntries(WEAPON_ORDER.map((id) => [id, 1]));
     this.weaponLevels[build.weaponId] = build.weaponLevel;
-    if (build.secondaryWeaponId) this.weaponLevels[build.secondaryWeaponId] = build.weaponLevel;
+    if (build.secondaryWeaponId) this.weaponLevels[build.secondaryWeaponId] = build.secondaryWeaponLevel ?? build.weaponLevel;
     this.activeWeaponId = build.weaponId;
     this.secondaryWeaponId = build.secondaryWeaponId;
     this.player.weaponId = build.weaponId;
@@ -762,7 +764,9 @@ export class GameEngine {
   }
 
   openTimeRelicDraft() {
-    const draft = createTimeRelicDraft(this.timeRelicIds, this.random);
+    const challenge = this.quickRun?.challenge;
+    const random = challenge ? createChallengeRandom(challenge, this.quickRun.stage, 'time-relic') : this.random;
+    const draft = createTimeRelicDraft(this.timeRelicIds, random);
     if (draft.length === 0 || this.timeRelicIds.length >= TIME_RELIC_LIMIT) return false;
     this.cancelAttack();
     this.input.releaseAll?.();
@@ -1343,7 +1347,7 @@ export class GameEngine {
     if (this.testModes?.crown) {
       const shoot = this.input.getShootSignal();
       this.attackTimeActive = shoot.down || shoot.pressed;
-      if (this.attackTimeActive) this.fireFinalCrown();
+      if (this.attackTimeActive) this.fireFinalCrown(shoot.pressed);
       return;
     }
     const stats = this.getActiveWeaponStats();
@@ -1503,7 +1507,8 @@ export class GameEngine {
         if (this.supplyAltars?.length) projectile.supplyChoice = command.pressed === true;
         if (attack.secondary) {
           projectile.secondaryWeapon = true;
-          projectile.damage *= 0.65;
+          projectile.damage *= SECONDARY_DAMAGE_SCALE;
+          projectile.baseAttackDamage *= SECONDARY_DAMAGE_SCALE;
         }
         return projectile;
       }));
@@ -1608,7 +1613,7 @@ export class GameEngine {
       const target = this.getNearestEntityTarget({
         x: summon.x + summon.width / 2,
         y: summon.y + summon.height / 2
-      });
+      }, summon.supplyChoice && this.supplyAltars?.length ? this.supplyAltars : undefined);
       if (!target) {
         continue;
       }
@@ -1624,6 +1629,7 @@ export class GameEngine {
         weaponClass: 'summon',
         damageType: 'magic',
         summonedBolt: true,
+        supplyChoice: summon.supplyChoice,
         x: summon.x + summon.width / 2,
         y: summon.y + summon.height / 2,
         width: Math.max(5, Math.floor(summon.width * 0.62)),
@@ -1676,6 +1682,8 @@ export class GameEngine {
       ...terminal
     };
     if ((event.damage ?? 0) > 0) {
+      // Apply after absorption, so the flat bonus per captured shot scales too.
+      if (projectile.secondaryWeapon) event.damage *= SECONDARY_DAMAGE_SCALE;
       this.pushPlayerProjectiles([createFinisherProjectile(event)]);
     }
     this.weaponEffects?.emit({
@@ -1791,8 +1799,9 @@ export class GameEngine {
     this.time.queueActionTime(getActionTimeMs(action));
   }
 
-  fireFinalCrown() {
-    if (!this.crownSystem.fire({ player: this.player, targets: this.getCombatTargets(), projectiles: this.playerProjectiles })) return false;
+  fireFinalCrown(pressed = true) {
+    if (!this.crownSystem.fire({ player: this.player, targets: this.getCombatTargets(), projectiles: this.playerProjectiles,
+      supplyChoice: pressed && this.supplyAltars?.length > 0 })) return false;
     this.attackOrdinal++;
     this.queueAction('shoot');
     this.player.pose = 'shoot';
@@ -1906,6 +1915,7 @@ export class GameEngine {
       this.pendingEnemyWaves = [encounter.enemies.slice(split)];
     }
     if (this.supplyAltars.length) {
+      this.cancelAttack();
       this.pendingSupplyEncounter = { ...encounter, enemies: firstWave };
       this.enemies = [];
       this.boss = null;
@@ -1965,7 +1975,7 @@ export class GameEngine {
     let shot = null;
     for (const altar of this.supplyAltars) {
       shot = this.playerProjectiles.find(projectile => projectile.collides !== false
-        && projectile.supplyChoice !== false && !projectile.hiddenProjectile
+        && projectile.supplyChoice === true && !projectile.hiddenProjectile
         && projectileIntersectsTarget(projectile, altar));
       if (shot) { selected = altar; break; }
     }
@@ -3249,15 +3259,17 @@ export class GameEngine {
     ];
   }
 
-  getNearestEntityTarget(origin) {
-    return this.getCombatTargets()
-      .sort((a, b) => distance(origin, {
-        x: a.x + a.width / 2,
-        y: a.y + a.height / 2
-      }) - distance(origin, {
-        x: b.x + b.width / 2,
-        y: b.y + b.height / 2
-      }))[0] ?? null;
+  getNearestEntityTarget(origin, targets = this.getCombatTargets()) {
+    let nearest = null;
+    let shortest = Infinity;
+    for (const target of targets) {
+      const range = Math.hypot(target.x + target.width / 2 - origin.x, target.y + target.height / 2 - origin.y);
+      if (range < shortest) {
+        nearest = target;
+        shortest = range;
+      }
+    }
+    return nearest;
   }
 
   cleanupDefeatedByStatus() {

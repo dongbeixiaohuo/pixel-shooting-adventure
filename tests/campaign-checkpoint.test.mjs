@@ -291,7 +291,7 @@ test('all 55 real campaign entrance transitions stay serializable as regular upg
     if (engine.upgradeDraftCharges > 0 && engine.upgradeDraft.length) engine.performUpgrade(engine.upgradeDraft[0]);
     if (engine.supplyAltars.length) {
       const altar = engine.supplyAltars[1];
-      engine.playerProjectiles.push({ x: altar.x + 20, y: altar.y + 20, width: 6, height: 6,
+      engine.playerProjectiles.push({ supplyChoice: true, x: altar.x + 20, y: altar.y + 20, width: 6, height: 6,
         damage: 1, pierceLeft: 1, hitTimes: new Map() });
       engine.handlePlayerProjectiles();
     }

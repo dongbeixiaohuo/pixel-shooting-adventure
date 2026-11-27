@@ -4,7 +4,7 @@ import { makeQuickEngine } from './helpers/quick-play-harness.mjs';
 
 const KEY = 'prism-era-keepsakes-v1';
 const progress = (completions = 0, daily = false) => ({ quick: { completions }, daily: { records: daily
-  ? [{ day: '2026-09-06', ruleVersion: 'daily-v1', bestScore: 100, completed: true }] : [] } });
+  ? [{ day: '2026-09-06', ruleVersion: 'daily-v2', bestScore: 100, completed: true }] : [] } });
 function memoryStorage() {
   const values = new Map();
   return { values, getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
@@ -139,7 +139,7 @@ test('sequential tabs merge earned badges and automatic unlocks preserve the lat
 test('daily victory earns its badge without touching ordinary quick wins or ranked profile', () => {
   const { engine, ui } = makeQuickEngine();
   const profile = JSON.stringify(engine.profile);
-  engine.start('quick', '匿名猎手', { dailyChallenge: { day: '2026-09-06', ruleVersion: 'daily-v1' } });
+  engine.start('quick', '匿名猎手', { dailyChallenge: { day: '2026-09-06', ruleVersion: 'daily-v2' } });
   engine.finishQuickRun(true);
   assert.match(ui.last.showGameOver[3].rewardNotice ?? '', /棱镜旅人/);
   assert.equal(engine.quickProgress.completions, 0);
