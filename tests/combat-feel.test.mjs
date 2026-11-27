@@ -51,6 +51,37 @@ test('scatter damage numbers combine the same shot on the same target, without c
   assert.equal(Number(numbers[0].value.slice(1)), Math.round(1000 - target.health));
 });
 
+test('every actual incoming hit has readable centered damage text and a local impact ring, including special attacks', () => {
+  for (const kind of ['projectile', 'special', 'enemy', 'boss']) {
+    const { engine } = setup();
+    engine.enemies = [];
+    engine.boss = null;
+    engine.enemyProjectiles = [];
+    engine.player.invulnerableMs = 0;
+    engine.player.shieldCharges = 0;
+    engine.particles.reducedMotion = true;
+    const damage = 17;
+    const hitbox = { x: engine.player.x, y: engine.player.y, width: 24, height: 32, damage };
+    if (kind === 'projectile') engine.enemyProjectiles = [{ ...hitbox, width: 8, height: 8 }];
+    if (kind === 'special') engine.enemyProjectiles = [{ ...hitbox, width: 8, height: 8,
+      hostileAttack: true, primitive: 'beam', attackEntityId: `hit-${kind}` }];
+    if (kind === 'enemy') engine.enemies = [{ ...hitbox, visual: {} }];
+    if (kind === 'boss') engine.boss = { ...hitbox, visual: {} };
+    const healthBefore = engine.player.health;
+    const center = { x: engine.player.x + engine.player.width / 2, y: engine.player.y + engine.player.height / 2 };
+    engine.handleEnemyDamage();
+    assert.equal(engine.player.health, healthBefore - damage, `${kind}: real damage must still apply`);
+    const number = engine.particles.floaters.find(floater => floater.value === `-${damage}`);
+    assert.ok(number, `${kind}: a hit must not rely on the health bar alone`);
+    assert.equal(number.x, center.x, `${kind}: damage text follows the player center`);
+    assert.equal(number.y, center.y - 12, `${kind}: damage text is above the player center`);
+    const ring = engine.particles.rings.find(item => item.color === '#ff5d78');
+    assert.ok(ring, `${kind}: local hit ring remains visible with reduced motion`);
+    assert.equal(ring.x, center.x, `${kind}: hit ring is centered on the player`);
+    assert.equal(ring.y, center.y, `${kind}: hit ring is centered on the player`);
+  }
+});
+
 test('cosmetic hit feedback completes during time stop, while enemies and damaging fields stay frozen', () => {
   const { engine, target, projectile } = setup();
   engine.renderImpactEffect({ kind: 'weapon_hit', target, projectile });
@@ -106,7 +137,7 @@ test('replay combat pacing is opt-in by completed tutorial, but daily and explic
   assert.ok(engine.enemies.length >= 4);
   engine.start('quick', 'Tester', { tutorial: true });
   assert.notEqual(engine.quickRun.combatPacing, true);
-  engine.start('quick', 'Tester', { dailyChallenge: { day: '2026-10-23', ruleVersion: 'daily-v1' } });
+  engine.start('quick', 'Tester', { dailyChallenge: { day: '2026-10-23', ruleVersion: 'daily-v2' } });
   assert.notEqual(engine.quickRun.combatPacing, true);
   assert.equal(engine.enemies.length, 1);
 });

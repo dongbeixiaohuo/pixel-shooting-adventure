@@ -17,6 +17,12 @@ const rounded = (value) => Math.round(value * 100) / 100;
 // It reads live positions and chooses the same bounded controls as the touch UI.
 function chooseMovement(engine) {
   const origin = center(engine.player);
+  const altar = engine.supplyAltars?.[2];
+  if (altar) {
+    const target = { x: altar.x - 50, y: altar.y + 38 };
+    const gap = distance(origin, target);
+    return gap < 5 ? { x: 0, y: 0 } : { x: (target.x - origin.x) / gap, y: (target.y - origin.y) / gap };
+  }
   const foes = engine.getCombatTargets();
   const nearest = foes.reduce((best, foe) => !best || distance(origin, center(foe)) < distance(origin, center(best)) ? foe : best, null);
   const gem = engine.gemsOnMap.reduce((best, drop) => !best || distance(origin, center(drop)) < distance(origin, center(best)) ? drop : best, null);
@@ -147,6 +153,12 @@ export function runCampaignInputAudit({ seed = 3501, maxSeconds = 1800, maxRetri
         } else { terminal = engine.runStage; break; }
       }
       if (engine.lootRevealOpen) { record('loot_reveal'); engine.dismissLootReveal(); }
+      if (engine.timeRelicChoiceOpen) {
+        if (!engine.chooseTimeRelic(engine.timeRelicDraft[0])) {
+          issues.push('Time relic draft could not be confirmed'); terminal = 'flow_error'; break;
+        }
+        record('time_relic');
+      }
       if (engine.firstUpgradeGuideOpen || elapsedMs - lastUpgradeAt >= 1000
         && ['weapon', ...(engine.upgradeDraftCharges > 0 ? engine.upgradeDraft : [])].some((id) => getUpgradeQuote(engine.progression, engine.gems, id)?.affordable)) {
         const wasGuide = engine.firstUpgradeGuideOpen;
@@ -164,8 +176,12 @@ export function runCampaignInputAudit({ seed = 3501, maxSeconds = 1800, maxRetri
       engine.input.setVirtualButton('KeyE', !engine.player.dualWield && !engine.input.isDown('KeyE'));
       engine.input.setVirtualButton('KeyR', engine.getCombatTargets().some((foe) => distance(center(engine.player), center(foe)) < 380)
         && engine.worldTimeMs >= engine.skillReadyAt && !engine.input.isDown('KeyR'));
-      engine.input.setVirtualButton('Space', true);
+      const supplyAltar = engine.supplyAltars?.[2];
+      const choosingSupply = Boolean(supplyAltar);
+      const supplyAligned = supplyAltar && distance(center(engine.player), { x: supplyAltar.x - 50, y: supplyAltar.y + 38 }) < 12;
+      engine.input.setVirtualButton('Space', supplyAltar ? supplyAligned && frame % 15 === 0 : true);
       engine.runFrame(elapsedMs);
+      if (choosingSupply && engine.supplyAltars.length === 0) record('supply_choice');
       const key = `${engine.runStage}:${engine.level}:${engine.hiddenTrialRun?.stage ?? 0}`;
       if (key !== levelKey) {
         if (engine.runStage === 'campaign') {
@@ -183,7 +199,7 @@ export function runCampaignInputAudit({ seed = 3501, maxSeconds = 1800, maxRetri
     }
     return {
       schemaVersion: 1, kind: 'headless-input-diagnostic', seed, frameMs: FRAME_MS, maxSeconds, maxRetries, retries,
-      policy: 'oracle-assisted bounded movement reading live collision geometry; hold fire; Q returns to the initial ranged weapon; E renews expired dual wield; R uses the real skill cooldown with nearby enemies; buy affordable upgrades; confirm reveals and enter an unlocked hidden trial',
+      policy: 'oracle-assisted bounded movement reading live collision geometry; hold fire in combat; move to and deliberately tap the guard altar in supply rooms; Q returns to the initial ranged weapon; E renews expired dual wield; R uses the real skill cooldown with nearby enemies; buy affordable upgrades; confirm reveals and enter an unlocked hidden trial',
       boundary: 'Fresh in-memory profile; real runFrame and combat. No injected level, health, invulnerability, currency, unlocks, enemy removal, direct damage, cooldowns or time scaling. Death may retry the actual earned checkpoint through restart, including the built-in death-only 50% maximum-health floor and brief entrance protection; the saved entrance health is unchanged. Rendering/audio/network are isolated; clock and controls are scripted. Not a browser/human test, difficulty benchmark or an uninterrupted run; a death/time limit never proves full campaign completion.',
       terminal, enteredLevels, completedCampaign: engine.profile.campaign.completions > 0,
       completedHiddenTrial: engine.profile.hiddenTrial.clears > 0,

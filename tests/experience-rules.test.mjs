@@ -16,6 +16,13 @@ const batch = (events) => ({ version: 1, participantId: P, events });
 const rows = (events, participantId = P) => events.map((event) => ({ participantId, event }));
 const bad = (fn) => assert.throws(fn, (error) => error?.statusCode === 400);
 
+test('queued daily metrics retain their version across a challenge rules update', () => {
+  for (const ruleVersion of ['daily-v1', 'daily-v2']) {
+    const record = event('run_start', { runId: R, mode: 'daily', ruleVersion });
+    assert.equal(normalizeExperienceBatch(batch([record]), { now }).events[0].data.ruleVersion, ruleVersion);
+  }
+});
+
 test('test markers exclude the entire participant visit regardless of arrival order, never another visit', () => {
   const events = [visit(), event('run_start', { runId: R, mode: 'quick', ruleVersion: 'quick-v1' }),
     event('run_end', { runId: R, outcome: 'victory', stage: 4 }), event('test_visit', {})];
@@ -61,7 +68,7 @@ test('summarizes complete, quit, unfinished and feedback partitions without join
     event('run_start', { runId: R, mode: 'quick', ruleVersion: 'quick-v1' }), event('run_minute', { runId: R }),
     event('run_end', { runId: R, outcome: 'victory', stage: 3 }), event('feedback', { runId: R, relaxed: 2, understood: null }),
     event('run_start', { runId: R2, mode: 'normal', ruleVersion: 'ranked-v2' }), event('run_end', { runId: R2, outcome: 'quit', stage: 1 }),
-    event('run_start', { runId: '55555555-5555-4555-8555-555555555555', mode: 'daily', ruleVersion: 'daily-v1' }),
+    event('run_start', { runId: '55555555-5555-4555-8555-555555555555', mode: 'daily', ruleVersion: 'daily-v2' }),
   ];
   const result = summarizeExperience(rows(events), { asOfDay: '2026-09-09' });
   assert.deepEqual(result.startRate, { numerator: 1, denominator: 1, rate: 1 });

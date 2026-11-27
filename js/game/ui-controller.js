@@ -15,8 +15,10 @@ export class UIController {
     this.modalDismiss = {};
     this.markupCache = new WeakMap();
     this.dailyShareSequence = 0;
+    this.buildCodeCopySequence = 0;
     this.resultFormId = null;
     this.publicNameDraft = '';
+    this.previewedBuildCode = null;
     this.upgradeSection = 'character';
     this.upgradeView = null;
     this.pendingMastery = null;
@@ -63,6 +65,9 @@ export class UIController {
       'quickChoicePanel',
       'quickChoiceStatus',
       'quickChoices',
+      'timeRelicChoicePanel',
+      'timeRelicChoiceStatus',
+      'timeRelicChoices',
       'gameOverTitle',
       'gameOverRestartBtn',
       'resumeBtn',
@@ -78,6 +83,10 @@ export class UIController {
       'lootRevealPanel',
       'diagnostics',
       'timeBadge',
+      'afterglowMeter',
+      'afterglowValue',
+      'afterglowFill',
+      'timeRelicHud',
       'levelValue',
       'healthFill',
       'healthValue',
@@ -89,6 +98,8 @@ export class UIController {
       'chapterValue',
       'protocolValue',
       'weaponValue',
+      'skillStatus',
+      'dualWieldStatus',
       'comboValue',
       'openUpgradeBtn',
       'upgradeReadyCount',
@@ -142,6 +153,8 @@ export class UIController {
       'upgradeDraftStatus',
       'upgradeOptions',
       'armorySummary',
+      'armoryBuildShareCode', 'copyArmoryBuildShareBtn', 'armoryBuildShareStatus',
+      'buildShareInput', 'previewBuildShareBtn', 'startImportedBuildBtn', 'buildShareStatus',
       'armoryWeapons',
       'armoryLeaderboard',
       'armoryDiscoveries',
@@ -198,12 +211,42 @@ export class UIController {
     this.refs.startDailyBtn?.addEventListener('click', () => this.requestStart('quick', (_mode, name) => actions.startDaily?.(name)));
     this.refs.copyDailyLinkBtn?.addEventListener('click', () => this.shareDailyChallenge(actions.shareDaily, false));
     this.refs.resultShareDailyBtn?.addEventListener('click', () => this.shareDailyChallenge(actions.shareDaily, true));
+    this.refs.previewBuildShareBtn?.addEventListener('click', () => {
+      const result = actions.previewBuildShare?.(this.refs.buildShareInput.value) ?? { ok: false, error: '构筑导入不可用' };
+      this.previewedBuildCode = result.ok ? this.refs.buildShareInput.value : null;
+      this.refs.startImportedBuildBtn.disabled = !result.ok;
+      this.refs.buildShareStatus.textContent = result.ok ? result.label : `无法导入：${result.error}`;
+    });
+    this.refs.buildShareInput?.addEventListener('input', () => {
+      this.previewedBuildCode = null;
+      this.refs.startImportedBuildBtn.disabled = true;
+      this.refs.buildShareStatus.textContent = '内容已修改，请重新校验。';
+    });
+    this.refs.startImportedBuildBtn?.addEventListener('click', () => {
+      if (this.previewedBuildCode === this.refs.buildShareInput.value) {
+        actions.startImportedBuild?.(this.previewedBuildCode);
+      }
+    });
+    this.refs.copyArmoryBuildShareBtn?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(this.refs.armoryBuildShareCode.value);
+        this.refs.armoryBuildShareStatus.textContent = '构筑码已复制，可以发给朋友导入试玩。';
+      } catch {
+        this.refs.armoryBuildShareCode.focus();
+        this.refs.armoryBuildShareCode.select();
+        this.refs.armoryBuildShareStatus.textContent = '自动复制失败，已选中构筑码，请手动复制。';
+      }
+    });
     document.getElementById('replayTutorialBtn')?.addEventListener('click', actions.replayTutorial);
     document.getElementById('skipTutorialBtn')?.addEventListener('click', actions.skipTutorial);
     document.getElementById('quickChoiceQuitBtn')?.addEventListener('click', actions.quit);
     this.refs.quickChoices?.addEventListener('click', (event) => {
       const button = event.target.closest('[data-quick-upgrade]');
       if (button) actions.chooseQuickUpgrade?.(button.dataset.quickUpgrade);
+    });
+    this.refs.timeRelicChoices?.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-time-relic]');
+      if (button) actions.chooseTimeRelic?.(button.dataset.timeRelic);
     });
     this.refs.menu?.addEventListener('pointerdown', (event) => {
       if (!event.target.closest?.('.entry-demo')) actions.activateAudio?.();
@@ -499,6 +542,14 @@ export class UIController {
     this.modalFocus.setVisible(this.refs.quickChoicePanel, true, this.refs.quickChoices.querySelector?.('button'));
   }
 
+  showTimeRelicChoice(visible, relics = [], ownedCount = 0) {
+    if (!this.refs.timeRelicChoicePanel) return;
+    if (!visible) { this.modalFocus.setVisible(this.refs.timeRelicChoicePanel, false); return; }
+    this.refs.timeRelicChoiceStatus.textContent = `已接入 ${ownedCount}/4 · 选择后立即生效，本局最多 4 枚。`;
+    this.refs.timeRelicChoices.innerHTML = relics.map((relic) => `<button type="button" data-time-relic="${escapeHtml(relic.id)}"><small>${escapeHtml(relic.school)}</small><strong>${escapeHtml(relic.name)}</strong><span>${escapeHtml(relic.description)}</span></button>`).join('');
+    this.modalFocus.setVisible(this.refs.timeRelicChoicePanel, true, this.refs.timeRelicChoices.querySelector?.('button'));
+  }
+
   updateTutorial(tutorial) {
     if (!this.refs.tutorialPanel) return;
     this.refs.tutorialPanel.classList.toggle('hidden', !tutorial);
@@ -671,6 +722,7 @@ export class UIController {
     if (!this.refs.startLeaderboard) {
       return;
     }
+    this.buildCodeCopySequence += 1;
 
     const partitionLabel = meta?.mode ? `${meta.mode === 'survival' ? '生存' : '战役'} · ${meta.ruleVersion === 'legacy-v1' ? '历史规则 v1' : '当前规则 v2'} · ` : '';
     if (this.refs.leaderboardMode && meta?.mode) setValue(this.refs.leaderboardMode, 'value', meta.mode);
@@ -710,12 +762,15 @@ export class UIController {
     if (!buildCode) {
       return;
     }
+    const sequence = ++this.buildCodeCopySequence;
     try {
       await globalThis.navigator?.clipboard?.writeText(buildCode);
+      if (sequence !== this.buildCodeCopySequence) return;
       if (this.refs.startLeaderboardStatus) {
         this.refs.startLeaderboardStatus.textContent = `已复制 ${buildCode}`;
       }
     } catch {
+      if (sequence !== this.buildCodeCopySequence) return;
       if (this.refs.startLeaderboardStatus) {
         this.refs.startLeaderboardStatus.textContent = buildCode;
       }
@@ -823,6 +878,14 @@ export class UIController {
     setText(this.refs.chapterValue, snapshot.chapter.shortName);
     setText(this.refs.protocolValue, snapshot.chapter.protocol);
     setText(this.refs.weaponValue, `${snapshot.weapon.name} Lv.${snapshot.weapon.level}`);
+    const skillAvailable = snapshot.controls?.availableCodes?.includes('KeyR') === true;
+    const dualAvailable = snapshot.controls?.availableCodes?.includes('KeyE') === true;
+    setValue(this.refs.skillStatus, 'hidden', !skillAvailable);
+    setText(this.refs.skillStatus, snapshot.controls?.skillReady === false
+      ? `技能 ${Math.ceil(snapshot.controls.skillCooldownMs / 1000)}s`
+      : '技能 就绪');
+    setValue(this.refs.dualWieldStatus, 'hidden', !dualAvailable || snapshot.controls?.dualWieldActive !== true);
+    setText(this.refs.dualWieldStatus, `双持 ${Math.ceil((snapshot.controls?.dualWieldMs ?? 0) / 1000)}s`);
     setText(this.refs.comboValue, `${snapshot.combo.count}x`);
     this.updateUpgradeReadiness(snapshot.upgradeReadiness);
     setText(this.refs.threatValue, `${snapshot.threat.label} ${snapshot.threat.score.toFixed(1)}`);
@@ -831,11 +894,20 @@ export class UIController {
     setText(this.refs.timeBadge, snapshot.time.label);
     setValue(this.refs.timeBadge.dataset, 'state', snapshot.time.tone);
     setValue(this.refs.timeBadge.dataset, 'pressure', snapshot.time.pressure > 0 ? 'active' : 'idle');
+    const afterglow = snapshot.afterglow ?? { remainingMs: 0, capacityMs: 1 };
+    const afterglowRatio = Math.max(0, Math.min(1, afterglow.remainingMs / Math.max(1, afterglow.capacityMs)));
+    setText(this.refs.afterglowValue, `${Math.round(afterglowRatio * 100)}%`);
+    setValue(this.refs.afterglowFill.style, 'width', `${afterglowRatio * 100}%`);
+    this.refs.afterglowMeter?.setAttribute('aria-valuenow', String(Math.round(afterglow.remainingMs)));
+    this.refs.afterglowMeter?.setAttribute('aria-valuemax', String(Math.round(afterglow.capacityMs)));
+    setText(this.refs.timeRelicHud, snapshot.timeRelics?.length
+      ? `时间遗物 ${snapshot.timeRelics.length}/4 · ${snapshot.timeRelics.map((relic) => relic.name).join(' · ')}`
+      : '时间遗物 0/4');
 
     if (snapshot.messagePriorityMs > 0) {
       setText(this.refs.messageLine, snapshot.message);
     } else if (snapshot.time.pressure > 0) {
-      setText(this.refs.messageLine, `静止压力 ${snapshot.time.pressure.toFixed(1)}：下一次移动会提高威胁。`);
+      setText(this.refs.messageLine, `静止压力 ${snapshot.time.pressure.toFixed(1)}：移动会清除压力；继续停驻会提高威胁。`);
     } else {
       setText(this.refs.messageLine, snapshot.message);
     }
@@ -994,6 +1066,9 @@ export class UIController {
       <span><strong>${armory.rift.progress}/${armory.rift.requiredRelics}</strong><small>${escapeHtml(armory.rift.label)}</small></span>
     `);
 
+    if (this.refs.armoryBuildShareCode && this.refs.armoryBuildShareCode.value !== armory.buildShareCode) {
+      this.refs.armoryBuildShareCode.value = armory.buildShareCode ?? '';
+    }
     this.updateMarkup(this.refs.armoryWeapons, armory.weapons.map(renderArmoryWeapon).join(''), 'resonanceWeapon');
     this.updateMarkup(this.refs.armoryLeaderboard, armory.leaderboard.map(renderLeaderboardEntry).join(''), 'buildCode');
     this.updateMarkup(this.refs.armoryDiscoveries, armory.discoveries.length

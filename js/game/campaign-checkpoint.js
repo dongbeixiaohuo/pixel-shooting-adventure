@@ -1,5 +1,8 @@
 import { applyUpgrade, createPlayerProgression, REGULAR_UPGRADE_IDS, UPGRADE_DEFINITIONS } from '../core/progression.js';
 import { WEAPONS, WEAPON_ORDER, WEAPON_MASTERIES } from '../core/weapon-system.js';
+import { TIME_RELICS } from './time-relic-system.js';
+
+const TIME_RELIC_IDS = TIME_RELICS.map((relic) => relic.id);
 
 // A non-ranked level entrance, not a serialization of live combat or the collection profile.
 export const CAMPAIGN_CHECKPOINT_VERSION = 1;
@@ -37,6 +40,8 @@ export function normalizeCampaignCheckpoint(input) {
     if (upgradeDraft.some((id) => upgradeLevels[id] >= UPGRADE_DEFINITIONS[id].maxLevel)) return null;
     const unlockedWeapons = ids(value.unlockedWeapons, WEAPON_ORDER, WEAPON_ORDER.length);
     if (!unlockedWeapons.includes('basic_knife') || !unlockedWeapons.includes(value.activeWeaponId)) return null;
+    const secondaryWeaponId = value.secondaryWeaponId ?? null;
+    if (secondaryWeaponId !== null && !unlockedWeapons.includes(secondaryWeaponId)) return null;
     const weaponLevels = Object.fromEntries(WEAPON_ORDER.map((id) => [id, finite(value.weaponLevels?.[id], 1, 5, true)]));
     if (WEAPON_ORDER.some((id) => !unlockedWeapons.includes(id) && weaponLevels[id] !== 1)) return null;
     const weaponEvolutions = {};
@@ -60,9 +65,12 @@ export function normalizeCampaignCheckpoint(input) {
       savedAt: count(value.savedAt, Number.MAX_SAFE_INTEGER), score: count(value.score),
       worldTimeMs: finite(value.worldTimeMs, 0, 1e12), fireClockMs: finite(value.fireClockMs, 0, 1e12),
       skillCooldownMs: finite(value.skillCooldownMs, 0, 6500),
+      timeRelicIds: ids(value.timeRelicIds ?? [], TIME_RELIC_IDS, 4),
+      afterglowMs: finite(value.afterglowMs ?? 360, 0, 1260),
+      supplyAfterglowBonusMs: finite(value.supplyAfterglowBonusMs ?? 0, 0, 660),
       health: finite(value.health, Number.MIN_VALUE, maxHealth), shieldCharges: count(value.shieldCharges, 10000),
       upgradeLevels, gems: Object.fromEntries(GEM_TYPES.map((id) => [id, count(value.gems?.[id])])),
-      unlockedWeapons, activeWeaponId: value.activeWeaponId, weaponLevels, weaponEvolutions, weaponMasteries,
+      unlockedWeapons, activeWeaponId: value.activeWeaponId, secondaryWeaponId, weaponLevels, weaponEvolutions, weaponMasteries,
       catalysts: ids(value.catalysts, CATALYSTS, 32),
       upgradeDraft, upgradeDraftCharges, upgradeDraftLevel, firstUpgradeGuideShown: value.firstUpgradeGuideShown,
       maxCombo: count(value.maxCombo), perfectDodges: count(value.perfectDodges), buildHeat: count(value.buildHeat),
@@ -79,10 +87,12 @@ export function captureCampaignCheckpoint(engine) {
     playerName: engine.currentPlayerName, savedAt: Date.now(), score: engine.score,
     worldTimeMs: engine.worldTimeMs, fireClockMs: engine.fireClockMs,
     skillCooldownMs: Math.max(0, engine.skillReadyAt - engine.worldTimeMs),
+    timeRelicIds: [...engine.timeRelicIds], afterglowMs: engine.afterglow.remainingMs,
+    supplyAfterglowBonusMs: engine.supplyAfterglowBonusMs,
     health: engine.player.health, shieldCharges: engine.player.shieldCharges,
     upgradeLevels: Object.fromEntries(REGULAR_UPGRADE_IDS.map((id) => [id, engine.progression[UPGRADE_DEFINITIONS[id].levelKey]])),
     gems: engine.gems, unlockedWeapons: engine.unlockedWeapons, activeWeaponId: engine.activeWeaponId,
-    weaponLevels: engine.weaponLevels,
+    secondaryWeaponId: engine.secondaryWeaponId ?? null, weaponLevels: engine.weaponLevels,
     weaponEvolutions: Object.fromEntries(Object.entries(engine.weaponEvolutions).map(([id, route]) => [id, route.id])),
     weaponMasteries: Object.fromEntries(Object.entries(engine.weaponMasteries).map(([id, mastery]) => [id, mastery.id])),
     catalysts: engine.catalysts, upgradeDraft: engine.upgradeDraft, upgradeDraftCharges: engine.upgradeDraftCharges,
@@ -112,6 +122,7 @@ export function restoreCampaignCheckpoint(engine, point) {
   engine.progression.health = point.health;
   engine.progression.shieldCharges = point.shieldCharges;
   engine.activeWeaponId = point.activeWeaponId;
+  engine.secondaryWeaponId = point.secondaryWeaponId;
   engine.player.weaponId = point.activeWeaponId;
   engine.weaponLevels = { ...point.weaponLevels };
   engine.progression.weaponLevel = point.weaponLevels[point.activeWeaponId];
@@ -129,6 +140,11 @@ export function restoreCampaignCheckpoint(engine, point) {
   engine.firstUpgradeGuideShown = point.firstUpgradeGuideShown;
   engine.combo.maxCombo = point.maxCombo;
   engine.perfectDodges = point.perfectDodges;
+  engine.lastRelicPerfectDodges = point.perfectDodges;
+  engine.timeRelicIds = [...point.timeRelicIds];
+  engine.supplyAfterglowBonusMs = point.supplyAfterglowBonusMs;
+  engine.afterglowCapacityMs = 360 + (point.timeRelicIds.includes('afterglow_cell') ? 240 : 0) + point.supplyAfterglowBonusMs;
+  engine.afterglow.remainingMs = point.afterglowMs;
   engine.buildHeat = point.buildHeat;
   engine.buildHighlights = point.buildHighlights.map((item) => ({ ...item }));
 }

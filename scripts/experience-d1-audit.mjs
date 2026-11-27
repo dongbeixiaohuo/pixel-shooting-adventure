@@ -15,12 +15,12 @@ if (args.includes('--help')) {
 }
 if (args.length && (args.length !== 2 || args[0] !== '--output')) throw new Error('Only --output is supported');
 const require = createRequire(import.meta.url);
-const { Miniflare } = createRequire(require.resolve('wrangler/package.json'))('miniflare');
+const { Miniflare, convertV4MiniflareOptions } = createRequire(require.resolve('wrangler/package.json'))('miniflare');
 const output = resolve(args[1] ?? 'output/playwright/experience-d1');
 const report = { kind: 'isolated-local-workerd-d1-synthetic-not-production', checks: [] };
-const mf = new Miniflare({ modules: true, scriptPath: resolve('dist/server/index.js'),
+const mf = new Miniflare(convertV4MiniflareOptions({ modules: true, scriptPath: resolve('dist/server/index.js'),
   compatibilityDate: '2026-05-15', bindings: { EXPERIENCE_METRICS_ENABLED: 'true' },
-  d1Databases: ['DB'], d1Persist: false });
+  d1Databases: ['DB'] }));
 const now = Date.now(), day = new Date(now).toISOString().slice(0, 10);
 const participantId = randomUUID(), visitId = randomUUID(), runId = randomUUID();
 const event = (type, data, date = day) => ({ id: randomUUID(), visitId, day: date, type, data });

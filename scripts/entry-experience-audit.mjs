@@ -131,6 +131,20 @@ try {
   reports.push({ scenario: 'blocked-media', gameStarted: true });
   await failureContext.close();
 
+  const compatible = await browser.newContext();
+  await compatible.addInitScript(() => { globalThis.DecompressionStream = undefined; });
+  const page = await compatible.newPage();
+  const profileRequests = [];
+  page.on('request', request => {
+    if (/\/hostile-attack-profiles(?:-[^/]+)?\.json$/.test(new URL(request.url()).pathname)) profileRequests.push(request.url());
+  });
+  await page.goto(base.href, { waitUntil: 'networkidle' });
+  await page.locator('#startQuickBtn').click();
+  await page.waitForFunction(() => globalThis.pixelShootingAdventure?.state === 'playing');
+  assert.equal(profileRequests.length, 1, 'the HTML preload and the engine share one attack data download');
+  reports.push({ scenario: 'without-decompression-stream', gameStarted: true });
+  await compatible.close();
+
   const campaignContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await campaignContext.route('**/api/**', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"QA isolated"}' }));
   const campaign = await campaignContext.newPage();

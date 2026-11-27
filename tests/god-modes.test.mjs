@@ -201,6 +201,28 @@ test('closing or quitting during image load cancels activation; failed loads lea
   assert.equal(await code(engine, 'IDKFA'), true);
 });
 
+test('only a newly pressed crown volley can choose a campaign supply altar', async () => {
+  const { engine } = create();
+  engine.start('normal');
+  await code(engine, 'IDKFA');
+  engine.level = 3;
+  engine.spawnLevel();
+  engine.player.x = 180;
+  engine.player.y = 244;
+  engine.input.setVirtualButton('Space', true);
+  engine.input.endFrame(); // Already holding fire when the room opens.
+  const step = () => { engine.update(1000 / 60); engine.input.endFrame(); };
+  for (let frame = 0; frame < 150; frame++) step();
+  assert.equal(engine.supplyAltars.length, 3);
+  engine.input.setVirtualButton('Space', false);
+  step();
+  for (let frame = 0; frame < 240 && engine.supplyAltars.length; frame++) {
+    engine.input.setVirtualButton('Space', frame % 2 === 0);
+    step();
+  }
+  assert.equal(engine.supplyAltars.length, 0);
+});
+
 test('crown alone remains mortal and charges one action for a volley, preserving normal equipment', async () => {
   const { engine } = create();
   engine.start('normal');
@@ -231,7 +253,7 @@ test('crown alone remains mortal and charges one action for a volley, preserving
 test('test daily results explicitly say unsaved, not storage failure, without writing a record', async () => {
   const { engine, ui, values } = create();
   await code(engine, 'IDDQD');
-  engine.start('quick', 'Tester', { dailyChallenge: { day: '2026-09-08', ruleVersion: 'daily-v1' } });
+  engine.start('quick', 'Tester', { dailyChallenge: { day: '2026-09-08', ruleVersion: 'daily-v2' } });
   assert.ok(engine.quickRun.challenge);
   const before = [...values];
   engine.score = 99999;

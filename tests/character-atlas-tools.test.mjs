@@ -293,6 +293,10 @@ test('the full enemy roster has distinct silhouettes and boss mass exceeds tank 
     );
   });
   assert.equal(roleJobs.length, 10 + BOSS_MINION_DEFINITIONS.length);
+  assert.equal(roleJobs.reduce((total, job) => total + Object.values(job.spec.states).reduce(
+    (count, state) => count + state.frames.length,
+    0
+  ), 0), 688);
   assert.equal(new Set(silhouettes).size, roleJobs.length);
 
   const tankJob = CHARACTER_ATLAS_JOBS.find((job) => job.key === 'enemy:tank');
@@ -314,6 +318,78 @@ test('the full enemy roster has distinct silhouettes and boss mass exceeds tank 
     bossJob.spec.frameHeight
   );
   assert.ok(bossInk > tankInk * 1.6);
+});
+
+test('ten behavior body plans remain shape-distinct at actual draw size', () => {
+  const roleJobs = CHARACTER_ATLAS_JOBS.filter((job) => (
+    job.key.startsWith('enemy:') && !job.variantStyle.motif
+  ));
+  const silhouettes = new Map(roleJobs.map((job) => [job.key, actualDrawSilhouette(job)]));
+
+  assert.equal(roleJobs.length, 10);
+  for (let left = 0; left < roleJobs.length; left += 1) {
+    for (let right = left + 1; right < roleJobs.length; right += 1) {
+      const a = roleJobs[left];
+      const b = roleJobs[right];
+      const distance = silhouetteDistance(silhouettes.get(a.key), silhouettes.get(b.key));
+      assert.ok(
+        distance >= 0.24,
+        `${a.key} and ${b.key} are too similar in pure silhouette: ${distance.toFixed(3)}`
+      );
+    }
+  }
+
+  const recolorOnly = {
+    ...silhouettes.get('enemy:charger'),
+    pixels: silhouettes.get('enemy:charger').pixels.slice()
+  };
+  assert.equal(silhouetteDistance(silhouettes.get('enemy:charger'), recolorOnly), 0);
+});
+
+test('ecosystem accessories add substantial contours instead of recolor-only variants', () => {
+  const roleJobs = CHARACTER_ATLAS_JOBS.filter((job) => (
+    job.key.startsWith('enemy:') && !job.variantStyle.motif
+  ));
+  const variantJobs = CHARACTER_ATLAS_JOBS.filter((job) => job.variantStyle?.motif);
+  const silhouettes = new Map([...roleJobs, ...variantJobs].map((job) => [
+    job.key,
+    actualDrawSilhouette(job)
+  ]));
+  const motifs = new Set();
+
+  for (const variant of variantJobs) {
+    const base = roleJobs.find((job) => (
+      job.variantStyle.bodyPlan === variant.variantStyle.bodyPlan
+    ));
+    const baseSilhouette = silhouettes.get(base.key);
+    const variantSilhouette = silhouettes.get(variant.key);
+    motifs.add(variant.variantStyle.motif);
+    assert.ok(
+      addedCoverage(baseSilhouette, variantSilhouette) >= 0.1,
+      `${variant.key} must add at least ten percent contour coverage over ${base.key}`
+    );
+  }
+
+  for (const base of roleJobs) {
+    const family = variantJobs.filter((job) => (
+      job.variantStyle.bodyPlan === base.variantStyle.bodyPlan
+    ));
+    assert.ok(family.length >= 2, `${base.key} needs cross-ecosystem comparisons`);
+    for (let left = 0; left < family.length; left += 1) {
+      for (let right = left + 1; right < family.length; right += 1) {
+        const a = family[left];
+        const b = family[right];
+        const distance = silhouetteDistance(silhouettes.get(a.key), silhouettes.get(b.key));
+        assert.ok(
+          distance >= 0.16,
+          `${a.key} and ${b.key} differ only by minor accessories: ${distance.toFixed(3)}`
+        );
+      }
+    }
+  }
+
+  assert.equal(variantJobs.length, 33);
+  assert.equal(motifs.size, 11);
 });
 
 test('boss concept animator creates seven distinct mechanism-ready state rows', () => {
@@ -388,6 +464,52 @@ test('every player weapon keeps distinct idle and attack silhouettes', () => {
   assert.equal(new Set(signaturesFor('idle')).size, WEAPON_ORDER.length);
   assert.equal(new Set(signaturesFor('attack')).size, WEAPON_ORDER.length);
 });
+
+function actualDrawSilhouette(job) {
+  const png = PNG.sync.read(readFileSync(resolve(ROOT, job.output)));
+  const { spec } = job;
+  const canvasSize = 96;
+  const anchorX = Math.round(spec.anchor.x / spec.frameWidth * spec.drawWidth);
+  const anchorY = Math.round(spec.anchor.y / spec.frameHeight * spec.drawHeight);
+  const originX = Math.floor(canvasSize / 2);
+  const originY = 80;
+  const pixels = new Uint8Array(canvasSize * canvasSize);
+  let ink = 0;
+
+  for (let y = 0; y < spec.drawHeight; y += 1) {
+    for (let x = 0; x < spec.drawWidth; x += 1) {
+      const sourceX = Math.min(spec.frameWidth - 1, Math.floor(x * spec.frameWidth / spec.drawWidth));
+      const sourceY = Math.min(spec.frameHeight - 1, Math.floor(y * spec.frameHeight / spec.drawHeight));
+      const sourceIndex = (sourceY * png.width + sourceX) * 4;
+      if (png.data[sourceIndex + 3] === 0) continue;
+      const targetX = originX - anchorX + x;
+      const targetY = originY - anchorY + y;
+      if (targetX < 0 || targetX >= canvasSize || targetY < 0 || targetY >= canvasSize) continue;
+      pixels[targetY * canvasSize + targetX] = 1;
+      ink += 1;
+    }
+  }
+
+  return { pixels, ink };
+}
+
+function silhouetteDistance(left, right) {
+  let changed = 0;
+  let union = 0;
+  for (let index = 0; index < left.pixels.length; index += 1) {
+    changed += left.pixels[index] !== right.pixels[index];
+    union += left.pixels[index] || right.pixels[index];
+  }
+  return union === 0 ? 0 : changed / union;
+}
+
+function addedCoverage(base, variant) {
+  let added = 0;
+  for (let index = 0; index < base.pixels.length; index += 1) {
+    added += variant.pixels[index] && !base.pixels[index];
+  }
+  return added / base.ink;
+}
 
 function fill(png, x, y, width, height, color) {
   for (let py = y; py < y + height; py += 1) {

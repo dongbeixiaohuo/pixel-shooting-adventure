@@ -62,6 +62,18 @@ test('oversized poster cannot pass merely because the scripts are small', async 
   assert.ok(result.violations.some(v => v.metric === 'art.raw'));
 });
 
+test('preloaded attack data counts toward the compressed script and total entry budgets', async t => {
+  const { auditEntryBudget } = await import('../scripts/check-entry-budget.mjs');
+  const root = await builtEntry(t, '<link rel="preload" as="fetch" href="/assets/hostile-attack-profiles-test.json" crossorigin>');
+  await writeFile(join(root, 'assets/hostile-attack-profiles-test.json'), '{"waves":[1,2,3]}');
+  const { resources, measured } = await auditEntryBudget(root);
+  const data = resources.find(resource => resource.kind === 'data');
+  assert.equal(resources.filter(resource => resource.kind === 'data').length, 1);
+  assert.equal(data.bytes, 17);
+  assert.equal(measured['js.gzip'], resources.find(resource => resource.kind === 'js').gzipBytes + data.gzipBytes);
+  assert.equal(measured['total.raw'], resources.filter(resource => !resource.inline).reduce((sum, resource) => sum + resource.bytes, 0));
+});
+
 test('missing, empty and external entry dependencies fail instead of counting as zero', async t => {
   const { auditEntryBudget } = await import('../scripts/check-entry-budget.mjs');
   for (const url of ['/assets/missing.js', 'https://example.invalid/remote.js', '../outside.js']) {

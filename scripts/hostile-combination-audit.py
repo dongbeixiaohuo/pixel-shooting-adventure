@@ -31,7 +31,6 @@ EXPECTED_COMPOUNDS = {
 PREPARE = """({level, profileId, patternId, reduced}) => {
     const g = pixelShootingAdventure;
     g.input.releaseVirtualControls();
-    g.level = level; g.spawnLevel();
     const encounter = [...g.enemies, g.boss].filter(Boolean);
     const source = encounter.find(s => s.attackProfileId === profileId);
     if (!source) throw Error('Encounter lacks ' + profileId);
@@ -212,12 +211,13 @@ def main():
                     assert client_scripts == report.setdefault('clientScripts', client_scripts), 'Build changed during QA.'
                     page.locator('.advanced-entry > summary').click()
                     page.locator('#startNormalBtn').click()
-                    page.wait_for_function("() => globalThis.pixelShootingAdventure?.state === 'playing'")
+                    page.wait_for_function("() => globalThis.pixelShootingAdventure?.areGameplayControlsEnabled()")
                     page.evaluate('() => { pixelShootingAdventure.frame = () => {}; }')
                     cases = page.evaluate("""ids => ids.flatMap((id,index) => {
                         const profile = pixelShootingAdventure.hostileAttackDirector.profileLookup(id);
                         return Object.values(profile.patterns).filter(p=>p.actions.length>1).map(p=>({
-                            profileId:id, patternId:p.id, level:profile.boss ? 30+Math.floor(index/4)*5 : 28+Math.floor(index/4)*5
+                            // Each chapter's elite room opens with all three minion families.
+                            profileId:id, patternId:p.id, level:(profile.boss ? 30 : 29)+Math.floor(index/4)*5
                         }));
                     })""", PROFILES)
                     actual = {(case['profileId'], case['patternId']) for case in cases}
@@ -231,6 +231,8 @@ def main():
                         for reduced in [False, True]:
                             stem = f'{width}x{height}-{case["profileId"]}-{case["patternId"]}-{"reduced" if reduced else "normal"}'
                             report['activeCase'] = stem
+                            page.evaluate('level => { const g=pixelShootingAdventure; g.level=level; g.spawnLevel(); }', case['level'])
+                            page.wait_for_function('() => pixelShootingAdventure.areGameplayControlsEnabled()')
                             page.evaluate(PREPARE, {**case, 'reduced':reduced})
                             # Seeded chapter changes request lazy artwork; RAF is deliberately held.
                             # Wait for those requests and redraw the same world state before capturing.

@@ -1563,6 +1563,8 @@ test('director advances cooldown through telegraph and releases at a frozen aim 
   assert.deepEqual(source.attackTelegraphs[0], {
     kind: 'line',
     counterKind: 'parry',
+    actionIndex: 0,
+    visualKind: 'test-shot',
     color: undefined,
     ageMs: 0,
     chargeMs: 550,
@@ -2277,7 +2279,8 @@ test('telegraph geometry follows the locked circle, cone, wall, path, and lane s
     actions: [aimedAction({ radius: 64, width: 5 })]
   });
   assert.deepEqual(telegraphsFor(circle), [{
-    kind: 'circle', counterKind: 'parry', color: 'cyan', ageMs: 0, chargeMs: 550, width: 2,
+    kind: 'circle', counterKind: 'parry', actionIndex: 0, visualKind: 'test-shot',
+    color: 'cyan', ageMs: 0, chargeMs: 550, width: 2,
     x1: 720, y1: 280, x2: 110, y2: 210, x: 110, y: 210, radius: 64
   }]);
 
@@ -2502,7 +2505,7 @@ test('requiresTagEvent uses the locked composite key and suppresses an absent ev
   assert.equal(readyDirector.tagEvents.has('cast-1:anchor:impact'), false);
 });
 
-test('repeat telegraphs retain authored charge and cap their visible age', () => {
+test('repeat telegraphs use effective charge and cap their visible age', () => {
   const repeated = definePattern({
     id: 'repeated',
     telegraphMs: 800,
@@ -2524,13 +2527,13 @@ test('repeat telegraphs retain authored charge and cap their visible age', () =>
   frame.deltaMs = 0;
   director.update(frame);
   assert.equal(source.attackState.phase, 'telegraph');
-  assert.equal(source.attackTelegraphs[0].chargeMs, 800);
+  assert.equal(source.attackTelegraphs[0].chargeMs, 600);
 
   source.attackTelegraphs[0].ageMs = 799;
   frame.deltaMs = 599;
   director.update(frame);
   assert.equal(source.attackState.phase, 'telegraph');
-  assert.equal(source.attackTelegraphs[0].ageMs, 800);
+  assert.equal(source.attackTelegraphs[0].ageMs, 600);
 });
 
 test('non-cooldown triggers cannot be selected or forced during task 3', () => {
@@ -8978,7 +8981,7 @@ test('chapter 10 broadcasts follow exact cadence without changing telegraphs, pr
   const pulseFrame = frameFor(pulseSource);
   const pulseDirector = new HostileAttackDirector({ profileLookup: () => wardenProfile });
   pulseDirector.update(pulseFrame);
-  assert.equal(pulseSource.attackTelegraphs[0].chargeMs, 560);
+  assert.equal(pulseSource.attackTelegraphs[0].chargeMs, 550);
   pulseFrame.deltaMs = 549;
   pulseDirector.update(pulseFrame);
   assert.equal(pulseFrame.projectiles.length, 0);

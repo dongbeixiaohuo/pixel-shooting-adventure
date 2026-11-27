@@ -27,12 +27,22 @@ export class CharacterSpriteRenderer {
     }, subject.scale);
   }
 
+  load(spec) {
+    if (!this.images.has(spec.key)) this.images.set(spec.key, this.imageFactory(spec.image));
+    return this.images.get(spec.key);
+  }
+
+  isReady(subject) {
+    const spec = getCharacterAnimationSpec(subject);
+    const image = spec ? this.load(spec) : null;
+    return !spec || !image || image.complete;
+  }
+
   draw(ctx, entity, subject) {
     const spec = getCharacterAnimationSpec(subject);
     if (!spec) return false;
 
-    if (!this.images.has(spec.key)) this.images.set(spec.key, this.imageFactory(spec.image));
-    const image = this.images.get(spec.key);
+    const image = this.load(spec);
     if (!image || !image.complete) return false;
 
     if (image.naturalWidth <= 0) {

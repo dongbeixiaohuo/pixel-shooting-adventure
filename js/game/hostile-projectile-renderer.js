@@ -96,7 +96,7 @@ export class HostileProjectileRenderer {
           : drawLine(ctx, telegraph?.x1, telegraph?.y1, telegraph?.x2, telegraph?.y2);
       }
 
-      ctx.setLineDash?.([]);
+      if (drawn && telegraph.visualKind) drawWarningIdentity(ctx, telegraph, visual);
       return drawn;
     });
   }
@@ -256,6 +256,7 @@ function drawBeamTelegraph(ctx, { x1, y1, x2, y2, dangerWidth }) {
   ctx.lineTo(x1 - nx, y1 - ny);
   ctx.arc(x1, y1, radius, angle - Math.PI / 2, angle + Math.PI / 2, true);
   ctx.closePath();
+  fillWarning(ctx);
   const color = ctx.strokeStyle;
   const alpha = ctx.globalAlpha;
   const width = ctx.lineWidth;
@@ -295,6 +296,14 @@ function drawPointPath(ctx, points) {
   }
   ctx.stroke();
   return true;
+}
+
+function fillWarning(ctx, evenOdd = false) {
+  const alpha = ctx.globalAlpha;
+  ctx.fillStyle = ctx.strokeStyle;
+  ctx.globalAlpha = alpha * 0.14;
+  if (evenOdd) ctx.fill('evenodd'); else ctx.fill();
+  ctx.globalAlpha = alpha;
 }
 
 function strokeWarningOutline(ctx) {
@@ -340,6 +349,7 @@ function drawAreaTelegraph(ctx, shapes) {
         ctx.arc(shape.x, shape.y, shape.innerRadius, 0, TWO_PI);
       }
     }
+    fillWarning(ctx, shape.type === 'ring');
     strokeWarningOutline(ctx);
   }
   return true;
@@ -371,6 +381,7 @@ function drawChargeTelegraph(ctx, { points, dangerWidth }) {
     ctx.moveTo(polygon[0].x, polygon[0].y);
     for (const point of polygon.slice(1)) ctx.lineTo(point.x, point.y);
     ctx.closePath();
+    fillWarning(ctx);
     strokeWarningOutline(ctx);
   }
   return true;
@@ -381,6 +392,7 @@ function drawCircleTelegraph(ctx, telegraph, progress, reducedEffects) {
   if (!finitePoint(x, y) || !Number.isFinite(radius) || radius <= 0) return false;
   ctx.beginPath();
   ctx.arc(x, y, radius, 0, TWO_PI);
+  fillWarning(ctx);
   ctx.stroke();
   if (!reducedEffects) {
     ctx.beginPath();
@@ -403,6 +415,7 @@ function drawConeTelegraph(ctx, telegraph) {
   ctx.lineTo(leftX, leftY);
   ctx.lineTo(rightX, rightY);
   ctx.closePath();
+  fillWarning(ctx);
   ctx.stroke();
   return true;
 }
@@ -485,12 +498,15 @@ function drawTrail(ctx, trail, visual, reducedEffects) {
   ctx.save();
   try {
     ctx.shadowBlur = 0;
-    ctx.globalAlpha = 0.42;
-    ctx.strokeStyle = visual.stroke;
-    ctx.lineWidth = 1.5;
+    ctx.globalAlpha = 0.55;
+    ctx.strokeStyle = '#07131d';
+    ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.moveTo(points[0].x, points[0].y);
     for (let index = 1; index < points.length; index += 1) ctx.lineTo(points[index].x, points[index].y);
+    ctx.stroke();
+    ctx.strokeStyle = visual.stroke;
+    ctx.lineWidth = 2;
     ctx.stroke();
   } finally {
     ctx.restore();
@@ -504,18 +520,8 @@ function drawBeam(ctx, entity, visual) {
   const y2 = finiteOr(entity?.y2, entity?.lineY2);
   const width = entity?.beamWidth;
   if (!distinctPoints(x1, y1, x2, y2) || !Number.isFinite(width) || width <= 0) return false;
-  ctx.beginPath();
-  ctx.moveTo(x1, y1);
-  ctx.lineTo(x2, y2);
-  ctx.strokeStyle = isHollowVisual(visual) ? visual.stroke : visual.fill;
-  ctx.lineWidth = width;
-  ctx.globalAlpha = 0.22;
-  ctx.stroke();
-  ctx.globalAlpha = 0.95;
-  ctx.strokeStyle = visual.stroke;
-  ctx.lineWidth = Math.min(width, 2);
-  ctx.stroke();
-  ctx.globalAlpha = 1;
+  drawHazardLine(ctx, { x1, y1, x2, y2, width }, visual);
+  drawAxisIdentity(ctx, x1, y1, x2, y2, width, visual);
   return true;
 }
 
@@ -591,59 +597,60 @@ function readCollisionShape(shape) {
 
 function drawCollisionShape(ctx, shape, visual) {
   if (!shape || typeof shape !== 'object') return false;
-  ctx.strokeStyle = visual.stroke;
-  ctx.fillStyle = visual.fill;
-  ctx.lineWidth = 2;
   if (shape.type === 'rect') {
     if (!finiteRect(shape)) return false;
-    if (!isHollowVisual(visual)) ctx.fillRect(shape.x, shape.y, shape.width, shape.height);
-    ctx.strokeRect(shape.x, shape.y, shape.width, shape.height);
+    drawDangerRect(ctx, shape, visual);
     return true;
   }
   if (shape.type === 'line') {
     if (!Number.isFinite(shape.width) || shape.width <= 0) return false;
     return drawHazardLine(ctx, shape, visual);
   }
+  ctx.beginPath();
+  let evenOdd = false;
   if (shape.type === 'circle') {
     if (!finitePoint(shape.x, shape.y) || !Number.isFinite(shape.radius) || shape.radius < 0) return false;
-    ctx.beginPath();
     ctx.arc(shape.x, shape.y, shape.radius, 0, TWO_PI);
-    if (!isHollowVisual(visual)) ctx.fill();
-    ctx.stroke();
-    return true;
-  }
-  if (shape.type === 'ring') {
+  } else if (shape.type === 'ring') {
     if (!finitePoint(shape.x, shape.y)
-      || !Number.isFinite(shape.radius)
-      || !Number.isFinite(shape.innerRadius)
-      || shape.innerRadius < 0
-      || shape.radius <= shape.innerRadius) return false;
-    ctx.beginPath();
+      || !Number.isFinite(shape.radius) || !Number.isFinite(shape.innerRadius)
+      || shape.innerRadius < 0 || shape.radius <= shape.innerRadius) return false;
     ctx.arc(shape.x, shape.y, shape.radius, 0, TWO_PI);
     ctx.arc(shape.x, shape.y, shape.innerRadius, TWO_PI, 0, true);
-    if (!isHollowVisual(visual)) ctx.fill('evenodd');
-    ctx.stroke();
-    return true;
-  }
-  if (shape.type === 'sector-complement') {
-    if (!finitePoint(shape.x, shape.y)
-      || !Number.isFinite(shape.radius)
-      || shape.radius < 0
-      || !Number.isFinite(shape.safeAngle)
-      || !Number.isFinite(shape.safeRadians)
-      || shape.safeRadians < 0
-      || shape.safeRadians > TWO_PI) return false;
-    const start = shape.safeAngle + shape.safeRadians / 2;
-    const end = shape.safeAngle + TWO_PI - shape.safeRadians / 2;
-    ctx.beginPath();
+    evenOdd = true;
+  } else if (shape.type === 'sector-complement') {
+    if (!finitePoint(shape.x, shape.y) || !Number.isFinite(shape.radius) || shape.radius < 0
+      || !Number.isFinite(shape.safeAngle) || !Number.isFinite(shape.safeRadians)
+      || shape.safeRadians < 0 || shape.safeRadians > TWO_PI) return false;
     ctx.moveTo(shape.x, shape.y);
-    ctx.arc(shape.x, shape.y, shape.radius, start, end);
+    ctx.arc(shape.x, shape.y, shape.radius, shape.safeAngle + shape.safeRadians / 2,
+      shape.safeAngle + TWO_PI - shape.safeRadians / 2);
     ctx.closePath();
-    if (!isHollowVisual(visual)) ctx.fill();
-    ctx.stroke();
-    return true;
-  }
-  return false;
+  } else return false;
+  ctx.fillStyle = isHollowVisual(visual) ? visual.stroke : visual.fill;
+  ctx.globalAlpha = 0.24;
+  if (evenOdd) ctx.fill('evenodd'); else ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = '#07131d';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.strokeStyle = visual.stroke;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  return true;
+}
+
+function drawDangerRect(ctx, rect, visual) {
+  ctx.fillStyle = isHollowVisual(visual) ? visual.stroke : visual.fill;
+  ctx.globalAlpha = 0.24;
+  ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = '#07131d';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
+  ctx.strokeStyle = visual.stroke;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
 }
 
 function drawHazardLine(ctx, shape, visual) {
@@ -660,12 +667,17 @@ function drawHazardLine(ctx, shape, visual) {
   const offsetX = -dy / length * shape.width / 2;
   const offsetY = dx / length * shape.width / 2;
   ctx.globalAlpha = 0.9;
+  ctx.beginPath();
+  ctx.moveTo(shape.x1 + offsetX, shape.y1 + offsetY);
+  ctx.lineTo(shape.x2 + offsetX, shape.y2 + offsetY);
+  ctx.moveTo(shape.x1 - offsetX, shape.y1 - offsetY);
+  ctx.lineTo(shape.x2 - offsetX, shape.y2 - offsetY);
+  ctx.strokeStyle = '#07131d';
+  ctx.lineWidth = 4;
+  ctx.stroke();
   ctx.strokeStyle = visual.stroke;
-  ctx.lineWidth = Math.min(2, shape.width);
-  ctx.setLineDash?.([6, 6]);
-  drawLine(ctx, shape.x1 + offsetX, shape.y1 + offsetY, shape.x2 + offsetX, shape.y2 + offsetY);
-  drawLine(ctx, shape.x1 - offsetX, shape.y1 - offsetY, shape.x2 - offsetX, shape.y2 - offsetY);
-  ctx.setLineDash?.([]);
+  ctx.lineWidth = 2;
+  ctx.stroke();
   ctx.globalAlpha = 1;
   return true;
 }
@@ -679,15 +691,19 @@ function drawWall(ctx, entity, visual) {
     rects.push(shapes[index]);
   }
   if (rects.length !== 2) return false;
-  ctx.fillStyle = visual.fill;
-  ctx.strokeStyle = visual.stroke;
-  ctx.lineWidth = 2;
-  for (const rect of rects) {
-    ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
-    ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
-  }
+  for (const rect of rects) drawDangerRect(ctx, rect, visual);
   return true;
 }
+
+const ATTACHMENT_PROFILES = {
+  spore: 'forest_guardian',
+  pod: 'mnemosyne',
+  tether: 'fallen_star_twins',
+  mine: 'helion',
+  anchor: 'seventh_anchor',
+  shield: 'atlas_gatekeeper',
+  broadcast: 'null_vanguard'
+};
 
 function drawAttachment(ctx, entity, visual) {
   const authoredCenterX = entity?.centerX;
@@ -701,16 +717,30 @@ function drawAttachment(ctx, entity, visual) {
     ? Math.min(rect.width, rect.height) / 2
     : authoredRadius;
   if (!finitePoint(centerX, centerY) || !Number.isFinite(radius) || radius <= 0) return false;
+  const r = Math.max(0, radius - 1.5);
+  const kind = entity.attachmentKind;
   ctx.beginPath();
-  ctx.moveTo(centerX, centerY - radius);
-  ctx.lineTo(centerX + radius, centerY);
-  ctx.lineTo(centerX, centerY + radius);
-  ctx.lineTo(centerX - radius, centerY);
-  ctx.closePath();
-  if (!isHollowVisual(visual)) ctx.fill();
-  ctx.stroke();
+  ctx.arc(centerX, centerY, r, 0, TWO_PI);
+  strokeLayered(ctx, visual, true);
+  if (kind !== 'shield' || entity.shieldActive !== false) {
+    const signatureRadius = (entity.armed || entity.armMs === 0) && (kind === 'pod' || kind === 'mine') ? r * 0.6 : r;
+    drawBossAccent(ctx, { profileId: ATTACHMENT_PROFILES[kind] ?? ATTACHMENT_PROFILES.shield,
+      x: centerX - signatureRadius, y: centerY - signatureRadius,
+      width: signatureRadius * 2, height: signatureRadius * 2 }, visual);
+  }
   return true;
 }
+
+const GLYPH_SHAPES = {
+  aimed: [[1, 0], [-0.8, -0.7], [-0.4, 0], [-0.8, 0.7]],
+  spread: [[1, 0], [-0.7, -0.9], [-0.3, 0], [-0.7, 0.9]],
+  radial: [[0, -1], [0.8, -0.5], [0.8, 0.5], [0, 1], [-0.8, 0.5], [-0.8, -0.5]],
+  curve: [[1, -0.6], [0, -1], [-0.9, -0.4], [0.2, 1]],
+  return: [[1, 0], [-0.2, -0.7], [-1, 0], [-0.2, 0.7]],
+  split: [[1, -0.4], [0.1, -0.9], [-0.9, -0.6], [-0.9, 0.6], [0.1, 0.9]],
+  homing: [[1, 0], [-0.8, -0.3], [-0.4, 0], [-0.8, 0.3]],
+  charge: [[1, -0.5], [1, 0.5], [-0.8, 0.8], [-0.8, -0.8]]
+};
 
 function drawProjectileGlyph(ctx, entity, visual) {
   const rect = readEntityRect(entity);
@@ -718,26 +748,32 @@ function drawProjectileGlyph(ctx, entity, visual) {
   const centerX = rect.x + rect.width / 2;
   const centerY = rect.y + rect.height / 2;
   const lineWidth = Math.max(1, Math.min(2, Math.min(rect.width, rect.height) / 4));
-  const radiusX = Math.max(0, (rect.width - lineWidth) / 2);
-  const radiusY = Math.max(0, (rect.height - lineWidth) / 2);
-  const variant = hashVisualKind(entity?.visualKind) % 8;
-
-  ctx.beginPath();
-  if (variant === 7) {
-    ctx.arc(centerX, centerY, Math.min(radiusX, radiusY), 0, TWO_PI);
-  } else {
-    const points = glyphPoints(variant, centerX, centerY, radiusX, radiusY);
-    ctx.moveTo(points[0].x, points[0].y);
-    for (let index = 1; index < points.length; index += 1) ctx.lineTo(points[index].x, points[index].y);
-    ctx.closePath();
-  }
-  ctx.fillStyle = visual.fill;
-  ctx.strokeStyle = visual.stroke;
+  const radius = Math.max(0, (Math.min(rect.width, rect.height) - lineWidth - 1) / 2);
+  const speed = Math.hypot(entity?.vx, entity?.vy);
+  const moving = speed > 0 && speed < Infinity;
+  const reverse = entity.motionPhase === 'return' ? -1 : 1;
+  const ux = (moving ? entity.vx / speed : 1) * reverse;
+  const uy = (moving ? entity.vy / speed : 0) * reverse;
+  const primitive = entity.primitive;
+  traceGlyph(ctx, primitive === 'homing' && entity.homingMs === 0
+    ? GLYPH_SHAPES.aimed : (GLYPH_SHAPES[primitive] ?? GLYPH_SHAPES.aimed), centerX, centerY, radius, ux, uy);
   ctx.lineWidth = lineWidth;
-  ctx.lineJoin = 'round';
-  if (!isHollowVisual(visual)) ctx.fill();
-  ctx.stroke();
-  if (visual === COUNTER_VISUALS.reposition) drawRepositionGrid(ctx, rect, lineWidth);
+  strokeLayered(ctx, visual, true);
+
+  if (primitive === 'split' || (entity.ageMs ?? 90) < 90) {
+    ctx.beginPath();
+    if (primitive === 'split') {
+      const progress = entity.splitAfterMs > 0
+        ? clamp01((entity.ageMs ?? 0) / entity.splitAfterMs) : 0;
+      glyphLine(ctx, centerX, centerY, radius, ux, uy,
+        0.1, -0.1 - progress * 0.5, 0.1, 0.1 + progress * 0.5);
+    }
+    if ((entity.ageMs ?? 90) < 90) glyphLine(ctx, centerX, centerY, radius, ux, uy, -0.2, -0.25, 0, -0.25);
+    ctx.strokeStyle = visual.stroke;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  if (visual === COUNTER_VISUALS.reposition) drawRepositionGrid(ctx, rect, lineWidth + 1);
   return true;
 }
 
@@ -757,68 +793,56 @@ function drawRepositionGrid(ctx, rect, lineWidth) {
   ctx.stroke();
 }
 
-function glyphPoints(variant, centerX, centerY, radiusX, radiusY) {
-  if (variant === 0) {
-    return [
-      { x: centerX, y: centerY - radiusY },
-      { x: centerX + radiusX, y: centerY },
-      { x: centerX, y: centerY + radiusY },
-      { x: centerX - radiusX, y: centerY }
-    ];
+function traceGlyph(ctx, shape, centerX, centerY, radius, ux, uy) {
+  ctx.beginPath();
+  for (let index = 0; index < shape.length; index += 1) {
+    const [x, y] = shape[index];
+    const px = centerX + ux * x * radius - uy * y * radius;
+    const py = centerY + uy * x * radius + ux * y * radius;
+    if (index === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
   }
-  if (variant === 1) {
-    return [
-      { x: centerX + radiusX, y: centerY },
-      { x: centerX - radiusX, y: centerY - radiusY },
-      { x: centerX - radiusX, y: centerY + radiusY }
-    ];
-  }
-  if (variant === 2) {
-    return [
-      { x: centerX - radiusX, y: centerY - radiusY },
-      { x: centerX + radiusX, y: centerY - radiusY },
-      { x: centerX + radiusX, y: centerY + radiusY },
-      { x: centerX - radiusX, y: centerY + radiusY }
-    ];
-  }
-  if (variant === 3) return regularPolygon(centerX, centerY, radiusX, radiusY, 5);
-  if (variant === 4) return regularPolygon(centerX, centerY, radiusX, radiusY, 6);
-  if (variant === 5) {
-    return [
-      { x: centerX - radiusX, y: centerY - radiusY },
-      { x: centerX + radiusX, y: centerY + radiusY },
-      { x: centerX + radiusX, y: centerY - radiusY },
-      { x: centerX - radiusX, y: centerY + radiusY }
-    ];
-  }
-  return [
-    { x: centerX - radiusX, y: centerY - radiusY * 0.35 },
-    { x: centerX + radiusX * 0.2, y: centerY - radiusY },
-    { x: centerX + radiusX, y: centerY - radiusY * 0.35 },
-    { x: centerX + radiusX * 0.3, y: centerY },
-    { x: centerX + radiusX, y: centerY + radiusY * 0.35 },
-    { x: centerX + radiusX * 0.2, y: centerY + radiusY }
-  ];
+  ctx.closePath();
 }
 
-function regularPolygon(centerX, centerY, radiusX, radiusY, sides) {
-  return Array.from({ length: sides }, (_, index) => {
-    const angle = -Math.PI / 2 + index * TWO_PI / sides;
-    return {
-      x: centerX + Math.cos(angle) * radiusX,
-      y: centerY + Math.sin(angle) * radiusY
-    };
-  });
+function glyphLine(ctx, centerX, centerY, radius, ux, uy, x1, y1, x2, y2) {
+  ctx.moveTo(centerX + ux * x1 * radius - uy * y1 * radius,
+    centerY + uy * x1 * radius + ux * y1 * radius);
+  ctx.lineTo(centerX + ux * x2 * radius - uy * y2 * radius,
+    centerY + uy * x2 * radius + ux * y2 * radius);
 }
 
-function hashVisualKind(value) {
-  const text = typeof value === 'string' ? value.slice(0, 80) : '';
-  let hash = 2166136261;
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
+function strokeLayered(ctx, visual, fill = false) {
+  ctx.fillStyle = visual.fill;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#07131d';
+  ctx.lineWidth += 1;
+  if (fill && !isHollowVisual(visual)) ctx.fill();
+  ctx.stroke();
+  ctx.lineWidth -= 1;
+  ctx.strokeStyle = visual.stroke;
+  ctx.stroke();
+}
+
+function drawWarningIdentity(ctx, telegraph, visual) {
+  const kind = telegraph.kind;
+  ctx.setLineDash?.([]);
+  ctx.lineWidth = 2;
+  if (kind === 'line' || kind === 'lane') {
+    drawAxisIdentity(ctx, telegraph.x1, telegraph.y1, telegraph.x2, telegraph.y2,
+      telegraph.dangerWidth, visual);
+  } else if (kind === 'path') {
+    const first = telegraph.points[0], second = telegraph.points[1];
+    drawAxisIdentity(ctx, first.x, first.y, second.x, second.y, telegraph.dangerWidth, visual);
   }
-  return hash >>> 0;
+}
+
+function drawAxisIdentity(ctx, x1, y1, x2, y2, dangerWidth, visual) {
+  if (!distinctPoints(x1, y1, x2, y2)) return;
+  const dx = x2 - x1, dy = y2 - y1, length = Math.hypot(dx, dy);
+  const ux = dx / length, uy = dy / length;
+  traceGlyph(ctx, GLYPH_SHAPES.aimed, x1 + dx * 0.42, y1 + dy * 0.42,
+    clamp((dangerWidth ?? 20) / 4, 3, 7), ux, uy);
+  strokeLayered(ctx, visual);
 }
 
 function drawBossAccent(ctx, entity, visual) {

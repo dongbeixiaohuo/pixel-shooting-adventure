@@ -534,21 +534,27 @@ function primaryCounter(pattern) {
   return pattern.actions[0]?.counterKind ?? COUNTER_KIND.DODGE;
 }
 
+function warningIdentity(action, actionIndex) {
+  return { actionIndex, visualKind: action.visualKind };
+}
+
 function buildTelegraphs(
   source,
   pattern,
   targetSnapshot,
   chargeMs = pattern.telegraphMs,
-  resolvedWallGapCenter = null
+  resolvedWallGapCenter = null,
+  action = pattern.actions[0] ?? { params: {} },
+  actionIndex = 0,
+  origin = getCenter(source)
 ) {
-  const origin = getCenter(source);
   const authored = pattern.telegraph ?? {};
-  const action = pattern.actions[0] ?? { params: {} };
   const params = action.params ?? {};
   const telegraphKind = authored.kind ?? params.telegraphKind ?? (action.primitive === ATTACK_PRIMITIVE.WALL ? 'wall' : 'line');
   const common = {
     kind: telegraphKind,
-    counterKind: primaryCounter(pattern),
+    counterKind: action.counterKind ?? primaryCounter(pattern),
+    ...warningIdentity(action, actionIndex),
     color: authored.color,
     ageMs: 0,
     chargeMs,
@@ -646,11 +652,46 @@ function buildStagedStopHistoryTelegraphs(source, pattern, state) {
     if (!Number.isFinite(target?.x) || !Number.isFinite(target?.y)) return;
     warnings.push({
       kind: 'line', counterKind: action.counterKind, color: pattern.telegraph?.color,
-      actionIndex, ageMs: Math.min(windupMs, Math.max(0, elapsedMs - action.atMs)),
+      ...warningIdentity(action, actionIndex),
+      ageMs: Math.min(windupMs, Math.max(0, elapsedMs - action.atMs)),
       chargeMs: windupMs, width: 2,
       x1: origin.x, y1: origin.y, x2: target.x, y2: target.y,
       targetSnapshot: { x: target.x, y: target.y }
     });
+  });
+  return warnings;
+}
+
+function isGenericTelegraphAction(action) {
+  return action && action.primitive !== ATTACK_PRIMITIVE.BEAM && !hasDynamicSpatialPreview(action);
+}
+
+function buildGenericTelegraphs(source, pattern, frame, state) {
+  const castTargets = castActionTargetsByState.get(state);
+  const warnings = [];
+  pattern.actions.forEach((action, actionIndex) => {
+    if (!isGenericTelegraphAction(action) || state.firedActionIndexes.includes(actionIndex)) return;
+    const resolution = actionTargetResolution(state, actionIndex);
+    const rawSnapshot = resolution?.rawSnapshot ?? castTargets?.initialRawSnapshot ?? state.targetSnapshot;
+    const params = action.params ?? {};
+    const context = { source, state: { ...state, targetSnapshot: rawSnapshot }, params,
+      player: resolution ? rawSnapshot : frame.player, sources: frame.sources ?? [],
+      projectiles: frame.projectiles, world: { width: WORLD_WIDTH, height: WORLD_HEIGHT } };
+    if (params.originRule === ORIGIN_RULE.WORLD_BOUNCE
+      && !liveRelatedEntities(context).some(entity => entity.bounced || entity.motionPhase === 'return')) return;
+    const origins = resolution?.axisGeometry ? [resolution.axisGeometry.origin]
+      : Number.isInteger(params.spawnFromSplitChild)
+        ? resolveSplitChildOrigins(params.spawnFromSplitChild, context)
+        : resolveAuthoredOrigins(params.originRule ?? ORIGIN_RULE.SOURCE, context);
+    if (origins.length === 0) return;
+    // A compound pattern's wall label must not invent a safe gap for curved bullets.
+    const actionPattern = pattern.telegraph?.kind === 'wall' && action.primitive !== ATTACK_PRIMITIVE.WALL
+      ? { ...pattern, telegraph: { ...pattern.telegraph, kind: params.telegraphKind ?? 'line' } }
+      : pattern;
+    warnings.push(...buildTelegraphs(
+      source, actionPattern, resolveTelegraphTarget(source, pattern, frame, state, actionIndex),
+      castTargets.windupMs + action.atMs, resolution?.wallGapCenter, action, actionIndex, origins[0]
+    ));
   });
   return warnings;
 }
@@ -660,16 +701,7 @@ function buildCastTelegraphs(source, pattern, frame, state) {
     return buildStagedStopHistoryTelegraphs(source, pattern, state);
   }
   const hasBeam = pattern.actions.some((action) => action.primitive === ATTACK_PRIMITIVE.BEAM);
-  const first = pattern.actions[0];
-  // A compound pattern's wall label must not invent a safe gap for curved bullets.
-  const primaryPattern = pattern.telegraph?.kind === 'wall'
-    && first.primitive !== ATTACK_PRIMITIVE.WALL
-    ? { ...pattern, telegraph: { ...pattern.telegraph, kind: first.params.telegraphKind ?? 'line' } }
-    : pattern;
-  const warnings = first.primitive === ATTACK_PRIMITIVE.BEAM || hasDynamicSpatialPreview(first) ? [] : buildTelegraphs(
-    source, primaryPattern, resolveTelegraphTarget(source, pattern, frame, state),
-    pattern.telegraphMs, actionTargetResolution(state, 0)?.wallGapCenter
-  );
+  const warnings = buildGenericTelegraphs(source, pattern, frame, state);
   if (!hasBeam) return [...warnings, ...buildDynamicSpatialTelegraphs(source, pattern, frame, state)];
   const castTargets = castActionTargetsByState.get(state);
   const chargeMs = getPatternTelegraphMs(pattern, !state.firstUsePatternIds.includes(pattern.id));
@@ -693,7 +725,8 @@ function buildCastTelegraphs(source, pattern, frame, state) {
     const target = targets[0] ?? rawSnapshot;
     for (const origin of origins) {
       for (const segment of beamSegments(params, origin, target, context.world)) {
-        warnings.push({ kind: 'line', counterKind: action.counterKind, actionIndex,
+        warnings.push({ kind: 'line', counterKind: action.counterKind,
+          ...warningIdentity(action, actionIndex),
           ageMs: 0, chargeMs: chargeMs + action.atMs, width: 2, dangerWidth: params.width,
           x1: segment.x1, y1: segment.y1, x2: segment.x2, y2: segment.y2,
           targetSnapshot: { x: target.x, y: target.y } });
@@ -724,7 +757,8 @@ function buildDynamicSpatialTelegraphs(source, pattern, frame, state) {
         const horizontal = wall.direction === 'left' || wall.direction === 'right';
         const along = (horizontal ? wall.x : wall.y) + wall.thickness / 2;
         const gapStart = wall.gapCenter - wall.gapSize / 2, gapEnd = wall.gapCenter + wall.gapSize / 2;
-        warnings.push({ kind: 'wall', counterKind: action.counterKind, actionIndex, ageMs: 0, width: 2,
+        warnings.push({ kind: 'wall', counterKind: action.counterKind,
+          ...warningIdentity(action, actionIndex), ageMs: 0, width: 2,
           chargeMs: castTargets.windupMs + action.atMs, direction: wall.direction, safeGap: wall.gapSize,
           x1: horizontal ? along : 0, y1: horizontal ? 0 : along,
           x2: horizontal ? along : WORLD_WIDTH, y2: horizontal ? WORLD_HEIGHT : along,
@@ -753,7 +787,8 @@ function buildDynamicSpatialTelegraphs(source, pattern, frame, state) {
         && [ORIGIN_RULE.CHARGE_END, ORIGIN_RULE.CHARGE_TRAIL, ORIGIN_RULE.CHARGE_TURNS].includes(params.originRule)
         ? [origin] : targets;
       routedTargets.forEach((target, index) => {
-        const common = { counterKind: action.counterKind, actionIndex, ageMs: 0, width: 2,
+        const common = { counterKind: action.counterKind,
+          ...warningIdentity(action, actionIndex), ageMs: 0, width: 2,
           targetSnapshot: { x: target.x, y: target.y },
           chargeMs: castTargets.windupMs + action.atMs };
         if (action.primitive === ATTACK_PRIMITIVE.ZONE) {
@@ -852,7 +887,7 @@ function captureRawPlayerTarget(player, center) {
   return Object.freeze({ x: center.x, y: center.y, vx, vy });
 }
 
-function resolveTargetsForAction(source, action, frame, state, rawSnapshot) {
+function resolveTargetsForAction(source, action, frame, state, rawSnapshot, useLivePlayer = false) {
   const params = action.params ?? {};
   const defaultTargetRule = params.orderFromHistory || params.spawnAtEachHistoryPoint
     ? TARGET_RULE.HISTORY_THREE_STOPS
@@ -860,7 +895,7 @@ function resolveTargetsForAction(source, action, frame, state, rawSnapshot) {
   const actionState = { ...state, targetSnapshot: rawSnapshot };
   return resolveActionTargets(params.targetRule ?? defaultTargetRule, {
     source,
-    player: rawSnapshot,
+    player: useLivePlayer ? frame.player : rawSnapshot,
     state: actionState,
     params,
     sources: frame.sources ?? [],
@@ -970,16 +1005,16 @@ function actionTargetResolution(state, actionIndex) {
   };
 }
 
-function resolveTelegraphTarget(source, pattern, frame, state) {
-  const action = pattern.actions[0] ?? { params: {} };
+function resolveTelegraphTarget(source, pattern, frame, state, actionIndex = 0) {
+  const action = pattern.actions[actionIndex] ?? { params: {} };
   const castTargets = castActionTargetsByState.get(state);
-  const actionTarget = castTargets?.actionTargets[0];
-  const rawSnapshot = actionTarget?.trackedRawSnapshot ?? castTargets?.initialRawSnapshot ?? captureRawPlayerTarget(
+  const resolution = actionTargetResolution(state, actionIndex);
+  const rawSnapshot = resolution?.rawSnapshot ?? castTargets?.initialRawSnapshot ?? captureRawPlayerTarget(
     state.targetSnapshot,
     finitePoint(state.targetSnapshot)
   );
-  const targets = actionTarget?.lockedTargets
-    ?? resolveTargetsForAction(source, action, frame, state, rawSnapshot);
+  const targets = resolution?.lockedTargets
+    ?? resolveTargetsForAction(source, action, frame, state, rawSnapshot, !resolution);
   return copyAuthoredTarget(targets[0] ?? rawSnapshot);
 }
 
@@ -2961,6 +2996,7 @@ function refreshZoneWarning(entity, nextAgeMs, pulseCount) {
     || nextAgeMs - entity.ageMs >= entity.lifeMs) return;
   const startAgeMs = Math.max(0, nextAgeMs - entity.pulseMs);
   entity.attackTelegraph = { kind: 'area', counterKind: entity.counterKind,
+    ...warningIdentity(entity, entity.actionIndex),
     ageMs: Math.max(0, entity.ageMs - startAgeMs), chargeMs: nextAgeMs - startAgeMs, width: 2,
     shapes: zoneCollisionShapes({ ...entity, ageMs: nextAgeMs, pulseCount }).slice(0, MAX_COLLISION_SHAPES) };
 }
@@ -4114,13 +4150,13 @@ export class HostileAttackDirector {
           state.targetSnapshot = Object.freeze({ ...playerCenter });
         }
       }
-      if (pattern.actions[0]?.params.trackUntilRelease === true
+      if (pattern.actions.some((action) => action.params.trackUntilRelease)
         || stagedStopHistoryTelegraphs
         || pattern.actions.some((action) => action.primitive === ATTACK_PRIMITIVE.BEAM || hasDynamicSpatialPreview(action))) {
-        const ages = (source.attackTelegraphs ?? []).map((telegraph) => telegraph.ageMs ?? 0);
+        const ages = new Map((source.attackTelegraphs ?? []).map(telegraph => [telegraph.actionIndex, telegraph.ageMs ?? 0]));
         const attackTelegraphs = buildCastTelegraphs(source, pattern, frame, state);
         if (!stagedStopHistoryTelegraphs) {
-          attackTelegraphs.forEach((telegraph, index) => { telegraph.ageMs = ages[index] ?? 0; });
+          attackTelegraphs.forEach(telegraph => { telegraph.ageMs = ages.get(telegraph.actionIndex) ?? 0; });
         }
         validateTelegraphGeometry(attackTelegraphs);
         source.attackTelegraphs = attackTelegraphs;
@@ -4156,6 +4192,15 @@ export class HostileAttackDirector {
           ...source.attackTelegraphs.filter(warning => !Number.isInteger(warning.actionIndex)
             || !hasDynamicSpatialPreview(pattern.actions[warning.actionIndex])),
           ...areaWarnings
+        ];
+      }
+      if (!stagedStopHistoryTelegraphs && pattern.actions.some(isGenericTelegraphAction)) {
+        const ages = new Map((source.attackTelegraphs ?? []).map(warning => [warning.actionIndex, warning.ageMs ?? 0]));
+        const genericWarnings = buildGenericTelegraphs(source, pattern, frame, state);
+        for (const warning of genericWarnings) warning.ageMs = ages.get(warning.actionIndex) ?? 0;
+        source.attackTelegraphs = [
+          ...source.attackTelegraphs.filter(warning => !isGenericTelegraphAction(pattern.actions[warning.actionIndex])),
+          ...genericWarnings
         ];
       }
       for (let index = 0; index < pattern.actions.length; index += 1) {

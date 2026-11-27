@@ -131,3 +131,80 @@ test('destroying a required attachment cancels a pending beam and removes its wa
   assert.equal(source.attackTelegraphs.length, 0);
   assert.equal(frame.projectiles.some(entity => entity.primitive === 'beam'), false);
 });
+
+function assertIdentity(warning, profileId, patternId, action, actionIndex) {
+  assert.deepEqual({
+    profileId: warning.profileId,
+    patternId: warning.patternId,
+    actionIndex: warning.actionIndex,
+    primitive: warning.primitive,
+    visualKind: warning.visualKind
+  }, { profileId, patternId, actionIndex, primitive: action.primitive, visualKind: action.visualKind });
+}
+
+test('generic, staged and beam warnings carry the same identity as their released entities', () => {
+  for (const [profileId, patternId] of [
+    ['vine_duelist', 'cross_cut'], ['recall_scribe', 'three_stops'], ['sap_caretaker', 'sap_tether']
+  ]) {
+    const { source, frame, director, pattern } = cast(profileId, patternId);
+    const warnedActions = new Set();
+    const checkWarnings = () => {
+      for (const warning of source.attackTelegraphs) {
+        const action = pattern.actions[warning.actionIndex];
+        assert.ok(action, `${profileId}/${patternId} warning has an action`);
+        assert.deepEqual({ actionIndex: warning.actionIndex, visualKind: warning.visualKind },
+          { actionIndex: warning.actionIndex, visualKind: action.visualKind });
+        warnedActions.add(warning.actionIndex);
+      }
+    };
+    checkWarnings();
+    for (let step = 0; step < 12 && frame.projectiles.length < pattern.actions.length; step += 1) {
+      director.update({ ...frame, deltaMs: 100 });
+      checkWarnings();
+    }
+    for (const entity of frame.projectiles) {
+      const action = pattern.actions[entity.actionIndex];
+      assertIdentity(entity, profileId, patternId, action, entity.actionIndex);
+    }
+    assert.deepEqual([...warnedActions].sort(), pattern.actions.map((_, index) => index));
+  }
+});
+
+test('double spear warns both actions and replaces each warning only at its actual release', () => {
+  const { source, frame, director, pattern } = cast('echo_lancer', 'double_spear');
+  assert.equal(source.attackTelegraphs.length, 2);
+  assert.deepEqual(source.attackTelegraphs.map(warning => ({
+    actionIndex: warning.actionIndex, counterKind: warning.counterKind, chargeMs: warning.chargeMs
+  })), [
+    { actionIndex: 0, counterKind: 'parry', chargeMs: 570 },
+    { actionIndex: 1, counterKind: 'dodge', chargeMs: 810 }
+  ]);
+  source.attackTelegraphs.forEach(warning => assert.equal(
+    warning.visualKind, pattern.actions[warning.actionIndex].visualKind
+  ));
+
+  director.update({ ...frame, deltaMs: 570 });
+  assert.deepEqual(frame.projectiles.map(entity => entity.visualKind), ['hollow_fast_anchor_spear']);
+  assert.deepEqual(source.attackTelegraphs.map(warning => warning.actionIndex), [1]);
+  director.update({ ...frame, deltaMs: 239 });
+  assert.equal(frame.projectiles.length, 1);
+  assert.deepEqual(source.attackTelegraphs.map(warning => warning.actionIndex), [1]);
+  director.update({ ...frame, deltaMs: 1 });
+  assert.deepEqual(frame.projectiles.map(entity => entity.visualKind), [
+    'hollow_fast_anchor_spear', 'solid_slow_anchor_spear'
+  ]);
+  assert.equal(source.attackTelegraphs.length, 0);
+});
+
+test('single-action and specialized casts do not gain duplicate warnings', () => {
+  for (const [profileId, patternId, expected] of [
+    ['vine_duelist', 'cross_cut', [0]],
+    ['sap_caretaker', 'sap_tether', [0, 1]],
+    ['thorn_hound', 'leap_sprout', [0, 1]],
+    ['recall_scribe', 'three_stops', [0]]
+  ]) {
+    const { source } = cast(profileId, patternId);
+    assert.deepEqual(source.attackTelegraphs.map(warning => warning.actionIndex), expected,
+      `${profileId}/${patternId}`);
+  }
+});

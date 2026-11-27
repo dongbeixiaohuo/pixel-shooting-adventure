@@ -28,7 +28,7 @@ export function crownWingPose(player, index, time = 0, convergence = 0) {
 
 export class FinalCrownSystem {
   constructor() { this.clockMs = 0; this.lastFireAt = -650; this.ordinal = 0; this.pending = []; this.shards = []; this.charge = null; }
-  fire({ player, targets, projectiles }) {
+  fire({ player, targets, projectiles, supplyChoice = false }) {
     if (this.clockMs - this.lastFireAt < CROWN.cooldownMs || this.pending.length) return false;
     const cannon = (this.ordinal + 1) % 4 === 0;
     const count = projectiles.filter(p => p.crown && !p.beam).length;
@@ -41,11 +41,11 @@ export class FinalCrownSystem {
     this.aim = heading;
     if (cannon) {
       this.charge = { startedAt: this.clockMs, heading };
-      this.pending.push({ at: this.clockMs + CROWN.chargeMs, cannon: true, heading });
+      this.pending.push({ at: this.clockMs + CROWN.chargeMs, cannon: true, heading, supplyChoice });
     } else {
       const choices = targets.filter(live);
       for (let wing = 0; wing < 6; wing++) this.pending.push({ at: this.clockMs + wing * 30,
-        wing, target: choices.length ? choices[wing % choices.length] : null, heading });
+        wing, target: choices.length ? choices[wing % choices.length] : null, heading, supplyChoice });
     }
     return true;
   }
@@ -60,7 +60,7 @@ export class FinalCrownSystem {
       const origin = event.cannon ? center(player) : crownWingPose(player, event.wing, this.clockMs);
       const target = live(event.target) && targets.includes(event.target) ? event.target : nearest(origin, targets);
       const heading = event.cannon ? event.heading : target ? direction(origin, center(target)) : event.heading;
-      const projectile = { crown: true, owner: 'player', weaponId: CROWN.id, damage: event.cannon ? CROWN.cannonDamage : CROWN.starDamage,
+      const projectile = { crown: true, supplyChoice: event.supplyChoice, owner: 'player', weaponId: CROWN.id, damage: event.cannon ? CROWN.cannonDamage : CROWN.starDamage,
         x: origin.x - 5, y: origin.y - 5, width: 10, height: 10, vx: heading.x * 540, vy: heading.y * 540,
         ageMs: 0, lifeMs: event.cannon ? CROWN.cannonMs : CROWN.starLifeMs,
         maxLifeMs: event.cannon ? CROWN.cannonMs : CROWN.starLifeMs,

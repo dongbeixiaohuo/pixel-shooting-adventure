@@ -243,6 +243,7 @@ test('virtual mobile command edges reach every existing game action path', () =>
   engine.openUpgrade = () => { calls.upgrade += 1; };
   engine.openArmory = () => { calls.armory += 1; };
   engine.ui.showPause = (visible) => { if (visible) calls.pause += 1; };
+  engine.unlockedWeapons.push('combat_knife');
 
   pressVirtual(engine, 'KeyQ');
   pressVirtual(engine, 'KeyE');
@@ -252,7 +253,8 @@ test('virtual mobile command edges reach every existing game action path', () =>
   pressVirtual(engine, 'Escape');
 
   assert.deepEqual(calls, { switch: 1, skill: 1, upgrade: 1, armory: 1, pause: 1 });
-  assert.equal(engine.player.dualWield, true);
+  assert.equal(engine.player.dualWield, true,
+    `${engine.activeWeaponId} / ${engine.secondaryWeaponId} / ${engine.unlockedWeapons.join(',')} / ${engine.message}`);
   assert.equal(engine.paused, true);
 });
 
