@@ -53,6 +53,10 @@ export function updateProjectiles(projectiles, deltaMs, player, options = {}) {
       projectile.vx = toPlayer.x * speed;
       projectile.vy = toPlayer.y * speed;
       projectile.returnPhase = 'inbound';
+      if (!projectile.returnDamageApplied) {
+        projectile.damage *= projectile.returnDamageMultiplier ?? 1;
+        projectile.returnDamageApplied = true;
+      }
       projectile.hitTimes?.clear?.();
     } else if (projectile.returns && !projectile.returnPhase) {
       projectile.returnPhase = 'outbound';
@@ -226,7 +230,8 @@ function shouldKeepProjectile(projectile) {
         && projectile.y < WORLD.height + 80
       );
   return (
-    projectile.lifeMs > 0 &&
+    !projectile.removed
+    && projectile.lifeMs > 0 &&
     intersectsWorld &&
     projectile.pierceLeft !== 0
   );

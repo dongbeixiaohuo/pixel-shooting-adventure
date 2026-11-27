@@ -1,13 +1,16 @@
 import { ComboTracker } from '../core/combo-tracker.js';
 import { CombatFeedback, advanceHitReactions, getStrikeStyle, impactDirection } from './combat-feedback.js';
 import { getActionTimeMs } from '../core/action-cost-table.js';
+import { AFTERGLOW_BASE_MS, advanceAfterglow, createAfterglowState } from './afterglow-system.js';
+import { advanceTimeRelics, createTimeRelicDraft, createTimeRelicState, getTimeRelicEffects, TIME_RELICS, TIME_RELIC_LIMIT } from './time-relic-system.js';
 import { calculateThreat } from '../core/threat-system.js';
 import { TimeController } from '../core/time-controller.js';
-import { applyUpgrade, createPlayerProgression, createUpgradeDraft, getUpgradeQuote, UPGRADE_DEFINITIONS } from '../core/progression.js';
+import { applyUpgrade, createPlayerProgression, createUpgradeDraft, getUpgradeQuote, REGULAR_UPGRADE_IDS, UPGRADE_DEFINITIONS } from '../core/progression.js';
+import { decodeBuildShare, encodeBuildShare } from '../shared/build-share.js';
 import { applyWeaponGemPickup, createFinisherProjectile, createProjectiles, getNextWeaponId, getWeaponStats, tryEvolveWeapon, WEAPON_MASTERIES, WEAPON_ORDER, WEAPONS } from '../core/weapon-system.js';
 import { getWeaponEffectProfile } from '../core/weapon-effect-profiles.js';
 import { clamp, distance, normalize } from '../core/math.js';
-import { resolveIncomingDamage, resolvePlayerProjectileHits, resolveProjectileParries } from './combat-system.js';
+import { projectileIntersectsTarget, resolveIncomingDamage, resolvePlayerProjectileHits, resolveProjectileParries } from './combat-system.js';
 import { normalizeVisualSettings, VISUAL_SETTING_KEYS } from './visual-settings.js';
 import { describeDeath } from './death-feedback.js';
 import { RANKING_RULE_VERSION, LEGACY_RULE_VERSION, getWeeklyChallenge, calculateWeeklyRankScore, matchesLeaderboardSelection, normalizeLeaderboardSelection, sortLeaderboardEntries, trimLeaderboardArchive } from '../shared/leaderboard-rules.js';
@@ -19,6 +22,8 @@ import { HostileAttackDirector } from './hostile-attack-system.js';
 import { advanceHostileVisual, setHostileVisualState } from './hostile-visual-system.js';
 import { InputManager } from './input-manager.js';
 import { cancelPlayerAttack, createPlayerAttackState, updatePlayerAttack } from './player-attack-system.js';
+import { applySupplyOffer, createSupplyAltars, isSupplyLevel } from './chapter-experience-data.js';
+import { absorbIntoSingularities, guideRecalledBlades, recordSpearTrack, requestBladeRecall } from './signature-weapon-system.js';
 import { updateGems, updateProjectiles } from './motion-system.js';
 import { CAMPAIGN_ENDING, GEM_LABELS, GAME_TITLE, HIDDEN_TRIAL_ENDING, getBossDeathLine, getChapterForLevel, getLevelIntroLine, getMemoryFragment } from './narrative-data.js';
 import { ParticleSystem } from './particle-system.js';
@@ -32,7 +37,7 @@ import { WeaponEffectSystem } from './weapon-effect-system.js';
 import { WeaponTriggerSystem } from './weapon-trigger-system.js';
 import { applyQuickUpgrade, buildQuickEncounter, createQuickRun, getQuickStageProgress, QUICK_STAGE_LEVELS, QUICK_UPGRADES, readQuickProgress, saveQuickProgress } from './quick-run-system.js';
 import { getQuickAttackProfile } from './quick-attack-data.js';
-import { normalizeDailyChallenge } from './daily-challenge.js';
+import { createChallengeRandom, normalizeDailyChallenge } from './daily-challenge.js';
 import { getDailyRecord, loadDailyRecords, saveDailyResult } from './daily-records.js';
 import { getKeepsakesView, updateKeepsakes } from './keepsakes.js';
 import { captureCampaignCheckpoint, normalizeCampaignCheckpoint, restoreCampaignCheckpoint } from './campaign-checkpoint.js';
@@ -40,6 +45,7 @@ import { readCampaignSave, writeCampaignSave } from './campaign-save.js';
 import { ActivePlayClock } from './active-play-clock.js';
 import { TestModes, parseTestCode, saveTestPreference } from './test-modes.js';
 import { FinalCrownSystem } from './final-crown-system.js';
+import { loadFinalCrownAssets } from './final-crown-presentation.js';
 import { advanceTutorial, createTutorial, getTutorialView, skipTutorial, tutorialBlocksCombat } from './tutorial-system.js';
 import {
   CAMPAIGN_COMPLETION_SCORE_BONUS,
@@ -65,24 +71,25 @@ import {
 const LOCAL_LEADERBOARD_KEY = 'prism-era-build-leaderboard-v1';
 const PROFILE_STORAGE_KEY = 'prism-era-collection-profile-v1';
 const PLAYER_LEADERBOARD_LIMIT = 10;
+const SECONDARY_DAMAGE_SCALE = 0.65;
 const DEFAULT_PLAYER_NAME = '匿名猎手';
-const WEAPON_ART = {
-  basic_knife: { artKey: 'blade', artLabel: '投射刃', weaponClass: 'projectile' },
-  combat_knife: { artKey: 'dagger', artLabel: '棱面刃', weaponClass: 'projectile' },
-  pierce_lance: { artKey: 'lance', artLabel: '穿透枪', weaponClass: 'pierce' },
-  orbit_blade: { artKey: 'orbit', artLabel: '回旋刃', weaponClass: 'orbit' },
-  scatter_fang: { artKey: 'scatter', artLabel: '散射牙', weaponClass: 'scatter' },
-  pulse_rifle: { artKey: 'rifle', artLabel: '脉冲枪', weaponClass: 'rifle' },
-  void_repeater: { artKey: 'repeater', artLabel: '虚空枪', weaponClass: 'control' },
-  thunder_bow: { artKey: 'bow', artLabel: '雷弓', weaponClass: 'chain' },
-  chrono_cannon: { artKey: 'cannon', artLabel: '重炮', weaponClass: 'blast' },
-  singularity_lotus: { artKey: 'lotus', artLabel: '奇点莲', weaponClass: 'pull' },
-  starfall_staff: { artKey: 'staff', artLabel: '星术杖', weaponClass: 'magic' },
-  prism_beam: { artKey: 'beam', artLabel: '棱光束', weaponClass: 'beam' },
-  rune_codex: { artKey: 'codex', artLabel: '符文书', weaponClass: 'zone' },
-  spirit_bell: { artKey: 'bell', artLabel: '灵契铃', weaponClass: 'summon' },
-  corrosive_hex: { artKey: 'hex', artLabel: '咒瓶', weaponClass: 'curse' }
-};
+const WEAPON_ART = Object.fromEntries([
+  ['basic_knife', 'blade', '投射刃', 'projectile'],
+  ['combat_knife', 'dagger', '棱面刃', 'projectile'],
+  ['pierce_lance', 'lance', '穿透枪', 'pierce'],
+  ['orbit_blade', 'orbit', '回旋刃', 'orbit'],
+  ['scatter_fang', 'scatter', '散射牙', 'scatter'],
+  ['pulse_rifle', 'rifle', '脉冲枪', 'rifle'],
+  ['void_repeater', 'repeater', '虚空枪', 'control'],
+  ['thunder_bow', 'bow', '雷弓', 'chain'],
+  ['chrono_cannon', 'cannon', '重炮', 'blast'],
+  ['singularity_lotus', 'lotus', '奇点莲', 'pull'],
+  ['starfall_staff', 'staff', '星术杖', 'magic'],
+  ['prism_beam', 'beam', '棱光束', 'beam'],
+  ['rune_codex', 'codex', '符文书', 'zone'],
+  ['spirit_bell', 'bell', '灵契铃', 'summon'],
+  ['corrosive_hex', 'hex', '咒瓶', 'curse']
+].map(([id, artKey, artLabel, weaponClass]) => [id, { artKey, artLabel, weaponClass }]));
 
 export class GameEngine {
   constructor(canvas, ui, options = {}) {
@@ -92,7 +99,7 @@ export class GameEngine {
     this.storage = options.storage ?? getDefaultStorage();
     this.testModes = new TestModes();
     this.testConsoleOpen = false;
-    this.loadCrownAssets = options.loadCrownAssets ?? (() => import('./final-crown-presentation.js').then(module => module.loadFinalCrownAssets()));
+    this.loadCrownAssets = options.loadCrownAssets ?? loadFinalCrownAssets;
     this.leaderboardClient = options.leaderboardClient ?? null;
     this.experience = options.experienceClient ?? null;
     this.sharedLeaderboard = [];
@@ -127,7 +134,7 @@ export class GameEngine {
       canCaptureKey: (code, event) => this.state === 'playing'
         && (code === 'Escape' || (event?.target === canvas && this.areGameplayControlsEnabled()))
     });
-    this.particles = new ParticleSystem();
+    this.particles = new ParticleSystem({ reducedMotion: this.visualSettings.reduceBackgroundMotion });
     this.fps = 0;
     this.lastFrameAt = 0;
     this.nowMonotonic = options.nowMonotonic ?? (() => performance.now());
@@ -307,7 +314,7 @@ export class GameEngine {
     }
     this.syncQuickPlayTime(timestamp);
 
-    const snapshot = this.getSnapshot();
+    const snapshot = this.getSnapshot({ armoryCacheMs: 250 });
     this.mobileControls?.updateState(snapshot.controls);
     this.renderer.render(snapshot);
     this.ui.updateHud(snapshot);
@@ -316,6 +323,77 @@ export class GameEngine {
     this.input.endFrame();
 
     requestAnimationFrame((time) => this.frame(time));
+  }
+
+  getBuildShareCode() {
+    const weaponId = this.activeWeaponId ?? 'basic_knife';
+    return encodeBuildShare({
+      weaponId,
+      weaponLevel: this.weaponLevels?.[weaponId] ?? 1,
+      evolutionId: this.weaponEvolutions?.[weaponId]?.id ?? null,
+      specializationId: this.weaponMasteries?.[weaponId]?.id ?? null,
+      secondaryWeaponId: this.secondaryWeaponId ?? null,
+      ...(this.secondaryWeaponId ? { secondaryWeaponLevel: this.weaponLevels?.[this.secondaryWeaponId] ?? 1 } : {}),
+      upgrades: Object.fromEntries(REGULAR_UPGRADE_IDS.map((id) => [
+        id,
+        this.progression?.[UPGRADE_DEFINITIONS[id].levelKey] ?? 0
+      ])),
+      timeRelics: [...(this.timeRelicIds ?? [])]
+    });
+  }
+
+  previewBuildShare(code) {
+    try {
+      const build = validateSharedBuildForGame(decodeBuildShare(code));
+      const weapon = WEAPONS[build.weaponId];
+      const evolution = weapon.evolutions.find((route) => route.id === build.evolutionId);
+      return {
+        ok: true,
+        build,
+        label: `${evolution?.name ?? weapon.name} Lv.${build.weaponLevel} · ${build.timeRelics.length} 枚时间遗物 · 非排名试玩`
+      };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : '构筑码无效' };
+    }
+  }
+
+  startImportedBuild(code, playerName = this.currentPlayerName) {
+    const preview = this.previewBuildShare(code);
+    if (!preview.ok) return false;
+    this.start('normal', playerName, { testOrigin: true, importedBuild: preview.build });
+    return this.state === 'playing' && this.importedBuildActive;
+  }
+
+  applyImportedBuild(build) {
+    this.importedBuildActive = true;
+    this.unlockedWeapons = [...new Set(['basic_knife', build.weaponId, build.secondaryWeaponId].filter(Boolean))];
+    this.weaponLevels = Object.fromEntries(WEAPON_ORDER.map((id) => [id, 1]));
+    this.weaponLevels[build.weaponId] = build.weaponLevel;
+    if (build.secondaryWeaponId) this.weaponLevels[build.secondaryWeaponId] = build.secondaryWeaponLevel ?? build.weaponLevel;
+    this.activeWeaponId = build.weaponId;
+    this.secondaryWeaponId = build.secondaryWeaponId;
+    this.player.weaponId = build.weaponId;
+    this.weaponEvolutions = build.evolutionId ? {
+      [build.weaponId]: { ...WEAPONS[build.weaponId].evolutions.find((route) => route.id === build.evolutionId) }
+    } : {};
+    this.weaponMasteries = build.specializationId ? {
+      [build.weaponId]: {
+        ...WEAPON_MASTERIES.find((mastery) => mastery.id === build.specializationId),
+        evolutionRouteId: build.evolutionId
+      }
+    } : {};
+    const materials = { normal: 1e9, ultimate: 1e9, advanced: 1e9, shield: 1e9, relic: 1e9 };
+    for (const id of REGULAR_UPGRADE_IDS) {
+      const targetLevel = build.upgrades[id] ?? 1;
+      for (let level = 1; level < targetLevel; level += 1) applyUpgrade(this.progression, materials, id);
+    }
+    this.progression.weaponLevel = build.weaponLevel;
+    this.player.maxHealth = this.progression.maxHealth;
+    this.player.health = this.progression.maxHealth;
+    this.progression.health = this.player.health;
+    this.timeRelicIds = [...build.timeRelics];
+    this.afterglowCapacityMs = AFTERGLOW_BASE_MS + (this.timeRelicIds.includes('afterglow_cell') ? 240 : 0);
+    this.afterglow.remainingMs = this.afterglowCapacityMs;
   }
 
   start(mode = 'normal', playerName = this.currentPlayerName, options = {}) {
@@ -331,6 +409,7 @@ export class GameEngine {
     this.currentPlayerName = sanitizePlayerName(playerName);
     this.resetRun(mode, { ...options, dailyChallenge: challenge });
     if (checkpoint) restoreCampaignCheckpoint(this, checkpoint);
+    if (options.importedBuild) this.applyImportedBuild(options.importedBuild);
     this.syncTestModes();
     this.state = 'playing';
     this.activateAudio();
@@ -344,6 +423,7 @@ export class GameEngine {
     this.ui.showArmory?.(false);
     this.ui.showFinale?.(false);
     this.ui.showQuickChoice?.(false);
+    this.ui.showTimeRelicChoice?.(false);
     this.ui.updateLootReveal?.(null);
     this.input?.releaseAll?.();
     if (!tutorialBlocksCombat(this.tutorial)) this.spawnLevel();
@@ -427,11 +507,6 @@ export class GameEngine {
       return resumed;
     }
     this.start(this.mode, this.currentPlayerName, { dailyChallenge: this.quickRun?.challenge });
-  }
-
-  getCampaignCheckpoint() {
-    if (this.mode !== 'normal' || this.runStage !== 'campaign' || this.state !== 'playing') return null;
-    return normalizeCampaignCheckpoint(this.campaignCheckpoint);
   }
 
   resumeCampaignCheckpoint(input, options = {}) {
@@ -642,6 +717,7 @@ export class GameEngine {
   setVisualSetting(key, enabled) {
     if (!VISUAL_SETTING_KEYS.includes(key) || typeof enabled !== 'boolean') return false;
     this.visualSettings = { ...this.visualSettings, [key]: enabled };
+    if (key === 'reduceBackgroundMotion') this.particles.reducedMotion = enabled;
     const profile = this.getPersistentProfile();
     profile.settings = { ...profile.settings, ...this.visualSettings };
     this.visualSettingsSaveFailed = !this.saveProfilePreference(key, enabled);
@@ -687,6 +763,41 @@ export class GameEngine {
     }
   }
 
+  openTimeRelicDraft() {
+    const challenge = this.quickRun?.challenge;
+    const random = challenge ? createChallengeRandom(challenge, this.quickRun.stage, 'time-relic') : this.random;
+    const draft = createTimeRelicDraft(this.timeRelicIds, random);
+    if (draft.length === 0 || this.timeRelicIds.length >= TIME_RELIC_LIMIT) return false;
+    this.cancelAttack();
+    this.input.releaseAll?.();
+    this.timeRelicDraft = draft;
+    this.timeRelicChoiceOpen = true;
+    this.ui.showTimeRelicChoice?.(true,
+      draft.map((id) => TIME_RELICS.find((relic) => relic.id === id)),
+      this.timeRelicIds.length);
+    return true;
+  }
+
+  chooseTimeRelic(relicId) {
+    if (!this.timeRelicChoiceOpen || !this.timeRelicDraft.includes(relicId)
+      || this.timeRelicIds.includes(relicId) || this.timeRelicIds.length >= TIME_RELIC_LIMIT) return false;
+    this.timeRelicIds.push(relicId);
+    this.timeRelicDraft = [];
+    this.timeRelicChoiceOpen = false;
+    if (relicId === 'afterglow_cell') {
+      this.afterglow.remainingMs = Math.min(AFTERGLOW_BASE_MS + 240, this.afterglow.remainingMs + 240);
+    }
+    this.ui.showTimeRelicChoice?.(false);
+    this.setMessage(`时间遗物已接入：${TIME_RELICS.find((relic) => relic.id === relicId).name}`, 1800);
+    if (this.quickRun?.awaitingChoice) {
+      this.ui.showQuickChoice?.(true, QUICK_UPGRADES, this.quickRun.stage);
+    } else {
+      this.input.releaseAll?.();
+      this.ui.focusGameplay?.();
+    }
+    return true;
+  }
+
   openUpgrade() {
     if (this.mode === 'quick' || this.state !== 'playing' || this.paused || this.armoryOpen) {
       return;
@@ -730,6 +841,7 @@ export class GameEngine {
     });
     this.mode = mode;
     this.resumedCampaign = false;
+    this.importedBuildActive = false;
     this.campaignCheckpoint = null;
     this.campaignSave = mode === 'normal' && options.campaignSave
       ? { expectedRaw: options.campaignSave.expectedRaw, completed: false, error: null } : null;
@@ -753,6 +865,15 @@ export class GameEngine {
     this.lastForgeReady = false;
     this.messagePriorityMs = 0;
     this.time = new TimeController(mode === 'quick' ? { maxPressure: 0 } : {});
+    this.afterglow = createAfterglowState();
+    this.afterglowCapacityMs = AFTERGLOW_BASE_MS;
+    this.supplyAfterglowBonusMs = 0;
+    this.afterglowActive = false;
+    this.timeRelicIds = [];
+    this.timeRelicState = createTimeRelicState();
+    this.timeRelicDraft = [];
+    this.timeRelicChoiceOpen = false;
+    this.pendingTimeRelicReward = false;
     this.combo = new ComboTracker();
     this.progression = createPlayerProgression();
     this.gems = { normal: 0, ultimate: 0, advanced: 0, shield: 0, relic: 0 };
@@ -773,6 +894,7 @@ export class GameEngine {
     this.lootReveals = [];
     this.lootRevealOpen = false;
     this.perfectDodges = 0;
+    this.lastRelicPerfectDodges = 0;
     this.runRecorded = false;
     this.deathFeedback = null;
     this.leaderboardRunStatus = 'local';
@@ -797,6 +919,13 @@ export class GameEngine {
     this.deathVisuals = [];
     this.gemsOnMap = [];
     this.boss = null;
+    this.sceneAnchor = null;
+    this.supplyAltars = [];
+    this.pendingSupplyEncounter = null;
+    this.pendingEnemyWaves = [];
+    this.roomTransitionMs = 0;
+    this.roomWave = 1;
+    this.spearTracks = [];
     this.screenImpact = createScreenImpactState();
     this.lastScreenImpactAt = -Infinity;
     this.memoryFragments = this.profile.memoryFragments.map((entry) => ({ ...entry }));
@@ -840,7 +969,7 @@ export class GameEngine {
       return;
     }
 
-    if (this.input.consume('Escape') && !this.quickRun?.awaitingChoice) {
+    if (this.input.consume('Escape') && !this.quickRun?.awaitingChoice && !this.timeRelicChoiceOpen) {
       if (this.upgradeOpen) {
         this.closeUpgrade();
       } else if (this.armoryOpen) {
@@ -875,7 +1004,7 @@ export class GameEngine {
       return;
     }
 
-    if (this.paused || this.upgradeOpen || this.armoryOpen) {
+    if (this.paused || this.upgradeOpen || this.armoryOpen || this.timeRelicChoiceOpen) {
       return;
     }
 
@@ -891,9 +1020,17 @@ export class GameEngine {
     }
 
     if (this.input.consume('KeyE')) {
-      this.player.dualWield = true;
-      this.player.dualWieldMs = 3600;
-      this.setMessage('双持启动。', 1200);
+      const secondary = this.secondaryWeaponId && this.secondaryWeaponId !== this.activeWeaponId
+        ? this.secondaryWeaponId
+        : this.unlockedWeapons.find(id => id !== this.activeWeaponId);
+      if (secondary) {
+        this.secondaryWeaponId = secondary;
+        this.player.dualWield = true;
+        this.player.dualWieldMs = 3600;
+        this.setMessage(`双持启动：${this.getWeaponDisplay().name} + ${WEAPONS[secondary].name}（副武器 65% 伤害）。`, 1500);
+      } else {
+        this.setMessage('需要先拾取第二把武器，才能启动双持。', 1400);
+      }
     }
 
     if (this.input.consume('KeyR')) {
@@ -939,23 +1076,55 @@ export class GameEngine {
 
     this.updatePlayerPose(deltaMs, movementDistance);
 
+    const previousTimeTone = this.timeState?.tone;
     this.timeState = this.time.update(deltaMs, {
       movementDistance,
       sprinting: this.input.isAnyDown(['ShiftLeft', 'ShiftRight']),
       actionActive: this.attackTimeActive
     });
+    if (this.state === 'playing' && !this.paused
+      && ['frozen', 'flowing'].includes(previousTimeTone)
+      && ['frozen', 'flowing'].includes(this.timeState.tone)
+      && previousTimeTone !== this.timeState.tone) {
+      this.audio?.playTimeTransition?.(this.timeState.tone);
+    }
 
     this.worldTimeMs = this.time.worldTimeMs;
     this.updateTutorial(deltaMs, movementDistance);
     this.recalculateThreat();
 
     const worldDeltaMs = this.timeState.worldDeltaMs;
+    const perfectDodgeCount = this.perfectDodges - this.lastRelicPerfectDodges;
+    this.lastRelicPerfectDodges = this.perfectDodges;
+    const relicEvents = advanceTimeRelics(this.timeRelicState, {
+      relicIds: this.timeRelicIds,
+      realDeltaMs: deltaMs,
+      worldDeltaMs,
+      movementDistance,
+      attacking: this.attackTimeActive,
+      hasEnemies: this.enemies.length > 0 || Boolean(this.boss),
+      perfectDodgeCount,
+      player: this.player,
+      worldTimeMs: this.worldTimeMs
+    });
     this.weaponEffects.update({ realDeltaMs: deltaMs, worldDeltaMs });
-    const playerProjectileDeltaMs = worldDeltaMs > 0 ? worldDeltaMs : deltaMs;
+    const relicEffects = getTimeRelicEffects(this.timeRelicState, this.timeRelicIds);
+    const afterglow = advanceAfterglow(this.afterglow, {
+      worldDeltaMs,
+      realDeltaMs: deltaMs,
+      hasPlayerProjectiles: this.playerProjectiles.length > 0,
+      capacityBonusMs: relicEffects.afterglowCapacityBonusMs + this.supplyAfterglowBonusMs,
+      rechargeMultiplier: relicEffects.afterglowRechargeMultiplier
+    });
+    this.afterglowCapacityMs = afterglow.capacityMs;
+    this.afterglowActive = afterglow.afterglowActive;
+    this.handleTimeRelicEvents(relicEvents);
+    const playerProjectileDeltaMs = afterglow.projectileDeltaMs;
     if (this.testModes?.crown) this.crownSystem.update(playerProjectileDeltaMs, {
       player: this.player, targets: this.getCombatTargets(), projectiles: this.playerProjectiles,
       onCue: (kind, index) => this.crownAssets?.play?.(this.audio, kind, index)
     });
+    guideRecalledBlades(this.playerProjectiles, this.player);
     updateProjectiles(this.playerProjectiles, playerProjectileDeltaMs, this.player, {
       shouldUpdate: projectile => !projectile.crown,
       targets: this.getCombatTargets(),
@@ -1051,6 +1220,42 @@ export class GameEngine {
     return distance(previous, this.player);
   }
 
+  handleTimeRelicEvents(events) {
+    for (const event of events) {
+      if (event.skillCooldownReductionMs) {
+        this.skillReadyAt = Math.max(this.worldTimeMs, this.skillReadyAt - event.skillCooldownReductionMs);
+      }
+      if (event.afterglowRestoreMs) {
+        this.afterglow.remainingMs = Math.min(
+          this.afterglowCapacityMs,
+          this.afterglow.remainingMs + event.afterglowRestoreMs
+        );
+      }
+      if (event.damage > 0) this.applyTimeRelicBlast(event);
+    }
+  }
+
+  applyTimeRelicBlast(event) {
+    this.particles.shockwave?.(event.x, event.y, '#72f1d0', {
+      radius: event.radius,
+      lifeMs: 360,
+      width: 4
+    });
+    const targets = this.boss ? [...this.enemies, this.boss] : [...this.enemies];
+    for (const target of targets) {
+      if (target.health <= 0 || distance(
+        { x: event.x, y: event.y },
+        { x: target.x + target.width / 2, y: target.y + target.height / 2 }
+      ) > event.radius + Math.max(target.width, target.height) / 2) continue;
+      target.health -= event.damage;
+      setHostileVisualState(target, 'hurt');
+      this.particles.text(target.x, target.y, `-${Math.round(event.damage)}`, '#72f1d0');
+      if (target.health > 0) continue;
+      if (target === this.boss) this.defeatBoss();
+      else this.defeatEnemy(target);
+    }
+  }
+
   updateTimers(deltaMs) {
     this.player.godFeedbackMs = Math.max(0, (this.player.godFeedbackMs ?? 0) - deltaMs);
     this.player.invulnerableMs = Math.max(0, this.player.invulnerableMs - deltaMs);
@@ -1070,7 +1275,9 @@ export class GameEngine {
       && !this.upgradeOpen
       && !this.armoryOpen
       && !this.lootRevealOpen
-      && !this.quickRun?.awaitingChoice;
+      && !this.quickRun?.awaitingChoice
+      && !this.timeRelicChoiceOpen
+      && this.renderer.isSceneReady?.(this) !== false;
   }
 
   getMobileControlState() {
@@ -1082,11 +1289,17 @@ export class GameEngine {
       const readiness = this.getUpgradeReadiness();
       if (readiness.draftCharges > 0 || readiness.forgeReady) availableCodes.push('KeyU');
     }
+    const skillCooldownMs = Math.max(0, this.skillReadyAt - this.worldTimeMs);
+    const dualWieldMs = Math.max(0, this.player.dualWieldMs ?? 0);
     return {
       enabled: this.areGameplayControlsEnabled(), availableCodes: this.testModes?.crown
         ? availableCodes.filter(code => !['KeyQ', 'KeyE', 'KeyR'].includes(code)) : availableCodes,
       oneHandEnabled: this.oneHandEnabled,
       assistedFireEnabled: this.oneHandEnabled && !tutorialBlocksCombat(this.tutorial),
+      skillCooldownMs,
+      skillReady: skillCooldownMs === 0,
+      dualWieldMs,
+      dualWieldActive: this.player.dualWield === true && dualWieldMs > 0,
       settingsSaved: !this.controlSettingsSaveFailed
     };
   }
@@ -1126,7 +1339,7 @@ export class GameEngine {
   }
 
   getResonanceModifiers(weaponId) {
-    return getResonanceBonuses(this.mode === 'quick' ? 0 : this.profile?.resonance?.[weaponId] ?? 0).modifiers;
+    return getResonanceBonuses(this.mode === 'quick' || this.importedBuildActive ? 0 : this.profile?.resonance?.[weaponId] ?? 0).modifiers;
   }
 
   processAttackInput() {
@@ -1134,7 +1347,7 @@ export class GameEngine {
     if (this.testModes?.crown) {
       const shoot = this.input.getShootSignal();
       this.attackTimeActive = shoot.down || shoot.pressed;
-      if (this.attackTimeActive) this.fireFinalCrown();
+      if (this.attackTimeActive) this.fireFinalCrown(shoot.pressed);
       return;
     }
     const stats = this.getActiveWeaponStats();
@@ -1220,29 +1433,6 @@ export class GameEngine {
     this.attackState = cancelPlayerAttack(this.attackState);
   }
 
-  tryShoot() {
-    if (this.testModes?.crown) return this.fireFinalCrown();
-    const stats = this.getActiveWeaponStats();
-    const shotClockMs = this.fireClockMs ?? this.worldTimeMs;
-    if (shotClockMs - this.lastShotAt < stats.cooldownMs) {
-      return;
-    }
-
-    this.releaseAttack({
-      type: 'fire',
-      startsCycle: true,
-      endsCycle: true,
-      attackToken: `${this.activeWeaponId}:${shotClockMs}`,
-      sequenceIndex: 0,
-      damageScale: stats.effectProfile.baseDamageScale ?? 1,
-      release: {
-        projectileCount: stats.effectProfile.projectileCount ?? stats.projectileCount,
-        chargeRatio: 0,
-        finisherDamageScale: 0
-      }
-    }, stats);
-  }
-
   releaseAttack(command, stats) {
     if (this.testModes?.crown) return;
     const level = this.weaponLevels[this.activeWeaponId];
@@ -1251,7 +1441,12 @@ export class GameEngine {
     if (command.startsCycle) {
       this.lastShotAt = shotClockMs;
       this.attackOrdinal = (this.attackOrdinal ?? 0) + 1;
-      this.queueAction('shoot');
+      this.time.queueActionTime(getActionTimeMs('shoot') * (stats.actionCostMultiplier ?? 1));
+    }
+
+    if (command.pressed && this.activeWeaponId === 'basic_knife' && requestBladeRecall(this.playerProjectiles) > 0) {
+      this.audio?.playWeaponSpecial?.('basic_knife');
+      this.particles.text(this.player.x, this.player.y - 24, '回旋召回 · 返程强化', '#9cf7ff');
     }
 
     this.player.pose = 'shoot';
@@ -1271,24 +1466,52 @@ export class GameEngine {
       this.player.facingX = facingX;
       this.player.visual.facingX = facingX;
     }
-    const projectiles = createProjectiles({
-      weaponId: this.activeWeaponId,
-      level,
-      origin,
-      direction,
-      targetPoint,
-      owner: 'player',
-      dualWield: this.player.dualWield,
-      attackId: command.attackToken,
-      attackOrdinal: this.attackOrdinal,
-      sequenceIndex: command.sequenceIndex,
-      damageScale: command.damageScale,
-      release: command.release,
-      modifiers: {
-        cooldownMultiplier: this.threat.modifiers.playerCooldownMultiplier,
-        evolutionRouteId: this.weaponEvolutions[this.activeWeaponId]?.id,
-        masteryId: this.weaponMasteries?.[this.activeWeaponId]?.id
+    const attacks = [{ weaponId: this.activeWeaponId, origin, secondary: false }];
+    const secondaryId = this.secondaryWeaponId;
+    if (this.player.dualWield && secondaryId && secondaryId !== this.activeWeaponId && this.unlockedWeapons.includes(secondaryId)) {
+      attacks.push({ weaponId: secondaryId, origin: { x: origin.x, y: origin.y + 12 }, secondary: true });
+    }
+    let spearVolley = null;
+    if (this.activeWeaponId === 'prism_beam') {
+      this.spearTracks = recordSpearTrack(this.spearTracks, {
+        x1: origin.x, y1: origin.y,
+        x2: origin.x + direction.x * stats.beamLength,
+        y2: origin.y + direction.y * stats.beamLength,
+        direction
+      });
+      if (this.spearTracks.length === 3) {
+        spearVolley = this.spearTracks;
+        this.spearTracks = [];
       }
+    }
+    const projectiles = attacks.flatMap(attack => {
+      const tracks = attack.weaponId === 'prism_beam' && !attack.secondary ? spearVolley ?? [] : [null];
+      return tracks.flatMap((track, trackIndex) => createProjectiles({
+        weaponId: attack.weaponId,
+        level: this.weaponLevels[attack.weaponId] ?? level,
+        origin: track ? { x: track.x1, y: track.y1 } : attack.origin,
+        direction: track?.direction ?? direction,
+        targetPoint: track ? { x: track.x2, y: track.y2 } : targetPoint,
+        owner: 'player',
+        attackId: `${command.attackToken}${attack.secondary ? ':secondary' : ''}:${trackIndex}`,
+        attackOrdinal: this.attackOrdinal,
+        sequenceIndex: command.sequenceIndex,
+        damageScale: command.damageScale,
+        release: command.release,
+        modifiers: {
+          cooldownMultiplier: this.threat.modifiers.playerCooldownMultiplier,
+          evolutionRouteId: this.weaponEvolutions[attack.weaponId]?.id,
+          masteryId: this.weaponMasteries?.[attack.weaponId]?.id
+        }
+      }).map(projectile => {
+        if (this.supplyAltars?.length) projectile.supplyChoice = command.pressed === true;
+        if (attack.secondary) {
+          projectile.secondaryWeapon = true;
+          projectile.damage *= SECONDARY_DAMAGE_SCALE;
+          projectile.baseAttackDamage *= SECONDARY_DAMAGE_SCALE;
+        }
+        return projectile;
+      }));
     });
 
     for (const projectile of projectiles) {
@@ -1297,6 +1520,11 @@ export class GameEngine {
       this.pushPlayerProjectiles([projectile]);
     }
 
+    if (this.activeWeaponId === 'prism_beam' && !spearVolley) {
+      this.particles.text(origin.x, origin.y - 22, `时缝刻轨 ${this.spearTracks.length}/3`, '#9cf7ff');
+      this.audio?.playWeaponSpecial?.('prism_beam');
+      return;
+    }
     this.emitWeaponReleaseEffect(this.activeWeaponId, { origin, targetPoint, direction, projectiles, command });
 
     if (this.activeWeaponId === 'pulse_rifle' && this.audio?.playBurstLayer) {
@@ -1385,7 +1613,7 @@ export class GameEngine {
       const target = this.getNearestEntityTarget({
         x: summon.x + summon.width / 2,
         y: summon.y + summon.height / 2
-      });
+      }, summon.supplyChoice && this.supplyAltars?.length ? this.supplyAltars : undefined);
       if (!target) {
         continue;
       }
@@ -1401,6 +1629,7 @@ export class GameEngine {
         weaponClass: 'summon',
         damageType: 'magic',
         summonedBolt: true,
+        supplyChoice: summon.supplyChoice,
         x: summon.x + summon.width / 2,
         y: summon.y + summon.height / 2,
         width: Math.max(5, Math.floor(summon.width * 0.62)),
@@ -1414,12 +1643,18 @@ export class GameEngine {
         pierceLeft: 1,
         homingStrength: 1.8,
         homingRange: 180,
+        slowMs: summon.summonedBoltSlowMs ?? 0,
+        slowMultiplier: summon.summonedBoltSlowMs ? 0.65 : 1,
+        returns: summon.summonedBoltReturns === true,
+        hitIntervalMs: Infinity,
+        hitTimes: new Map(),
         visualType: 'spirit_bolt',
         trailType: 'spirit_tail',
         trailMaxSegments: 6,
         trail: [],
         impactVisual: 'spirit_spark',
         attackId: summon.attackId,
+        evolutionId: summon.evolutionId,
         evolutionPath: summon.evolutionPath,
         ageMs: 0
       }]);
@@ -1447,6 +1682,8 @@ export class GameEngine {
       ...terminal
     };
     if ((event.damage ?? 0) > 0) {
+      // Apply after absorption, so the flat bonus per captured shot scales too.
+      if (projectile.secondaryWeapon) event.damage *= SECONDARY_DAMAGE_SCALE;
       this.pushPlayerProjectiles([createFinisherProjectile(event)]);
     }
     this.weaponEffects?.emit({
@@ -1509,7 +1746,7 @@ export class GameEngine {
       return;
     }
 
-    this.skillReadyAt = this.worldTimeMs + 6500;
+    this.skillReadyAt = this.worldTimeMs + 6500 * this.getResonanceModifiers(this.activeWeaponId).cooldownMultiplier;
     const center = {
       x: this.player.x + this.player.width / 2,
       y: this.player.y + this.player.height / 2
@@ -1550,7 +1787,9 @@ export class GameEngine {
     while (!this.unlockedWeapons.includes(next)) {
       next = getNextWeaponId(next);
     }
+    const previous = this.activeWeaponId;
     this.activeWeaponId = next;
+    this.secondaryWeaponId = previous;
     this.progression.weaponLevel = this.weaponLevels[this.activeWeaponId];
     this.setMessage(`切换武器：${this.getWeaponDisplay().name}`, 1200);
     this.queueAction('switchWeapon');
@@ -1560,8 +1799,9 @@ export class GameEngine {
     this.time.queueActionTime(getActionTimeMs(action));
   }
 
-  fireFinalCrown() {
-    if (!this.crownSystem.fire({ player: this.player, targets: this.getCombatTargets(), projectiles: this.playerProjectiles })) return false;
+  fireFinalCrown(pressed = true) {
+    if (!this.crownSystem.fire({ player: this.player, targets: this.getCombatTargets(), projectiles: this.playerProjectiles,
+      supplyChoice: pressed && this.supplyAltars?.length > 0 })) return false;
     this.attackOrdinal++;
     this.queueAction('shoot');
     this.player.pose = 'shoot';
@@ -1583,7 +1823,8 @@ export class GameEngine {
       if (cappedPersistentTypes.has(entry.persistentType)) {
         while (this.playerProjectiles.filter((projectile) => projectile.persistentType === entry.persistentType).length >= 3) {
           const oldestIndex = this.playerProjectiles.findIndex((projectile) => projectile.persistentType === entry.persistentType);
-          this.playerProjectiles.splice(oldestIndex, 1);
+          const [oldest] = this.playerProjectiles.splice(oldestIndex, 1);
+          if (oldest.persistentType === 'singularity') this.handlePlayerProjectileExpire?.(oldest);
         }
       }
       while (this.playerProjectiles.length >= 220) {
@@ -1597,7 +1838,11 @@ export class GameEngine {
     const sizeMultiplier = this.progression.bladeSizeMultiplier ?? 1;
     const damageMultiplier = this.progression.bladeDamageMultiplier ?? 1;
     const pierceBonus = this.progression.bladePierceBonus ?? 0;
-    if (sizeMultiplier <= 1 && damageMultiplier <= 1 && pierceBonus <= 0) {
+    const resonance = this.getResonanceModifiers(projectile.weaponId ?? this.activeWeaponId);
+    const relicDamageMultiplier = getTimeRelicEffects(this.timeRelicState, this.timeRelicIds).attackDamageMultiplier ?? 1;
+    if (sizeMultiplier <= 1 && damageMultiplier <= 1 && pierceBonus <= 0
+      && resonance.damageMultiplier <= 1 && relicDamageMultiplier <= 1
+      && resonance.projectileSpeedMultiplier <= 1) {
       return projectile;
     }
 
@@ -1606,8 +1851,16 @@ export class GameEngine {
     if (Number.isFinite(projectile.radius)) {
       projectile.radius = Math.round(projectile.radius * sizeMultiplier);
     }
-    projectile.damage = Math.max(1, Math.round(projectile.damage * damageMultiplier));
+    if (damageMultiplier > 1) {
+      projectile.damage = Math.max(1, Math.round(projectile.damage * damageMultiplier));
+    }
     projectile.pierceLeft = Math.max(1, (projectile.pierceLeft ?? 1) + pierceBonus);
+    projectile.damage = Math.max(1, projectile.damage * resonance.damageMultiplier * relicDamageMultiplier);
+    projectile.vx *= resonance.projectileSpeedMultiplier;
+    projectile.vy *= resonance.projectileSpeedMultiplier;
+    if (Number.isFinite(projectile.summonedBoltSpeed)) {
+      projectile.summonedBoltSpeed *= resonance.projectileSpeedMultiplier;
+    }
     return projectile;
   }
 
@@ -1640,13 +1893,38 @@ export class GameEngine {
     this.weaponEffects.clear();
     this.weaponTriggers.clear();
     this.boss = null;
+    this.sceneAnchor = this.mode === 'normal' && this.runStage === 'campaign' && this.level % 5 === 4
+      ? { id: `anchor-${this.level}`, x: 376, y: 86, width: 48, height: 48, active: true }
+      : null;
     this.nextLevelDelayMs = 0;
+    this.spearTracks = [];
+    this.supplyAltars = this.mode === 'normal' && this.runStage === 'campaign' && isSupplyLevel(this.level)
+      ? createSupplyAltars() : [];
+    this.pendingSupplyEncounter = null;
+    this.pendingEnemyWaves = [];
+    this.roomTransitionMs = 0;
+    this.roomWave = 1;
 
     const encounter = this.quickRun ? buildQuickEncounter(this.quickRun.stage, this.quickRun.pack, this.player, this.quickRun.challenge, this.quickRun) : buildEncounter({ level: this.level, mode: this.mode });
     const chapter = getChapterForLevel(this.level);
-    this.enemies = encounter.enemies;
-    this.boss = encounter.boss;
-    this.setMessage(this.getLevelMessage(encounter, chapter), 2200);
+    let firstWave = encounter.enemies;
+    if (this.mode === 'normal' && this.runStage === 'campaign' && this.level >= 6
+      && !encounter.boss && encounter.enemies.length >= 4) {
+      const split = Math.ceil(encounter.enemies.length / 2);
+      firstWave = encounter.enemies.slice(0, split);
+      this.pendingEnemyWaves = [encounter.enemies.slice(split)];
+    }
+    if (this.supplyAltars.length) {
+      this.cancelAttack();
+      this.pendingSupplyEncounter = { ...encounter, enemies: firstWave };
+      this.enemies = [];
+      this.boss = null;
+      this.setMessage('时骸补给：射击一座祭坛，选择后继续战斗。', 3200);
+    } else {
+      this.enemies = firstWave;
+      this.boss = encounter.boss;
+      this.setMessage(this.getLevelMessage(encounter, chapter), 2200);
+    }
     this.syncMusic({ fadeMs: this.boss ? 460 : 680 });
     if (this.boss) this.audio?.playBossEnter?.();
     if (this.quickRun) this.setMessage(getQuickStageProgress(this.quickRun).hint, 2600);
@@ -1664,7 +1942,80 @@ export class GameEngine {
     this.handleGemCollection();
   }
 
+  handleSceneAnchor() {
+    const anchor = this.sceneAnchor;
+    if (!anchor?.active) return;
+    const shot = this.playerProjectiles.find(projectile => projectile.collides !== false
+      && projectileIntersectsTarget(projectile, anchor));
+    if (!shot) return;
+    anchor.active = false;
+    if (!shot.zone) this.playerProjectiles.splice(this.playerProjectiles.indexOf(shot), 1);
+    const x = anchor.x + anchor.width / 2;
+    const y = anchor.y + anchor.height / 2;
+    let erased = 0;
+    for (let index = this.enemyProjectiles.length - 1; index >= 0; index -= 1) {
+      const projectile = this.enemyProjectiles[index];
+      if (Math.hypot((projectile.x ?? 0) + (projectile.width ?? 0) / 2 - x,
+        (projectile.y ?? 0) + (projectile.height ?? 0) / 2 - y) > 170) continue;
+      projectile.removed = true;
+      this.hostileAttackDirector.onEntityRemoved(projectile, 'time-anchor');
+      this.enemyProjectiles.splice(index, 1);
+      erased += 1;
+    }
+    this.afterglow.remainingMs = Math.min(this.afterglowCapacityMs, this.afterglow.remainingMs + 180);
+    this.particles.shockwave?.(x, y, '#5ee7ff', { radius: 170, lifeMs: 520, width: 5 });
+    this.particles.text(x, y - 32, `静滞锚点 · 消弹 ${erased}`, '#9cf7ff');
+    this.setMessage(`静滞锚点释放：消除 ${erased} 枚近处敌弹，恢复 180ms 余辉。`, 1800);
+    this.audio?.playWeaponSpecial?.('prism_beam');
+  }
+
+  handleSupplyAltars() {
+    if (!this.supplyAltars?.length) return;
+    let selected = null;
+    let shot = null;
+    for (const altar of this.supplyAltars) {
+      shot = this.playerProjectiles.find(projectile => projectile.collides !== false
+        && projectile.supplyChoice === true && !projectile.hiddenProjectile
+        && projectileIntersectsTarget(projectile, altar));
+      if (shot) { selected = altar; break; }
+    }
+    if (!selected) return;
+    const result = applySupplyOffer(selected, this);
+    if (!result) return;
+    if (result.afterglowCapacityMs) {
+      this.supplyAfterglowBonusMs += 60;
+      this.afterglowCapacityMs = result.afterglowCapacityMs;
+    }
+    this.supplyAltars = [];
+    if (!shot.zone) this.playerProjectiles.splice(this.playerProjectiles.indexOf(shot), 1);
+    const encounter = this.pendingSupplyEncounter;
+    this.pendingSupplyEncounter = null;
+    if (encounter) {
+      this.enemies = encounter.enemies;
+      this.boss = encounter.boss;
+      this.syncMusic({ fadeMs: 460 });
+    }
+    this.particles.text(this.player.x, this.player.y - 28, selected.name, selected.color);
+    this.setMessage(`${result.message} 敌袭开始。`, 2200);
+    this.audio?.playWeaponSpecial?.('prism_beam');
+  }
+
+  handleSingularityAbsorption() {
+    const absorbed = absorbIntoSingularities(this.playerProjectiles, this.enemyProjectiles);
+    if (!absorbed.length) return;
+    for (const entity of absorbed) {
+      this.hostileAttackDirector.onEntityRemoved(entity, 'singularity');
+      const index = this.enemyProjectiles.indexOf(entity);
+      if (index >= 0) this.enemyProjectiles.splice(index, 1);
+      this.particles.burst(entity.x, entity.y, '#d69cff', 3, { size: 2, lifeMs: 180 });
+    }
+    this.audio?.playWeaponSpecial?.('singularity_lotus');
+  }
+
   handlePlayerProjectiles() {
+    this.handleSupplyAltars();
+    this.handleSceneAnchor();
+    this.handleSingularityAbsorption();
     const parry = resolveProjectileParries({
       playerProjectiles: this.playerProjectiles,
       enemyProjectiles: this.enemyProjectiles,
@@ -1698,6 +2049,14 @@ export class GameEngine {
       onImpactEffect: (effect) => this.renderImpactEffect(effect),
       onHostileAttachmentDestroyed: (entity) => this.hostileAttackDirector.onEntityRemoved(entity),
       onWeaponHit: ({ projectile, target, damage }) => {
+        if (projectile.cooldownRefundMs) {
+          this.nullstormHitStreak = (this.nullstormHitStreak ?? 0) + 1;
+          if (this.nullstormHitStreak >= 3) {
+            this.lastShotAt -= projectile.cooldownRefundMs;
+            this.nullstormHitStreak = 0;
+            this.particles.text(target.x, target.y - 12, '零点回授', '#d9e2f1');
+          }
+        }
         this.weaponTriggers?.recordHit({ projectile, target, nowMs: this.worldTimeMs });
         this.hostileAttackDirector.recordSourceHit({
           source: target,
@@ -1878,7 +2237,11 @@ export class GameEngine {
       nowMs: this.worldTimeMs,
       onHostileRemoved: (entity) => this.hostileAttackDirector.onEntityRemoved(entity),
       onDamage: (_player, damageOutcome, source) => {
-        this.particles.burst(this.player.x, this.player.y, '#ff3d5a', 16);
+        const x = this.player.x + this.player.width / 2;
+        const y = this.player.y + this.player.height / 2;
+        this.particles.burst(x, y, '#ff3d5a', 16);
+        this.particles.text(x, y - 12, `-${Math.round(source.entity.damage)}`, '#ffb0bd');
+        this.particles.shockwave(x, y, '#ff5d78', { radius: 52, startRadius: 14, lifeMs: 280, width: 4 });
         this.audio?.playPlayerHit?.();
         if (damageOutcome.result === 'dead') {
           this.deathFeedback ??= describeDeath(source);
@@ -1993,6 +2356,13 @@ export class GameEngine {
     if (deathVisual) (this.deathVisuals ??= []).push(deathVisual);
 
     this.emitCorrosiveMist(enemy);
+    if (projectile?.killBloom) {
+      this.pushPlayerProjectiles([createFinisherProjectile({
+        kind: 'razor_bloom', weaponId: 'basic_knife', attackId: `${projectile.attackId}:bloom`,
+        x: enemy.x + enemy.width / 2, y: enemy.y + enemy.height / 2,
+        damage: Math.max(1, projectile.baseAttackDamage * 0.45), radius: 64, color: '#7dff9b'
+      })]);
+    }
     this.score += enemy.rank === 'elite' ? 50 : enemy.rank === 'support' ? 35 : 20;
     this.particles.burst(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, enemy.color, enemy.rank === 'elite' ? 18 : 10);
     this.particles.shatter?.(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, enemy.color, enemy.rank === 'elite' ? 28 : 16,
@@ -2132,6 +2502,9 @@ export class GameEngine {
       }
       this.catalysts.push('speed_core', 'precision_core', 'magnet_core');
     }
+    if (!boss.hiddenTrial && this.mode !== 'quick' && this.timeRelicIds.length < TIME_RELIC_LIMIT) {
+      this.pendingTimeRelicReward = true;
+    }
     this.boss = null;
     this.setMessage(boss.hiddenTrial
       ? `${boss.name}：这一次，下一步不再由镜像决定。`
@@ -2189,6 +2562,9 @@ export class GameEngine {
     });
     const wasUnlocked = this.unlockedWeapons.includes(weaponId);
     const result = applyWeaponGemPickup(this, weaponId);
+    if (result.previousWeaponId && result.previousWeaponId !== weaponId) {
+      this.secondaryWeaponId = result.previousWeaponId;
+    }
     this.cancelAttack();
     const profile = this.getPersistentProfile();
 
@@ -2332,6 +2708,25 @@ export class GameEngine {
     if ((this.state && this.state !== 'playing') || this.enemies.length > 0 || this.boss) {
       return;
     }
+    if (this.supplyAltars?.length || this.pendingSupplyEncounter) return;
+    if (this.pendingEnemyWaves?.length) {
+      if (this.roomTransitionMs === 0) {
+        this.roomTransitionMs = 700;
+        this.hostileAttackDirector.clear({ sources: [], projectiles: this.enemyProjectiles, reason: 'room-clear' });
+        this.enemyProjectiles = [];
+        this.afterglow.remainingMs = Math.min(this.afterglowCapacityMs, this.afterglow.remainingMs + 90);
+        this.audio?.playClear?.(false);
+        this.setMessage(`第 ${this.roomWave} 波清空 · 余辉恢复 90ms，下一波正在接入。`, 900);
+      }
+      this.roomTransitionMs -= deltaMs;
+      if (this.roomTransitionMs <= 0) {
+        this.enemies = this.pendingEnemyWaves.shift();
+        this.roomWave += 1;
+        this.roomTransitionMs = 0;
+        this.setMessage(`第 ${this.roomWave} 波：敌群改变了攻击组合。`, 1300);
+      }
+      return;
+    }
 
     if (this.quickRun) {
       if (tutorialBlocksCombat(this.tutorial) || this.quickRun.awaitingChoice) return;
@@ -2355,12 +2750,21 @@ export class GameEngine {
         this.syncQuickPlayTime();
         this.input.releaseAll?.();
         this.audio?.playClear?.(false);
-        this.ui.showQuickChoice?.(true, QUICK_UPGRADES, this.quickRun.stage);
+        if (this.quickRun.stage === 1 && !this.quickRun.relicRewarded) {
+          this.quickRun.relicRewarded = true;
+          this.openTimeRelicDraft();
+        } else {
+          this.ui.showQuickChoice?.(true, QUICK_UPGRADES, this.quickRun.stage);
+        }
       }
       return;
     }
 
     if (this.firstUpgradeGuideOpen) return;
+    if (this.pendingTimeRelicReward) {
+      this.pendingTimeRelicReward = false;
+      if (this.openTimeRelicDraft()) return;
+    }
     if (this.level === 1 && !this.firstUpgradeGuideShown) {
       this.firstUpgradeGuideShown = true;
       this.firstUpgradeGuideOpen = true;
@@ -2391,9 +2795,15 @@ export class GameEngine {
     const campaignFinalClear = this.mode === 'normal'
       && this.runStage === 'campaign'
       && this.level >= CAMPAIGN_FINAL_LEVEL;
+    const chapterClear = this.mode === 'normal' && this.runStage === 'campaign'
+      && this.level % 5 === 0 && !campaignFinalClear;
     const hiddenTrialClear = this.runStage === 'hidden_trial';
     if (this.nextLevelDelayMs === 0) {
-      this.nextLevelDelayMs = campaignFinalClear ? 2600 : hiddenTrialClear ? 1900 : this.mode === 'survival' ? 2400 : 1600;
+      this.nextLevelDelayMs = campaignFinalClear ? 2600 : chapterClear ? 2400 : hiddenTrialClear ? 1900 : this.mode === 'survival' ? 2400 : 1600;
+      if (chapterClear) {
+        this.player.health = Math.min(this.player.maxHealth, this.player.health + this.player.maxHealth * 0.12);
+        this.progression.health = this.player.health;
+      }
       const centerX = this.player.x + this.player.width / 2;
       const centerY = this.player.y + this.player.height / 2;
       const clearColor = this.getTheme().grid ?? '#5ee7ff';
@@ -2403,9 +2813,11 @@ export class GameEngine {
       this.audio?.playClear?.(false);
       this.setMessage(campaignFinalClear
         ? '零点王座停止运算。时间正在重新接入世界。'
-        : hiddenTrialClear
-          ? `隐藏试炼 ${this.hiddenTrialRun?.stage ?? 1}/${HIDDEN_TRIAL_STAGE_COUNT} 已突破。`
-          : '区域清理完成，下一波准备中。', 1400);
+        : chapterClear
+          ? `${this.getChapter().name} 收束：锚点稳定，恢复 12% 生命。下一片生态正在接入。`
+          : hiddenTrialClear
+            ? `隐藏试炼 ${this.hiddenTrialRun?.stage ?? 1}/${HIDDEN_TRIAL_STAGE_COUNT} 已突破。`
+            : '区域清理完成，下一波准备中。', chapterClear ? 2200 : 1400);
     }
 
     this.nextLevelDelayMs -= deltaMs;
@@ -2824,9 +3236,6 @@ export class GameEngine {
   }
 
   getUpgradeSuccessFeedback(upgradeId, upgrade) {
-    if (upgradeId === 'bulletSize') {
-      return `${upgrade.label} 已升级：${upgrade.currentValue} → ${upgrade.nextValue}。`;
-    }
     return `${upgrade.label} 已升级：${upgrade.currentValue} → ${upgrade.nextValue}。`;
   }
 
@@ -2850,15 +3259,17 @@ export class GameEngine {
     ];
   }
 
-  getNearestEntityTarget(origin) {
-    return this.getCombatTargets()
-      .sort((a, b) => distance(origin, {
-        x: a.x + a.width / 2,
-        y: a.y + a.height / 2
-      }) - distance(origin, {
-        x: b.x + b.width / 2,
-        y: b.y + b.height / 2
-      }))[0] ?? null;
+  getNearestEntityTarget(origin, targets = this.getCombatTargets()) {
+    let nearest = null;
+    let shortest = Infinity;
+    for (const target of targets) {
+      const range = Math.hypot(target.x + target.width / 2 - origin.x, target.y + target.height / 2 - origin.y);
+      if (range < shortest) {
+        nearest = target;
+        shortest = range;
+      }
+    }
+    return nearest;
   }
 
   cleanupDefeatedByStatus() {
@@ -3004,7 +3415,10 @@ export class GameEngine {
     };
   }
 
-  getArmoryState() {
+  getArmoryState(cacheMs = 0) {
+    const now = cacheMs > 0 ? this.nowMonotonic() : 0;
+    if (this.armoryStateCache && now >= this.armoryStateCacheAt
+      && now - this.armoryStateCacheAt < cacheMs) return this.armoryStateCache;
     const weapons = WEAPON_ORDER.map((weaponId) => {
       const weapon = WEAPONS[weaponId];
       const unlocked = this.unlockedWeapons.includes(weaponId);
@@ -3055,13 +3469,14 @@ export class GameEngine {
     });
 
     const activeWeapon = weapons.find((weapon) => weapon.active);
-    return {
+    const state = {
       totalCount: weapons.length,
       unlockedCount: weapons.filter((weapon) => weapon.unlocked).length,
       relics: this.gems.relic ?? 0,
       perfectDodges: this.perfectDodges,
       buildHeat: this.buildHeat ?? 0,
       buildHighlights: [...(this.buildHighlights ?? [])],
+      buildShareCode: this.getBuildShareCode(),
       longTerm: this.getLongTermState(),
       rift: getRiftView(this.hiddenRift, this.gems.relic ?? 0),
       discoveries: [...(this.hiddenDiscoveries ?? [])],
@@ -3075,6 +3490,11 @@ export class GameEngine {
         savedEntries: this.getLeaderboardEntries()
       })
     };
+    if (cacheMs > 0) {
+      this.armoryStateCache = state;
+      this.armoryStateCacheAt = now;
+    }
+    return state;
   }
 
   recordRunResult() {
@@ -3427,10 +3847,23 @@ export class GameEngine {
       combo: this.combo,
       threat: this.threat,
       time: this.timeState,
+      afterglow: {
+        remainingMs: this.afterglow.remainingMs,
+        capacityMs: this.afterglowCapacityMs,
+        active: this.afterglowActive
+      },
+      timeRelics: this.timeRelicIds.map((id) => TIME_RELICS.find((relic) => relic.id === id)),
+      timeRelicState: {
+        stillnessChargeMs: this.timeRelicState.stillnessChargeMs,
+        attackHeatMs: this.timeRelicState.attackHeatMs
+      },
       worldTimeMs: this.worldTimeMs,
       playerProjectiles: this.playerProjectiles,
       enemyProjectiles: this.enemyProjectiles,
       enemies: this.enemies,
+      sceneAnchor: this.sceneAnchor,
+      supplyAltars: this.supplyAltars,
+      spearTracks: this.spearTracks,
       gemsOnMap: this.gemsOnMap.map((gem) => gem.type === 'weapon'
         ? {
             ...gem,
@@ -3449,7 +3882,9 @@ export class GameEngine {
       rings: this.particles.rings,
       weaponEffects: this.weaponEffects.snapshot(),
       impact: { ...this.screenImpact },
-      armory: (options.includeArmory || this.armoryOpen) ? this.getArmoryState() : null,
+      armory: (options.includeArmory || this.armoryOpen)
+        ? this.getArmoryState(options.armoryCacheMs ?? 0)
+        : null,
       presentation: {
         ...this.visualSettings,
         settingsSaved: !this.visualSettingsSaveFailed,
@@ -3468,6 +3903,48 @@ export class GameEngine {
       messagePriorityMs: this.messagePriorityMs
     };
   }
+}
+
+// Diagnostic helpers stay available to source tests without shipping dead production API.
+if (import.meta.env?.DEV !== false) {
+  GameEngine.prototype.getCampaignCheckpoint = function () {
+    if (this.mode !== 'normal' || this.runStage !== 'campaign' || this.state !== 'playing') return null;
+    return normalizeCampaignCheckpoint(this.campaignCheckpoint);
+  };
+  GameEngine.prototype.tryShoot = function () {
+    if (this.testModes?.crown) return this.fireFinalCrown();
+    const stats = this.getActiveWeaponStats();
+    const shotClockMs = this.fireClockMs ?? this.worldTimeMs;
+    if (shotClockMs - this.lastShotAt < stats.cooldownMs) return;
+    this.releaseAttack({
+      type: 'fire', startsCycle: true, endsCycle: true, pressed: true,
+      attackToken: `${this.activeWeaponId}:${shotClockMs}`, sequenceIndex: 0,
+      damageScale: stats.effectProfile.baseDamageScale ?? 1,
+      release: {
+        projectileCount: stats.effectProfile.projectileCount ?? stats.projectileCount,
+        chargeRatio: 0, finisherDamageScale: 0
+      }
+    }, stats);
+  };
+}
+
+function validateSharedBuildForGame(build) {
+  if (!WEAPONS[build.weaponId]) throw new Error('构筑包含未知武器');
+  if (build.secondaryWeaponId && !WEAPONS[build.secondaryWeaponId]) throw new Error('构筑包含未知副武器');
+  const evolution = WEAPONS[build.weaponId].evolutions.find((route) => route.id === build.evolutionId);
+  if (build.evolutionId && !evolution) throw new Error('武器进化路线不匹配');
+  if (build.specializationId && (!evolution || !WEAPON_MASTERIES.some((mastery) => mastery.id === build.specializationId))) {
+    throw new Error('武器专精与进化路线不匹配');
+  }
+  for (const [id, level] of Object.entries(build.upgrades)) {
+    if (!REGULAR_UPGRADE_IDS.includes(id) || !Number.isInteger(level) || level < 1 || level > UPGRADE_DEFINITIONS[id].maxLevel) {
+      throw new Error('构筑包含未知或越级强化');
+    }
+  }
+  if (build.timeRelics.length > TIME_RELIC_LIMIT || build.timeRelics.some((id) => !TIME_RELICS.some((relic) => relic.id === id))) {
+    throw new Error('构筑包含未知或过多时间遗物');
+  }
+  return build;
 }
 
 function settleLeaderboardResultTicket(result, request, ticket) {
@@ -3627,27 +4104,25 @@ function getFixedWeaponPreview(weaponId, level, progression, modifiers = {}) {
   };
 }
 
+const ROUTE_DELTAS = [['伤害', 'damage', true], ['弹数', 'projectileCount', true],
+  ['冷却', 'cooldownMs', false, 'ms'], ['穿透', 'pierce', true], ['爆炸半径', 'blastRadius', true]];
+const MASTERY_DELTAS = [ROUTE_DELTAS[0], ROUTE_DELTAS[2], ROUTE_DELTAS[3], ROUTE_DELTAS[4]];
+
+function buildTradeoff(baseline, modified, rows, stablePro, stableCon, addReturn = false) {
+  const pros = [], cons = [];
+  for (const [label, key, higher, suffix] of rows) {
+    addDeltaLine(pros, cons, label, modified[key] - baseline[key], higher, suffix);
+  }
+  if (addReturn) pros.push('回旋弹道');
+  const gains = pros.length ? pros : [stablePro], costs = cons.length ? cons : [stableCon];
+  return { pros: gains, cons: costs, summary: `收益：${gains.join('，')} / 代价：${costs.join('，')}` };
+}
+
 function describeRouteTradeoff(weaponId, routeId) {
   const baseline = getWeaponStats(weaponId, 5);
   const routed = getWeaponStats(weaponId, 5, { evolutionRouteId: routeId });
-  const pros = [];
-  const cons = [];
-
-  addDeltaLine(pros, cons, '伤害', routed.damage - baseline.damage, true);
-  addDeltaLine(pros, cons, '弹数', routed.projectileCount - baseline.projectileCount, true);
-  addDeltaLine(pros, cons, '冷却', routed.cooldownMs - baseline.cooldownMs, false, 'ms');
-  addDeltaLine(pros, cons, '穿透', routed.pierce - baseline.pierce, true);
-  addDeltaLine(pros, cons, '爆炸半径', routed.blastRadius - baseline.blastRadius, true);
-
-  if (routed.returns && !baseline.returns) {
-    pros.push('回旋弹道');
-  }
-
-  return {
-    pros: pros.length ? pros : ['形态特性稳定'],
-    cons: cons.length ? cons : ['无明显数值代价'],
-    summary: `收益：${(pros.length ? pros : ['形态特性稳定']).join('，')} / 代价：${(cons.length ? cons : ['无明显数值代价']).join('，')}`
-  };
+  return buildTradeoff(baseline, routed, ROUTE_DELTAS, '形态特性稳定', '无明显数值代价',
+    routed.returns && !baseline.returns);
 }
 
 function describeMasteryTradeoff(weaponId, routeId, masteryId) {
@@ -3658,22 +4133,9 @@ function describeMasteryTradeoff(weaponId, routeId, masteryId) {
       summary: '先在 Lv.5 选择进化路线，再锁定最终专精。'
     };
   }
-
   const baseline = getWeaponStats(weaponId, 5, { evolutionRouteId: routeId });
   const mastered = getWeaponStats(weaponId, 5, { evolutionRouteId: routeId, masteryId });
-  const pros = [];
-  const cons = [];
-
-  addDeltaLine(pros, cons, '伤害', mastered.damage - baseline.damage, true);
-  addDeltaLine(pros, cons, '冷却', mastered.cooldownMs - baseline.cooldownMs, false, 'ms');
-  addDeltaLine(pros, cons, '穿透', mastered.pierce - baseline.pierce, true);
-  addDeltaLine(pros, cons, '爆炸半径', mastered.blastRadius - baseline.blastRadius, true);
-
-  return {
-    pros: pros.length ? pros : ['循环稳定'],
-    cons: cons.length ? cons : ['路线锁定'],
-    summary: `收益：${(pros.length ? pros : ['循环稳定']).join('，')} / 代价：${(cons.length ? cons : ['路线锁定']).join('，')}`
-  };
+  return buildTradeoff(baseline, mastered, MASTERY_DELTAS, '循环稳定', '路线锁定');
 }
 
 function addDeltaLine(pros, cons, label, delta, higherIsBetter, suffix = '') {

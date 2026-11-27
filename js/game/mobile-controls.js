@@ -83,6 +83,19 @@ export class MobileControls {
       const hidden = state.availableCodes ? !state.availableCodes.includes(button.dataset.inputCode) : false;
       if (button.hidden !== hidden) button.hidden = hidden;
       if (button.disabled !== (!enabled || hidden)) button.disabled = !enabled || hidden;
+      if (button.dataset.inputCode === 'KeyR') {
+        const label = state.skillReady === false
+          ? `技能 ${Math.ceil((state.skillCooldownMs ?? 0) / 1000)}s`
+          : '技能 就绪';
+        if (button.textContent !== label) button.textContent = label;
+      }
+      if (button.dataset.inputCode === 'KeyE') {
+        const active = state.dualWieldActive === true;
+        const label = active ? `双持 ${Math.ceil((state.dualWieldMs ?? 0) / 1000)}s` : '双持';
+        if (button.textContent !== label) button.textContent = label;
+        const pressed = String(active);
+        if (button.getAttribute?.('aria-pressed') !== pressed) button.setAttribute?.('aria-pressed', pressed);
+      }
     }
   }
 

@@ -38,14 +38,19 @@ export class BattlefieldBackgroundRenderer {
     return this.images.get(scene.asset);
   }
 
+  isReady(level) {
+    const image = this.preload(level);
+    return !image || image.complete;
+  }
+
   draw(ctx, state, width, height) {
     const scene = getBattlefieldBackground(state.level);
     if (!scene) return false;
 
     const image = this.preload(state.level);
     this.preload(state.nextSceneLevel ?? state.level + 1);
-    if (image?.complete && image.naturalWidth > 0) ctx.drawImage(image, 0, 0, width, height);
-    else drawLoadingFallback(ctx, width, height, scene);
+    if (!image?.complete || image.naturalWidth <= 0) return false;
+    ctx.drawImage(image, 0, 0, width, height);
 
     const backgroundTime = state.presentation?.reduceBackgroundMotion ? 0 : state.worldTimeMs;
     const animation = getBackgroundAnimation(scene, backgroundTime, state.boss?.phase);
@@ -89,18 +94,6 @@ function drawHiddenTrialField(ctx, state, width, height) {
   ctx.strokeStyle = '#f7fbff';
   ctx.strokeRect(12 + stage * 3, 12 + stage * 3, width - 24 - stage * 6, height - 24 - stage * 6);
   ctx.restore();
-}
-
-function drawLoadingFallback(ctx, width, height, scene) {
-  const p = scene.palette;
-  ctx.fillStyle = p.dark;
-  ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = p.base;
-  for (let y = 0; y < height; y += 24) {
-    for (let x = (y / 24) % 2 === 0 ? 0 : 24; x < width; x += 48) ctx.fillRect(x, y, 24, 24);
-  }
-  ctx.fillStyle = p.quiet;
-  ctx.fillRect(0, height * 0.42, width, height * 0.16);
 }
 
 function drawEdgePulse(ctx, scene, animation, width, height) {

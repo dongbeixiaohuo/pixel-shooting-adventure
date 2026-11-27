@@ -10,7 +10,7 @@ export function makeQuickEngine(options = {}) {
   const ui = Object.fromEntries([
     'showMenu', 'showGameOver', 'showPause', 'showUpgrade', 'showArmory', 'showFinale',
     'updateHud', 'updateDiagnostics', 'showDiagnostics', 'updateUpgradeOptions',
-    'showQuickChoice', 'updateQuickBest', 'updateTutorial', 'focusGameplay'
+    'showQuickChoice', 'showTimeRelicChoice', 'updateQuickBest', 'updateTutorial', 'focusGameplay'
   ].map((name) => [name, (...args) => { ui.last[name] = args; }]));
   ui.last = {};
   const engine = new GameEngine({ width: 800, height: 600, getContext: () => ({}) }, ui, {

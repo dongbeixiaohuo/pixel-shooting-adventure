@@ -36,6 +36,35 @@ test('campaign checkpoint retains the level entrance, not later damage, loot or 
   assert.ok(serialized.length < 32768);
 });
 
+test('campaign checkpoints restore selected time relics and remaining afterglow with legacy defaults', () => {
+  const original = makeQuickEngine().engine;
+  enterSecondLevel(original);
+  original.timeRelicIds = ['path_fold', 'afterglow_cell'];
+  original.afterglow.remainingMs = 123;
+  original.unlockedWeapons.push('combat_knife');
+  original.secondaryWeaponId = 'combat_knife';
+  original.spawnLevel();
+  const point = original.getCampaignCheckpoint();
+  assert.deepEqual(point.timeRelicIds, ['path_fold', 'afterglow_cell']);
+  assert.equal(point.afterglowMs, 123);
+  assert.equal(point.secondaryWeaponId, 'combat_knife');
+
+  const restored = makeQuickEngine().engine;
+  assert.equal(restored.resumeCampaignCheckpoint(point), true);
+  assert.deepEqual(restored.timeRelicIds, ['path_fold', 'afterglow_cell']);
+  assert.equal(restored.afterglow.remainingMs, 123);
+  assert.equal(restored.secondaryWeaponId, 'combat_knife');
+
+  delete point.timeRelicIds;
+  delete point.afterglowMs;
+  delete point.secondaryWeaponId;
+  const legacy = normalizeCampaignCheckpoint(point);
+  assert.deepEqual(legacy.timeRelicIds, []);
+  assert.equal(legacy.afterglowMs, 360);
+  point.timeRelicIds = ['not_a_relic'];
+  assert.equal(normalizeCampaignCheckpoint(point), null);
+});
+
 test('a freshly constructed engine can restore a checkpoint without any ranked ticket or result', async () => {
   const original = makeQuickEngine().engine;
   enterSecondLevel(original);
@@ -258,15 +287,23 @@ test('all 55 real campaign entrance transitions stay serializable as regular upg
     assert.ok(point, `level ${level} entrance must remain valid`);
     assert.deepEqual(normalizeCampaignCheckpoint(JSON.stringify(point)), point);
     if (level === 55) break;
-    // Exercise the actual clear/upgrade transition; enemy deaths and currency are a fixture, not a playthrough.
     engine.gems = { normal: 1000, ultimate: 1000, advanced: 1000, shield: 1000, relic: 0 };
     if (engine.upgradeDraftCharges > 0 && engine.upgradeDraft.length) engine.performUpgrade(engine.upgradeDraft[0]);
-    engine.enemies = [];
-    engine.boss = null;
-    engine.advanceLevelIfClear(3000);
-    if (engine.firstUpgradeGuideOpen) {
-      engine.performUpgrade('speed');
-      engine.closeUpgrade();
+    if (engine.supplyAltars.length) {
+      const altar = engine.supplyAltars[1];
+      engine.playerProjectiles.push({ supplyChoice: true, x: altar.x + 20, y: altar.y + 20, width: 6, height: 6,
+        damage: 1, pierceLeft: 1, hitTimes: new Map() });
+      engine.handlePlayerProjectiles();
+    }
+    // Enemy deaths and currency are fixtures; altar choices and wave transitions still use the real flow.
+    for (let room = 0; room < 3 && engine.level === level; room += 1) {
+      engine.enemies = [];
+      engine.boss = null;
+      engine.advanceLevelIfClear(3000);
+      if (engine.firstUpgradeGuideOpen) {
+        engine.performUpgrade('speed');
+        engine.closeUpgrade();
+      }
     }
   }
   assert.ok(Object.values(engine.getCampaignCheckpoint().upgradeLevels).every((level) => level === 4));

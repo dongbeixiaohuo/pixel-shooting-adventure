@@ -1,6 +1,10 @@
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TYPES = new Set(['visit', 'active_day', 'ready', 'first_input', 'run_start', 'run_minute', 'run_end', 'restart', 'feedback', 'rate_limit', 'test_visit']);
+const RUN_RULE_VERSIONS = new Map([
+  ['quick', ['quick-v1']], ['daily', ['daily-v1', 'daily-v2']],
+  ['normal', ['ranked-v2']], ['survival', ['ranked-v2']], ['resumed', ['campaign-resume-v1']]
+]);
 const keys = (value) => Object.keys(value).sort().join(',');
 const fail = (message = 'Invalid experience data') => { const error = new Error(message); error.statusCode = 400; throw error; };
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -30,7 +34,8 @@ function validateData(type, data, eventDay) {
     case 'ready': case 'first_input':
       if (!exact(data, ['ms']) || !int(data.ms, 0, 28800000)) fail(); return;
     case 'run_start':
-      if (!exact(data, ['runId', 'mode', 'ruleVersion']) || !uuid(data.runId) || !['quick', 'daily', 'normal', 'survival', 'resumed'].includes(data.mode) || ({ quick: 'quick-v1', daily: 'daily-v1', normal: 'ranked-v2', survival: 'ranked-v2', resumed: 'campaign-resume-v1' })[data.mode] !== data.ruleVersion) fail();
+      if (!exact(data, ['runId', 'mode', 'ruleVersion']) || !uuid(data.runId)
+        || !RUN_RULE_VERSIONS.get(data.mode)?.includes(data.ruleVersion)) fail();
       return;
     case 'run_minute': if (!exact(data, ['runId']) || !uuid(data.runId)) fail(); return;
     case 'run_end': if (!exact(data, ['runId', 'outcome', 'stage']) || !uuid(data.runId) || !['victory', 'death', 'quit'].includes(data.outcome) || !int(data.stage, 0, 999)) fail(); return;

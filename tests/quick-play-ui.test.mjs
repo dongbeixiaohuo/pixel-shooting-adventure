@@ -276,6 +276,28 @@ test('binding unlocks the entry without overriding an unsupported daily challeng
   assert.deepEqual(started, ['quick', '匿名猎手']);
 });
 
+test('build sharing previews an exact code, exports the armory build and requires revalidation after edits', (t) => {
+  const { ui, elements } = mountUi(t);
+  const started = [];
+  ui.bind({
+    previewBuildShare: (code) => code === 'PRISM2.valid' ? { ok: true, label: '镜刑刃 · 非排名试玩' } : { ok: false, error: '坏校验' },
+    startImportedBuild: (code) => started.push(code)
+  });
+  elements.get('buildShareInput').value = 'PRISM2.valid';
+  elements.get('previewBuildShareBtn').handlers.get('click')();
+  assert.equal(elements.get('startImportedBuildBtn').disabled, false);
+  assert.match(elements.get('buildShareStatus').textContent, /非排名试玩/);
+  elements.get('startImportedBuildBtn').handlers.get('click')();
+  assert.deepEqual(started, ['PRISM2.valid']);
+  elements.get('buildShareInput').handlers.get('input')();
+  assert.equal(elements.get('startImportedBuildBtn').disabled, true);
+
+  const { engine } = makeQuickEngine();
+  engine.timeRelicIds = ['path_fold'];
+  ui.updateArmory(engine.getArmoryState());
+  assert.match(elements.get('armoryBuildShareCode').value, /^PRISM2\./);
+});
+
 test('entering play pauses the start-screen demo and does not resume it on return', (t) => {
   const { ui, elements } = mountUi(t);
   let pauses = 0;
@@ -285,6 +307,19 @@ test('entering play pauses the start-screen demo and does not resume it on retur
   assert.equal(pauses, 1);
   ui.showMenu(true);
   assert.equal(pauses, 1);
+});
+
+test('time relic dialog renders authored choices and submits the selected id', (t) => {
+  const { ui, elements } = mountUi(t);
+  const selected = [];
+  ui.bind({ chooseTimeRelic: (id) => selected.push(id) });
+  ui.showTimeRelicChoice(true, [{ id: 'stillness_charge', name: '静观电容', school: '停驻爆发', description: '停住蓄力。' }], 0);
+  assert.match(elements.get('timeRelicChoices').innerHTML, /静观电容/);
+  assert.match(elements.get('timeRelicChoiceStatus').textContent, /0\/4/);
+  elements.get('timeRelicChoices').handlers.get('click')({
+    target: { closest: () => ({ dataset: { timeRelic: 'stillness_charge' } }) }
+  });
+  assert.deepEqual(selected, ['stillness_charge']);
 });
 
 test('failed demo media gives a non-blocking fallback and a later successful load clears it', (t) => {
@@ -335,10 +370,10 @@ test('menu and pause expose the same optional one-hand setting and explain tutor
 test('a daily link opens a dated secondary entry, while an unsupported link disables only that challenge', (t) => {
   const { ui, elements } = mountUi(t);
   assert.equal(typeof ui.updateDailyChallenge, 'function');
-  const entry = getDailyChallengeEntry('https://game.example/?daily=2026-09-06&rules=daily-v1');
+  const entry = getDailyChallengeEntry('https://game.example/?daily=2026-09-06&rules=daily-v2');
   ui.updateDailyChallenge(entry);
   assert.equal(elements.get('dailyChallengeEntry').open, true);
-  assert.match(elements.get('dailyChallengeLabel').textContent, /2026-09-06.*daily-v1/);
+  assert.match(elements.get('dailyChallengeLabel').textContent, /2026-09-06.*daily-v2/);
   assert.equal(elements.get('startDailyBtn').disabled, false);
   let name;
   ui.bind({ startDaily: (value) => { name = value; } });
@@ -353,7 +388,7 @@ test('a daily link opens a dated secondary entry, while an unsupported link disa
 
 test('daily menu distinguishes no result, a saved zero, and unavailable storage without disabling play', (t) => {
   const { ui, elements } = mountUi(t);
-  const entry = getDailyChallengeEntry('https://game.example/?daily=2026-09-06&rules=daily-v1');
+  const entry = getDailyChallengeEntry('https://game.example/?daily=2026-09-06&rules=daily-v2');
   const best = elements.get('dailyBest');
   assert.ok(best, 'daily entry has its own record, separate from quick best');
   ui.updateDailyChallenge({ ...entry, best: { record: null, available: true } });
@@ -372,14 +407,14 @@ test('daily menu distinguishes no result, a saved zero, and unavailable storage 
 test('daily HUD and result identify the date, preserve direct retry and clear share fields for a normal result', (t) => {
   const { engine } = makeQuickEngine();
   const { ui, elements } = mountUi(t);
-  const challenge = { day: '2026-09-06', ruleVersion: 'daily-v1' };
+  const challenge = { day: '2026-09-06', ruleVersion: 'daily-v2' };
   engine.start('quick', undefined, { dailyChallenge: challenge });
   ui.updateHud(engine.getSnapshot());
   assert.match(ui.refs.quickProgress.textContent, /每日.*09-06/);
   ui.showGameOver(true, '挑战结束', '休息一下', { challenge });
   assert.ok(elements.get('resultChallengePanel'), 'challenge result includes an optional share action');
   assert.equal(elements.get('resultChallengePanel').hidden, false);
-  assert.match(elements.get('resultChallengeLabel').textContent, /2026-09-06.*daily-v1/);
+  assert.match(elements.get('resultChallengeLabel').textContent, /2026-09-06.*daily-v2/);
   assert.equal(elements.get('gameOverRestartBtn').textContent, '重试同一挑战');
   ui.showGameOver(true, '普通短局结束');
   assert.equal(elements.get('resultChallengePanel').hidden, true);
@@ -389,7 +424,7 @@ test('daily HUD and result identify the date, preserve direct retry and clear sh
 test('share failure exposes a selectable link; a late clipboard response cannot overwrite a new run', async (t) => {
   const { ui, elements } = mountUi(t);
   assert.ok(elements.get('copyDailyLinkBtn'), 'there is an explicit share button, never automatic clipboard writes');
-  const url = 'https://game.example/?daily=2026-09-06&rules=daily-v1';
+  const url = 'https://game.example/?daily=2026-09-06&rules=daily-v2';
   let complete;
   ui.bind({ shareDaily: () => Promise.resolve({ url, copied: false }) });
   await elements.get('copyDailyLinkBtn').handlers.get('click')();

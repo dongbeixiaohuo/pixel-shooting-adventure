@@ -142,16 +142,72 @@ export function animateBossConcept(source, options) {
   return output;
 }
 
+export function buildEnemyBodyPlanAtlas(_source, options) {
+  const { spec } = options;
+  const output = new PNG({
+    width: spec.columns * spec.frameWidth,
+    height: spec.rows * spec.frameHeight
+  });
+  const palette = options.palette?.length
+    ? options.palette
+    : ['#061019', '#132b35', '#f1fff8', '#f0b889', '#20282e', '#38454d', options.accent, options.secondary];
+  const colors = {
+    dark: hexToRgb(palette[0]),
+    light: hexToRgb(palette[2]),
+    shadow: hexToRgb(palette[4] ?? palette[1]),
+    body: hexToRgb(palette[6] ?? options.accent),
+    accent: hexToRgb(palette[7] ?? options.secondary),
+    secondary: hexToRgb(palette[8] ?? palette[2])
+  };
+
+  for (const [stateName, state] of Object.entries(spec.states)) {
+    state.frames.forEach((column, frameIndex) => {
+      const canonical = new PNG({ width: spec.frameWidth, height: spec.frameHeight });
+      const frame = { left: 0, top: 0, width: spec.frameWidth, height: spec.frameHeight };
+      const context = {
+        png: canonical,
+        frame,
+        colors,
+        role: options.bodyPlan,
+        motif: options.motif,
+        slot: options.slot ?? 0,
+        stateName,
+        frameIndex,
+        anchor: spec.anchor
+      };
+      drawEnemyBodyPlan(context);
+      if (options.motif) drawEnemyEcosystemContour(context);
+      drawEnemyPose(output, canonical, {
+        left: column * spec.frameWidth,
+        top: state.row * spec.frameHeight,
+        width: spec.frameWidth,
+        height: spec.frameHeight
+      }, spec, resolveEnemyPose(stateName, frameIndex));
+    });
+  }
+
+  return output;
+}
+
 export function styleEnemyVariantAtlas(source, options) {
-  const output = new PNG({ width: source.width, height: source.height });
+  const bodySource = options.bodyPlan
+    ? buildEnemyBodyPlanAtlas(source, options)
+    : source;
+  if (!options.motif) return bodySource;
+
+  const output = new PNG({ width: bodySource.width, height: bodySource.height });
   const accent = hexToRgb(options.accent);
   const secondary = hexToRgb(options.secondary);
   const dark = [6, 16, 25];
 
-  for (let index = 0; index < source.data.length; index += 4) {
-    const alpha = source.data[index + 3];
+  for (let index = 0; index < bodySource.data.length; index += 4) {
+    const alpha = bodySource.data[index + 3];
     if (alpha === 0) continue;
-    const sourceColor = [source.data[index], source.data[index + 1], source.data[index + 2]];
+    const sourceColor = [
+      bodySource.data[index],
+      bodySource.data[index + 1],
+      bodySource.data[index + 2]
+    ];
     const luminance = sourceColor[0] * 0.21 + sourceColor[1] * 0.72 + sourceColor[2] * 0.07;
     const target = luminance > 155 ? secondary : luminance < 48 ? dark : accent;
     const amount = luminance > 155 ? 0.52 : luminance < 48 ? 0.2 : 0.4;
@@ -176,9 +232,7 @@ export function styleEnemyVariantAtlas(source, options) {
         top: frame.top,
         bottom: frame.top + frame.height - 1
       }, 1);
-      drawEnemyVariantMotif(output, frame, bounds, {
-        motif: options.motif,
-        slot: options.slot,
+      drawEnemyVariantStateEffects(output, frame, bounds, {
         stateName,
         frameIndex,
         accent,
@@ -504,12 +558,324 @@ function drawBossStateEffects(output, frame, spec, stateName, index, pose, accen
   }
 }
 
-function drawEnemyVariantMotif(output, frame, bounds, options) {
-  const centerX = Math.round((bounds.left + bounds.right) / 2);
+function resolveEnemyPose(stateName, index) {
+  if (stateName === 'idle') {
+    return { dx: 0, dy: -index, scaleX: 1 + index * 0.025, scaleY: 1 - index * 0.02 };
+  }
+  if (stateName === 'move') {
+    return {
+      dx: [-1, 0, 1, 0][index],
+      dy: [0, -1, 0, 1][index],
+      scaleX: [1, 0.98, 1, 1.02][index],
+      scaleY: [1, 1.02, 1, 0.98][index]
+    };
+  }
+  if (stateName === 'windup') {
+    return { dx: -index, dy: index, scaleX: 1 + index * 0.06, scaleY: 1 - index * 0.08 };
+  }
+  if (stateName === 'attack') {
+    return { dx: index * 2, dy: -index, scaleX: 1 + index * 0.04, scaleY: 1 - index * 0.02 };
+  }
+  if (stateName === 'hurt') {
+    return { dx: -2 + index, dy: 1 - index, scaleX: 1.04 - index * 0.06, scaleY: 0.96 + index * 0.04 };
+  }
+  return {
+    dx: 0,
+    dy: index,
+    scaleX: 1 + index * 0.12,
+    scaleY: [1, 0.74, 0.48, 0.24][index] ?? 0.24
+  };
+}
+
+function drawEnemyPose(output, canonical, frame, spec, pose) {
+  const width = Math.max(1, Math.round(frame.width * pose.scaleX));
+  const height = Math.max(1, Math.round(frame.height * pose.scaleY));
+  const left = Math.round(frame.left + spec.anchor.x + pose.dx - width / 2);
+  const top = Math.round(frame.top + spec.anchor.y + pose.dy - height);
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const targetX = left + x;
+      const targetY = top + y;
+      if (
+        targetX < frame.left || targetX >= frame.left + frame.width
+        || targetY < frame.top || targetY >= frame.top + frame.height
+      ) continue;
+      const sourceX = Math.min(canonical.width - 1, Math.floor((x + 0.5) * canonical.width / width));
+      const sourceY = Math.min(canonical.height - 1, Math.floor((y + 0.5) * canonical.height / height));
+      const sourceIndex = (sourceY * canonical.width + sourceX) * 4;
+      if (canonical.data[sourceIndex + 3] === 0) continue;
+      const targetIndex = (targetY * output.width + targetX) * 4;
+      output.data[targetIndex] = canonical.data[sourceIndex];
+      output.data[targetIndex + 1] = canonical.data[sourceIndex + 1];
+      output.data[targetIndex + 2] = canonical.data[sourceIndex + 2];
+      output.data[targetIndex + 3] = 255;
+    }
+  }
+}
+
+function drawEnemyBodyPlan(context) {
+  const { role, colors: color, anchor, stateName, frameIndex } = context;
+  const x = anchor.x;
+  const y = anchor.y;
+  const step = stateName === 'move' ? [0, 2, 0, -2][frameIndex] : 0;
+  const reach = stateName === 'attack' ? frameIndex * 2 : 0;
+  const rect = (...args) => fillEnemyRect(context, ...args);
+  const ellipse = (...args) => fillEnemyEllipse(context, ...args);
+  const poly = (...args) => fillEnemyPolygon(context, ...args);
+  const line = (...args) => drawPixelLine(context.png, context.frame, ...args);
+
+  if (role === 'charger') {
+    line(x - 11, y - 9, x - 15, y - 12, 2, color.dark);
+    poly([[x - 11, y - 8], [x - 5, y - 15], [x + 5, y - 16], [x + 11, y - 10], [x + 7, y - 4], [x - 9, y - 4]], color.body);
+    poly([[x + 3, y - 15], [x + 12, y - 11], [x + 7, y - 6]], color.accent);
+    line(x + 7, y - 14, x + 13 + reach, y - 18, 2, color.secondary);
+    line(x + 9, y - 10, x + 14 + reach, y - 11, 2, color.secondary);
+    for (const [leg, swing] of [[-8, step], [-2, -step], [4, step], [8, -step]]) {
+      rect(x + leg + Math.sign(swing), y - 5, x + leg + 2 + Math.sign(swing), y - 1 - Math.abs(swing), color.shadow);
+    }
+    rect(x + 7, y - 13, x + 8, y - 12, color.light);
+  } else if (role === 'dodger') {
+    poly([[x, y - 27], [x + 4, y - 21], [x + 3, y - 8], [x, y - 3], [x - 3, y - 8], [x - 4, y - 21]], color.body);
+    poly([[x - 5, y - 23], [x - 12 - reach, y - 19], [x - 8, y - 8], [x - 5, y - 12]], color.accent);
+    poly([[x + 5, y - 23], [x + 11 + reach, y - 16], [x + 7, y - 6], [x + 5, y - 12]], color.accent);
+    rect(x - 1, y - 25, x + 1, y - 22, color.light);
+    line(x - 2, y - 4, x - 5 - step, y, 2, color.shadow);
+    line(x + 2, y - 4, x + 5 + step, y, 2, color.shadow);
+  } else if (role === 'sniper') {
+    poly([[x - 4, y - 23], [x + 3, y - 23], [x + 5, y - 9], [x + 1, y - 5], [x - 5, y - 8]], color.body);
+    rect(x - 3, y - 26, x + 2, y - 21, color.shadow);
+    rect(x - 8, y - 17, x + 10, y - 14, color.dark);
+    rect(x - 5, y - 16, x + 12 + reach, y - 15, color.accent);
+    rect(x + 10, y - 14, x + 15 + reach, y - 13, color.secondary);
+    rect(x - 1, y - 20, x + 4, y - 18, color.secondary);
+    line(x - 3, y - 6, x - 6 - step, y, 2, color.shadow);
+    line(x + 2, y - 6, x + 6 + step, y, 2, color.shadow);
+    rect(x + 2, y - 23, x + 3, y - 22, color.light);
+  } else if (role === 'tank') {
+    rect(x - 13, y - 26, x + 13, y - 7, color.body);
+    poly([[x - 18, y - 22], [x - 12, y - 29], [x - 7, y - 25], [x - 8, y - 10], [x - 16, y - 8]], color.shadow);
+    poly([[x + 18, y - 22], [x + 12, y - 29], [x + 7, y - 25], [x + 8, y - 10], [x + 16, y - 8]], color.shadow);
+    rect(x - 8, y - 31, x + 8, y - 25, color.accent);
+    rect(x - 10, y - 23, x + 10, y - 20, color.accent);
+    rect(x - 12, y - 8, x - 3, y, color.dark);
+    rect(x + 3, y - 8, x + 12, y, color.dark);
+    rect(x - 4, y - 28, x + 4, y - 27, color.light);
+    rect(x - 2, y - 18, x + 2, y - 12, color.secondary);
+  } else if (role === 'speedster') {
+    poly([[x - 14, y - 8], [x - 4, y - 17], [x + 7, y - 23], [x + 14 + reach, y - 20], [x + 5, y - 10], [x - 5, y - 4]], color.body);
+    poly([[x - 12, y - 17], [x - 4, y - 19], [x - 7, y - 10], [x - 15, y - 6]], color.accent);
+    poly([[x + 5, y - 22], [x + 15 + reach, y - 20], [x + 7, y - 17]], color.secondary);
+    line(x - 3, y - 5, x - 11 - step, y, 2, color.shadow);
+    line(x + 3, y - 9, x + 7 + step, y - 1, 2, color.shadow);
+    rect(x + 7, y - 20, x + 9, y - 19, color.light);
+  } else if (role === 'support') {
+    poly([[x - 4, y - 24], [x + 4, y - 24], [x + 7, y - 3], [x - 7, y - 3]], color.body);
+    ellipse(x, y - 27, 4, 4, color.shadow);
+    rect(x - 2, y - 28, x + 2, y - 26, color.light);
+    line(x + 10, y - 31, x + 10, y, 2, color.dark);
+    ellipse(x + 10, y - 30, 4 + reach, 4, color.accent);
+    ellipse(x + 10, y - 30, 2, 2, null);
+    line(x - 4, y - 20, x - 11 - step, y - 13, 2, color.accent);
+    line(x + 4, y - 20, x + 9, y - 16, 2, color.accent);
+    rect(x - 6, y - 3, x - 2, y, color.dark);
+    rect(x + 2, y - 3, x + 6, y, color.dark);
+  } else if (role === 'shield_guard') {
+    poly([[x + 1, y - 26], [x + 10, y - 25], [x + 13, y - 7], [x + 5, y - 3], [x, y - 10]], color.body);
+    ellipse(x + 6, y - 29, 4, 4, color.shadow);
+    poly([[x - 16, y - 29], [x - 5, y - 32], [x - 2, y - 25], [x - 3, y - 5], [x - 10, y], [x - 17, y - 6]], color.accent);
+    rect(x - 13, y - 25, x - 8, y - 8, color.body);
+    rect(x - 12, y - 23, x - 9, y - 20, color.secondary);
+    line(x + 10, y - 19, x + 17 + reach, y - 13, 3, color.dark);
+    rect(x + 2, y - 4, x + 6, y, color.dark);
+    rect(x + 10, y - 5, x + 14, y, color.dark);
+  } else if (role === 'hazard') {
+    ellipse(x, y - 14, 13, 12, color.body);
+    ellipse(x - 4, y - 17, 5, 5, color.accent);
+    for (const offset of [-7, 0, 7]) {
+      rect(x + offset - 2, y - 30 - (offset === 0 ? 2 : 0), x + offset + 2, y - 23, color.shadow);
+      rect(x + offset - 3, y - 31 - (offset === 0 ? 2 : 0), x + offset + 3, y - 29 - (offset === 0 ? 2 : 0), color.secondary);
+    }
+    rect(x - 10, y - 5, x - 5, y, color.dark);
+    rect(x + 5, y - 5, x + 10, y, color.dark);
+    ellipse(x + 5, y - 13, 2 + reach, 2, color.light);
+  } else if (role === 'splitter') {
+    ellipse(x - 7, y - 15, 7, 11, color.body);
+    ellipse(x + 7, y - 15, 7, 11, color.body);
+    poly([[x - 12, y - 23], [x - 5, y - 28], [x - 2, y - 20]], color.accent);
+    poly([[x + 12, y - 23], [x + 5, y - 28], [x + 2, y - 20]], color.accent);
+    rect(x - 1, y - 28, x + 1, y - 3, null);
+    rect(x - 12, y - 5, x - 8, y, color.dark);
+    rect(x + 8, y - 5, x + 12, y, color.dark);
+    rect(x - 10, y - 17, x - 8, y - 15, color.light);
+    rect(x + 8, y - 17, x + 10, y - 15, color.light);
+    if (stateName === 'attack') {
+      rect(x - 2 - reach, y - 15, x - 2 - reach, y - 13, color.secondary);
+      rect(x + 2 + reach, y - 15, x + 2 + reach, y - 13, color.secondary);
+    }
+  } else if (role === 'time_warper') {
+    ellipse(x, y - 15, 13, 13, color.body);
+    ellipse(x, y - 15, 9, 9, null);
+    line(x - 6, y - 22, x + 6, y - 8, 2, color.accent);
+    line(x + 6, y - 22, x - 6, y - 8, 2, color.accent);
+    rect(x - 6, y - 24, x + 6, y - 22, color.secondary);
+    rect(x - 6, y - 8, x + 6, y - 6, color.secondary);
+    ellipse(x, y - 15, 2 + reach, 2, color.light);
+    line(x - 8, y - 4, x - 10 - step, y, 2, color.dark);
+    line(x + 8, y - 4, x + 10 + step, y, 2, color.dark);
+  } else {
+    throw new Error(`unknown enemy body plan: ${role}`);
+  }
+}
+
+function drawEnemyEcosystemContour(context) {
+  const { png, frame, motif, slot, colors: color } = context;
+  const bounds = findOpaqueBounds(png, {
+    left: 0,
+    right: frame.width - 1,
+    top: 0,
+    bottom: frame.height - 1
+  }, 1);
+  const x = Math.round((bounds.left + bounds.right) / 2);
   const top = bounds.top;
   const bottom = bounds.bottom;
   const left = bounds.left;
   const right = bounds.right;
+  const extra = slot;
+  const rect = (...args) => fillEnemyRect(context, ...args);
+  const ellipse = (...args) => fillEnemyEllipse(context, ...args);
+  const poly = (...args) => fillEnemyPolygon(context, ...args);
+  const line = (...args) => drawPixelLine(png, frame, ...args);
+
+  if (motif === 'thorns') {
+    line(left + 2, top + 7, left - 6 - extra, top - 5, 3, color.accent);
+    line(right - 2, top + 7, right + 6 + extra, top - 5, 3, color.accent);
+    poly([[left - 7 - extra, top - 6], [left - 1, top - 3], [left - 5, top + 2]], color.secondary);
+    poly([[right + 7 + extra, top - 6], [right + 1, top - 3], [right + 5, top + 2]], color.secondary);
+    line(x, top + 3, x + slot - 1, top - 8, 3, color.accent);
+  } else if (motif === 'crown') {
+    poly([[x - 13, top + 4], [x - 11, top - 7], [x - 5, top - 2], [x, top - 10 - extra], [x + 5, top - 2], [x + 11, top - 7], [x + 13, top + 4]], color.accent);
+    rect(x - 12, top + 2, x + 12, top + 5, color.secondary);
+    poly([[left + 1, top + 9], [left - 8, top + 5], [left - 5, top + 15]], color.accent);
+    poly([[right - 1, top + 9], [right + 8, top + 5], [right + 5, top + 15]], color.accent);
+  } else if (motif === 'solar_fins') {
+    poly([[left + 2, top + 5], [left - 12 - extra, top - 2], [left - 10, top + 9], [left + 1, top + 14]], color.secondary);
+    poly([[right - 2, top + 5], [right + 12 + extra, top - 2], [right + 10, top + 9], [right - 1, top + 14]], color.secondary);
+    poly([[x - 3, top + 3], [x, top - 10 - extra], [x + 3, top + 3]], color.accent);
+  } else if (motif === 'furnace') {
+    rect(left - 4, top - 8 - extra, left + 2, top + 7, color.shadow);
+    rect(right - 2, top - 8 - extra, right + 4, top + 7, color.shadow);
+    rect(left - 6, top - 10 - extra, left + 4, top - 7 - extra, color.secondary);
+    rect(right - 4, top - 10 - extra, right + 6, top - 7 - extra, color.secondary);
+    rect(left - 6, top + 10, left - 1, bottom - 2, color.accent);
+    rect(right + 1, top + 10, right + 6, bottom - 2, color.accent);
+  } else if (motif === 'anchor') {
+    ellipse(x, top - 3, 6 + extra, 5, color.secondary);
+    ellipse(x, top - 3, 3 + extra, 2, null);
+    line(x, top + 1, x, bottom + 2, 3, color.accent);
+    line(x, bottom - 1, left - 8 - extra, bottom - 8, 3, color.secondary);
+    line(x, bottom - 1, right + 8 + extra, bottom - 8, 3, color.secondary);
+    poly([[left - 10 - extra, bottom - 11], [left - 3, bottom - 8], [left - 8 - extra, bottom - 3]], color.secondary);
+    poly([[right + 10 + extra, bottom - 11], [right + 3, bottom - 8], [right + 8 + extra, bottom - 3]], color.secondary);
+  } else if (motif === 'memory_fins') {
+    poly([[left + 3, top + 8], [left - 13 - extra, top + 1], [left - 10, top + 12], [left - 4, bottom - 3], [left + 2, top + 17]], color.accent);
+    poly([[right - 3, top + 8], [right + 13 + extra, top + 1], [right + 10, top + 12], [right + 4, bottom - 3], [right - 2, top + 17]], color.accent);
+    line(x, bottom - 4, x + 8 + extra, bottom + 5, 3, color.secondary);
+  } else if (motif === 'twin_poles') {
+    line(left + 3, top + 6, left - 5 - extra, top - 8, 3, color.accent);
+    poly([[left - 9 - extra, top - 9], [left - 4 - extra, top - 13], [left, top - 9], [left - 4 - extra, top - 5]], color.secondary);
+    line(right - 3, bottom - 6, right + 5 + extra, bottom + 6, 3, color.accent);
+    poly([[right + 1 + extra, bottom + 6], [right + 6 + extra, bottom + 2], [right + 10 + extra, bottom + 6], [right + 6 + extra, bottom + 10]], color.secondary);
+  } else if (motif === 'gate_plates') {
+    rect(left - 7 - extra, top + 1, left - 1, bottom, color.accent);
+    rect(right + 1, top + 1, right + 7 + extra, bottom, color.accent);
+    rect(left - 8 - extra, top - 5, right + 8 + extra, top - 2, color.secondary);
+    rect(left - 5, top + 7, left - 3, bottom - 5, color.dark);
+    rect(right + 3, top + 7, right + 5, bottom - 5, color.dark);
+  } else if (motif === 'entropy_spikes') {
+    const spikes = [
+      [left + 2, top + 5, left - 9 - extra, top - 4],
+      [x, top + 2, x + 2, top - 10 - extra],
+      [right - 2, top + 5, right + 9 + extra, top - 4],
+      [left, bottom - 8, left - 8, bottom + 4],
+      [right, bottom - 8, right + 8, bottom + 4]
+    ];
+    spikes.forEach(([x1, y1, x2, y2], index) => {
+      line(x1, y1, x2, y2, 3, index % 2 ? color.secondary : color.accent);
+      poly([[x2 - 2, y1], [x2, y2 - 2], [x2 + 2, y1]], index % 2 ? color.secondary : color.accent);
+    });
+  } else if (motif === 'protocol_mask') {
+    poly([[left - 7 - extra, top + 1], [right + 7 + extra, top + 1], [right + 4, top + 11], [x, top + 8], [left - 4, top + 11]], color.accent);
+    rect(left - 4, top + 3, right + 4, top + 5, color.secondary);
+    rect(left - 6, top + 10, left - 2, bottom - 4, color.shadow);
+    line(right - 2, top + 3, right + 8 + extra, top - 8, 3, color.secondary);
+    rect(right + 5 + extra, top - 10, right + 10 + extra, top - 6, color.accent);
+  } else if (motif === 'null_crown') {
+    ellipse(x, top - 4, 9 + extra, 6, color.secondary);
+    ellipse(x, top - 4, 5 + extra, 3, null);
+    poly([[x - 11, top + 1], [x - 8, top - 8], [x - 3, top], [x, top - 11 - extra], [x + 3, top], [x + 8, top - 8], [x + 11, top + 1]], color.accent);
+    line(left + 2, bottom - 12, left - 6 - extra, bottom + 6, 4, color.accent);
+    line(right - 2, bottom - 12, right + 6 + extra, bottom + 6, 4, color.accent);
+  } else {
+    throw new Error(`unknown enemy ecosystem contour: ${motif}`);
+  }
+}
+
+function fillEnemyRect(context, left, top, right, bottom, color) {
+  for (let y = Math.min(top, bottom); y <= Math.max(top, bottom); y += 1) {
+    for (let x = Math.min(left, right); x <= Math.max(left, right); x += 1) {
+      paintEnemyPixel(context.png, context.frame, x, y, color);
+    }
+  }
+}
+
+function fillEnemyEllipse(context, centerX, centerY, radiusX, radiusY, color) {
+  for (let y = centerY - radiusY; y <= centerY + radiusY; y += 1) {
+    for (let x = centerX - radiusX; x <= centerX + radiusX; x += 1) {
+      const distance = ((x - centerX) / radiusX) ** 2 + ((y - centerY) / radiusY) ** 2;
+      if (distance <= 1) paintEnemyPixel(context.png, context.frame, x, y, color);
+    }
+  }
+}
+
+function fillEnemyPolygon(context, points, color) {
+  const top = Math.min(...points.map((point) => point[1]));
+  const bottom = Math.max(...points.map((point) => point[1]));
+  for (let y = top; y <= bottom; y += 1) {
+    const intersections = [];
+    for (let index = 0; index < points.length; index += 1) {
+      const [x1, y1] = points[index];
+      const [x2, y2] = points[(index + 1) % points.length];
+      if ((y1 <= y && y2 > y) || (y2 <= y && y1 > y)) {
+        intersections.push(x1 + (y - y1) * (x2 - x1) / (y2 - y1));
+      }
+    }
+    intersections.sort((a, b) => a - b);
+    for (let index = 0; index < intersections.length; index += 2) {
+      for (let x = Math.ceil(intersections[index]); x <= Math.floor(intersections[index + 1]); x += 1) {
+        paintEnemyPixel(context.png, context.frame, x, y, color);
+      }
+    }
+  }
+}
+
+function paintEnemyPixel(output, frame, x, y, color) {
+  if (x < frame.left || x >= frame.left + frame.width || y < frame.top || y >= frame.top + frame.height) return;
+  if (color) {
+    setPixel(output, x, y, color);
+    return;
+  }
+  const index = (y * output.width + x) * 4;
+  output.data[index] = 0;
+  output.data[index + 1] = 0;
+  output.data[index + 2] = 0;
+  output.data[index + 3] = 0;
+}
+
+function drawEnemyVariantStateEffects(output, frame, bounds, options) {
+  const centerX = Math.round((bounds.left + bounds.right) / 2);
+  const top = bounds.top;
+  const bottom = bounds.bottom;
   const unit = frame.width >= 40 ? 2 : 1;
   const pulse = options.frameIndex % 2 === 0 ? options.accent : options.secondary;
   const line = (x1, y1, x2, y2, color = pulse, width = unit) => {
@@ -521,80 +887,15 @@ function drawEnemyVariantMotif(output, frame, bounds, options) {
     plotBlock(output, frame, x, y, size, color);
   };
 
-  if (options.motif === 'thorns') {
-    line(left + 3, top + 5, left - 3 - options.slot, top - 4 - options.slot);
-    line(right - 3, top + 5, right + 3 + options.slot, top - 5 + options.slot);
-    line(centerX, top + 3, centerX + options.slot - 1, top - 6, options.secondary);
-  } else if (options.motif === 'crown') {
-    line(centerX - 7, top + 1, centerX + 7, top + 1, options.accent);
-    for (const offset of [-6, 0, 6]) {
-      line(centerX + offset, top + 1, centerX + offset + (offset === 0 ? options.slot - 1 : Math.sign(offset)), top - 6 - (offset === 0 ? 2 : 0), options.secondary);
-    }
-  } else if (options.motif === 'solar_fins') {
-    line(left + 2, top + 8, left - 7 - options.slot, top + 3, options.secondary);
-    line(right - 2, top + 8, right + 7 + options.slot, top + 3, options.secondary);
-    line(centerX, top + 3, centerX, top - 7 - options.slot, options.accent);
-    mark(centerX, Math.round((top + bottom) / 2), options.secondary);
-  } else if (options.motif === 'furnace') {
-    line(left + 4, top + 7, left + 2, top - 5 - options.slot, options.secondary, unit + 1);
-    line(right - 4, top + 7, right - 2, top - 5 + options.slot, options.secondary, unit + 1);
-    mark(centerX, Math.round(top + bounds.height * 0.55), options.accent, unit + 2);
-  } else if (options.motif === 'anchor') {
-    drawPixelRing(output, frame, centerX, top - 3, 4 + options.slot, options.dark, unit + 2);
-    drawPixelRing(output, frame, centerX, top - 3, 4 + options.slot, options.secondary, unit);
-    line(centerX, top + 1, centerX, bottom - 1, options.accent);
-    line(centerX, bottom - 2, centerX - 6, bottom - 7, options.secondary);
-    line(centerX, bottom - 2, centerX + 6, bottom - 7, options.secondary);
-  } else if (options.motif === 'memory_fins') {
-    line(left + 3, top + 8, left - 8 - options.slot, top + 2, options.secondary);
-    line(left + 3, top + 9, left - 7, top + 14 + options.slot, options.accent);
-    line(right - 2, bottom - 8, right + 7 + options.slot, bottom - 2, options.secondary);
-  } else if (options.motif === 'twin_poles') {
-    line(left + 4, top + 5, left + 1 - options.slot, top - 7, options.accent);
-    line(right - 4, bottom - 5, right + 1 + options.slot, bottom + 6, options.secondary);
-    mark(centerX - 3, top + 5, options.accent);
-    mark(centerX + 3, top + 5, options.secondary);
-  } else if (options.motif === 'gate_plates') {
-    drawPlate(output, frame, left - 5 - options.slot, top + 6, bottom - 4, options.dark, options.accent, unit);
-    drawPlate(output, frame, right + 5 + options.slot, top + 6, bottom - 4, options.dark, options.secondary, unit);
-    line(centerX - 5, top - 4, centerX + 5, top - 4, options.secondary, unit + 1);
-  } else if (options.motif === 'entropy_spikes') {
-    const anchors = [left + 3, centerX - 4, centerX + 3, right - 3];
-    anchors.forEach((x, index) => line(
-      x,
-      top + 5,
-      x + (index % 2 ? 3 : -3) + options.slot,
-      top - 5 - (index % 3),
-      index % 2 ? options.secondary : options.accent
-    ));
-    line(right - 2, Math.round((top + bottom) / 2), right + 7, Math.round((top + bottom) / 2) - 3, options.secondary);
-  } else if (options.motif === 'protocol_mask') {
-    line(left + 2, top + 5, left - 4 - options.slot, top - 5, options.secondary);
-    line(centerX - 6, top + 7, centerX + 6, top + 7, options.accent, unit + 1);
-    mark(centerX + (options.slot - 1) * 3, top + 7, options.secondary, unit + 1);
-  } else if (options.motif === 'null_crown') {
-    drawPixelRing(output, frame, centerX, top - 4 - options.slot, 7, options.dark, unit + 2);
-    drawPixelRing(output, frame, centerX, top - 4 - options.slot, 7, options.secondary, unit);
-    line(left + 2, bottom - 7, left - 5, bottom + 3, options.accent);
-    line(right - 2, bottom - 7, right + 5, bottom + 3, options.accent);
-  }
-
+  // Ecosystem contours are built into the body mask; this pass only animates state feedback.
   if (options.stateName === 'windup') {
     drawPixelRing(output, frame, centerX, Math.round((top + bottom) / 2), 7 + options.frameIndex * 2, pulse, unit);
   } else if (options.stateName === 'attack') {
-    line(right - 1, Math.round((top + bottom) / 2), right + 4 + options.frameIndex * 2, Math.round((top + bottom) / 2), options.secondary);
+    line(bounds.right - 1, Math.round((top + bottom) / 2), bounds.right + 4 + options.frameIndex * 2, Math.round((top + bottom) / 2), options.secondary);
   } else if (options.stateName === 'hurt') {
     mark(centerX - 4 + options.frameIndex * 8, top + 3, [255, 111, 92]);
   } else if (options.stateName === 'death' && options.frameIndex > 0) {
     mark(centerX + (options.frameIndex % 3 - 1) * 5, top - options.frameIndex, options.secondary);
-  }
-}
-
-function drawPlate(output, frame, centerX, top, bottom, outline, fill, unit) {
-  const width = unit + 4;
-  for (let y = top; y <= bottom; y += unit + 1) {
-    plotBlock(output, frame, centerX, y, width + 2, outline);
-    plotBlock(output, frame, centerX, y, width, fill);
   }
 }
 

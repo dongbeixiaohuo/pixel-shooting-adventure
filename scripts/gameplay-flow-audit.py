@@ -24,9 +24,9 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     report = {"kind": "real-browser-scripted-keyboard-not-human", "daily": args.daily,
               "dailySaveFaultInjected": args.fail_daily_save, "steps": [], "errors": []}
-    daily_key = 'prism-era-daily-records-daily-v1'
+    daily_key = 'prism-era-daily-records-daily-v2'
 
-    def challenge_url(day, rules='daily-v1'):
+    def challenge_url(day, rules='daily-v2'):
         return urlparse(args.url)._replace(query=urlencode({'daily': day, 'rules': rules}), fragment='').geturl()
 
     with sync_playwright() as playwright:
@@ -41,7 +41,7 @@ def main():
             context.add_init_script("""(() => {
                 const write = Storage.prototype.setItem;
                 Storage.prototype.setItem = function(key, value) {
-                    if (key === 'prism-era-daily-records-daily-v1') throw new DOMException('QA quota fault', 'QuotaExceededError');
+                    if (key === 'prism-era-daily-records-daily-v2') throw new DOMException('QA quota fault', 'QuotaExceededError');
                     return write.call(this, key, value);
                 };
             })();""")
@@ -66,8 +66,10 @@ def main():
                     boss:g.boss ? {x:g.boss.x,y:g.boss.y,health:g.boss.health} : null,
                     player:{x:g.player.x,y:g.player.y}, tutorial:structuredClone(g.tutorial),
                     quick:g.quickRun ? {stage:g.quickRun.stage, awaitingChoice:g.quickRun.awaitingChoice} : null,
+                    timeRelic:g.timeRelicChoiceOpen ? {draft:[...g.timeRelicDraft]} : null,
                     threats:g.enemies.map(e=>({x:e.x,y:e.y})).concat(g.boss?[{x:g.boss.x,y:g.boss.y}]:[]),
-                    focus:document.activeElement.id, worldTime:g.worldTimeMs, activeMs:g.quickRun?.activeMs};
+                    focus:document.activeElement.id, worldTime:g.worldTimeMs, activeMs:g.quickRun?.activeMs,
+                    shots:g.attackOrdinal};
             }""")
 
         def record(label):
@@ -107,12 +109,12 @@ def main():
             if args.daily:
                 assert '还没有' in page.locator('#dailyBest').inner_text()
                 page.locator('#startDailyBtn').press('Space')
-                page.wait_for_function("() => pixelShootingAdventure.state === 'playing'")
+                page.wait_for_function("() => pixelShootingAdventure.areGameplayControlsEnabled()")
                 assert state()['tutorial']['active'] is False
                 record('daily-fixed-start')
             else:
                 page.locator("#startQuickBtn").press("Space")
-                page.wait_for_function("() => globalThis.pixelShootingAdventure.tutorial?.step === 'move'")
+                page.wait_for_function("() => pixelShootingAdventure.areGameplayControlsEnabled() && pixelShootingAdventure.tutorial?.step === 'move'")
                 assert state()["focus"] == "gameCanvas"
                 keys({"ArrowRight"})
                 page.wait_for_function("() => globalThis.pixelShootingAdventure.tutorial.step === 'freeze'")
@@ -133,6 +135,7 @@ def main():
                 keys({"Space"})
                 page.wait_for_function("() => globalThis.pixelShootingAdventure.tutorial.active === false")
                 keys(set())
+                page.wait_for_function("() => pixelShootingAdventure.areGameplayControlsEnabled()")
                 record("four-tutorial-steps-complete")
                 assert state()["health"] == 100
                 page.screenshot(path=str(output / "tutorial-complete.png"))
@@ -148,6 +151,14 @@ def main():
                     boss_seen = True
                 if current["state"] != "playing":
                     break
+                if current["timeRelic"]:
+                    keys(set())
+                    check_dialog("timeRelicChoicePanel")
+                    relic = current["timeRelic"]["draft"][0]
+                    page.locator(f'[data-time-relic="{relic}"]').press("Space")
+                    page.wait_for_function("() => !globalThis.pixelShootingAdventure.timeRelicChoiceOpen")
+                    record(f"time-relic-{current['quick']['stage']}")
+                    continue
                 if current["quick"]["awaitingChoice"]:
                     keys(set())
                     check_dialog("quickChoicePanel")
@@ -155,7 +166,7 @@ def main():
                     option = ["power", "pierce", "vitality"][stage - 1]
                     page.locator(f'[data-quick-upgrade="{option}"]').press("Space")
                     choices.append(option)
-                    page.wait_for_function("() => !globalThis.pixelShootingAdventure.quickRun.awaitingChoice")
+                    page.wait_for_function("() => pixelShootingAdventure.areGameplayControlsEnabled()")
                     record(f"upgrade-{stage}")
                     continue
                 x, y = current["player"]["x"], current["player"]["y"]
@@ -220,7 +231,7 @@ def main():
                 else:
                     assert '已保存' in report['dailyResultText']
                     assert report['dailyArchive'] == {'version': 1, 'records': [{
-                        'day': args.daily, 'ruleVersion': 'daily-v1', 'bestScore': report['dailyScore'],
+                        'day': args.daily, 'ruleVersion': 'daily-v2', 'bestScore': report['dailyScore'],
                         'completed': report['dailyOutcome'] == 'quick_victory'}]}
                 # Close the document, not just its modal. A new page has a new
                 # engine and must reconstruct the best from real localStorage.
@@ -253,7 +264,7 @@ def main():
             assert state()["quick"]["stage"] == 1
             assert state()["focus"] == "gameCanvas"
             if args.daily:
-                assert page.evaluate('pixelShootingAdventure.quickRun.challenge') == {'day': args.daily, 'ruleVersion': 'daily-v1'}
+                assert page.evaluate('pixelShootingAdventure.quickRun.challenge') == {'day': args.daily, 'ruleVersion': 'daily-v2'}
             record('same-day-new-visit-start' if args.daily else 'direct-restart')
             page.keyboard.press("Escape")
             page.locator("#quitBtn").wait_for(state="visible")

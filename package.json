@@ -11,13 +11,14 @@
     "assets:ecosystem-sheet": "node scripts/render-boss-ecosystem-sheet.mjs",
     "assets:signatures": "node scripts/render-weapon-signatures.mjs",
     "assets:hostile-attacks": "node scripts/render-hostile-attack-gallery.mjs",
+    "assets:attack-pack": "node scripts/build-hostile-attack-pack.mjs",
     "assets:entry-icon": "node scripts/render-entry-icon.mjs",
     "assets:audio": "node scripts/generate-audio-assets.mjs",
     "assets:verify": "node scripts/verify-asset-pack.mjs",
     "balance": "node scripts/balance-audit.mjs",
     "balance:measure": "node scripts/combat-balance-sim.mjs --output balance-results.json",
     "budget:entry": "node scripts/check-entry-budget.mjs",
-    "build": "vite build",
+    "build": "node scripts/build-hostile-attack-pack.mjs --check && vite build",
     "deploy:cloudflare": "npm run build && wrangler deploy --config wrangler.cloudflare.jsonc",
     "db:migrate:cloudflare": "wrangler d1 migrations apply DB --remote --config wrangler.cloudflare.jsonc",
     "dev": "vite",
@@ -61,12 +62,12 @@
     }
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "1.51.1",
+    "@cloudflare/vite-plugin": "^1.70.0",
     "drizzle-kit": "0.31.10",
     "drizzle-orm": "0.45.2",
     "playwright-core": "1.61.1",
     "pngjs": "7.0.0",
-    "vite": "8.2.1",
-    "wrangler": "4.120.0"
+    "vite": "^8.3.8",
+    "wrangler": "^4.164.0"
   }
 }

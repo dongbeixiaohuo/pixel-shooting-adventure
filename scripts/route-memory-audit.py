@@ -7,10 +7,11 @@ from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
 
-CASES = {'swim': (28, 'memory_fry'), 'archive': (28, 'archive_maw'), 'tide': (30, 'mnemosyne')}
+CASES = {'swim': (29, 'memory_fry'), 'archive': (29, 'archive_maw'), 'tide': (30, 'mnemosyne')}
 PREPARE = """({level,profileId,reduced}) => {
     const g=pixelShootingAdventure; g.level=level; g.spawnLevel();
-    const encounter=[...g.enemies,g.boss].filter(Boolean);
+    const encounter=[...g.enemies,...g.pendingEnemyWaves.flat(),g.boss].filter(Boolean);
+    g.pendingEnemyWaves=[];
     const source=encounter.find(s=>s.attackProfileId===profileId);
     if(!source) throw Error('Encounter lacks '+profileId);
     const boss=source===g.boss, director=g.hostileAttackDirector;
@@ -185,11 +186,13 @@ def main():
                             assert scripts and scripts==report.setdefault('clientScripts',scripts), 'Entry missing/build changed'
                             page.locator('.advanced-entry > summary').click()
                             page.locator('#startNormalBtn').click()
-                            page.wait_for_function("() => globalThis.pixelShootingAdventure?.state==='playing'")
+                            page.wait_for_function("() => globalThis.pixelShootingAdventure?.state==='playing' && pixelShootingAdventure.areGameplayControlsEnabled()")
                             page.evaluate(PREPARE,{'level':level,'profileId':profile_id,'reduced':reduced})
+                            page.wait_for_function('() => pixelShootingAdventure.areGameplayControlsEnabled()')
                             page.locator('#gameCanvas').focus()
                             leg=walk_until(page,'__routeQA.samples.length>=10')
                             page.wait_for_function('() => !pixelShootingAdventure.hostileAttackDirector.playerWasMoving')
+                            page.wait_for_function('() => !pixelShootingAdventure.afterglowActive')
                             frozen=page.evaluate('() => ({history:__routeQA.source.attackState.history,worldMs:pixelShootingAdventure.worldTimeMs})')
                             page.wait_for_timeout(180)
                             assert frozen==page.evaluate('() => ({history:__routeQA.source.attackState.history,worldMs:pixelShootingAdventure.worldTimeMs})'), 'Idle world changed route history'

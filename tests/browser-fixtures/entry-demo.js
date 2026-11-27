@@ -22,7 +22,7 @@ let finishAt = 7700;
 let capturing = false;
 let lastTick = 0;
 const readback = [];
-game.start('quick', '演示', { dailyChallenge: { day: '2026-09-06', ruleVersion: 'daily-v1' } });
+game.start('quick', '演示', { dailyChallenge: { day: '2026-09-06', ruleVersion: 'daily-v2' } });
 game.skipTutorial();
 game.player.x = 310;
 game.player.y = 300;

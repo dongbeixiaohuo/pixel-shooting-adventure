@@ -1,4 +1,4 @@
-import { defineAttackProfile, getHostileAttackProfile } from './hostile-attack-data.js';
+import { AUTHORED_ATTACK_DATA, createPackedAttackRegistry, defineAttackProfile, getHostileAttackProfile } from './hostile-attack-data.js';
 
 // Short-run lessons reuse the authored shapes/collision system, not campaign rotations.
 const leap = getHostileAttackProfile('thorn_hound').patterns.leap_sprout;
@@ -18,7 +18,9 @@ const wall = {
   actions: crown.thorn_wall.actions.map((a) => ({ ...a, params: { ...a.params, speed: 150, thickness: 18, gapSize: 144 } }))
 };
 
-const PROFILES = Object.freeze(Object.fromEntries([
+export const QUICK_ATTACK_PROFILES = import.meta.env?.DEV === false
+  ? createPackedAttackRegistry(AUTHORED_ATTACK_DATA.quick)
+  : Object.freeze(Object.fromEntries([
   defineAttackProfile({
     id: 'quick_dodge', name: '侧移躲冲刺', rotation: ['leap'],
     patterns: [{ ...leap, id: 'leap', telegraphMs: 1000, repeatTelegraphScale: 1,
@@ -49,5 +51,5 @@ const PROFILES = Object.freeze(Object.fromEntries([
 
 export function getQuickAttackProfile(source) {
   const id = typeof source === 'string' ? source : source?.attackProfileId;
-  return typeof id === 'string' && Object.hasOwn(PROFILES, id) ? PROFILES[id] : null;
+  return typeof id === 'string' && Object.hasOwn(QUICK_ATTACK_PROFILES, id) ? QUICK_ATTACK_PROFILES[id] : null;
 }

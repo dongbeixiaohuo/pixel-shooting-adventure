@@ -1,3 +1,4 @@
+
 export const ATTACK_PRIMITIVE = Object.freeze({
   AIMED: 'aimed',
   SPREAD: 'spread',
@@ -100,6 +101,10 @@ export class HostileAttackProfileError extends Error {
     this.name = 'HostileAttackProfileError';
   }
 }
+
+// Authored profiles are exhaustively validated in source tests and the dev server.
+// Production keeps the same normalized/frozen data without repeating those static checks at startup.
+const VALIDATE_AUTHORED_DATA = import.meta.env?.DEV !== false;
 
 const PRIMITIVES = new Set(Object.values(ATTACK_PRIMITIVE));
 const COUNTERS = new Set(Object.values(COUNTER_KIND));
@@ -258,21 +263,23 @@ export function defineAction(input = {}) {
 }
 
 function defineActionUnchecked(input) {
-  requireRecord(input, 'action');
   const atMs = input.atMs === undefined ? 0 : input.atMs;
   const maxHits = input.maxHits === undefined ? 1 : input.maxHits;
   const params = input.params === undefined ? {} : input.params;
 
-  if (!PRIMITIVES.has(input.primitive)) fail(`unknown attack primitive: ${input.primitive}`);
-  if (!COUNTERS.has(input.counterKind)) fail(`unknown counter kind: ${input.counterKind}`);
-  requireFinite(atMs, 'action.atMs');
-  if (atMs < 0) fail('action.atMs must be non-negative');
-  requireFinite(input.damageShare, 'action.damageShare');
-  if (input.damageShare < 0 || input.damageShare > 1) fail('action.damageShare must be between 0 and 1');
-  if (!Number.isInteger(maxHits) || maxHits < 1 || maxHits > 12) fail('action.maxHits must be an integer from 1 to 12');
-  requireString(input.visualKind, 'action.visualKind');
-  requireRecord(params, 'action.params');
-  validateHostileAttackVocabulary({ primitive: input.primitive, params });
+  if (VALIDATE_AUTHORED_DATA) {
+    requireRecord(input, 'action');
+    if (!PRIMITIVES.has(input.primitive)) fail(`unknown attack primitive: ${input.primitive}`);
+    if (!COUNTERS.has(input.counterKind)) fail(`unknown counter kind: ${input.counterKind}`);
+    requireFinite(atMs, 'action.atMs');
+    if (atMs < 0) fail('action.atMs must be non-negative');
+    requireFinite(input.damageShare, 'action.damageShare');
+    if (input.damageShare < 0 || input.damageShare > 1) fail('action.damageShare must be between 0 and 1');
+    if (!Number.isInteger(maxHits) || maxHits < 1 || maxHits > 12) fail('action.maxHits must be an integer from 1 to 12');
+    requireString(input.visualKind, 'action.visualKind');
+    requireRecord(params, 'action.params');
+    validateHostileAttackVocabulary({ primitive: input.primitive, params });
+  }
 
   return frozenCopy({
     atMs,
@@ -290,12 +297,8 @@ export function definePattern(input = {}) {
 }
 
 function definePatternUnchecked(input) {
-  requireRecord(input, 'pattern');
-  const id = requireString(input.id, 'pattern.id');
-  const actionsInput = input.actions === undefined ? [] : requireArray(input.actions, 'pattern.actions');
-  for (let index = 0; index < actionsInput.length; index += 1) {
-    if (!Object.prototype.hasOwnProperty.call(actionsInput, index)) fail(`pattern.actions[${index}] is required`);
-  }
+  const id = input.id;
+  const actionsInput = input.actions === undefined ? [] : input.actions;
   const actions = actionsInput.map(defineAction);
   const telegraphMs = input.telegraphMs;
   const repeatTelegraphScale = input.repeatTelegraphScale === undefined ? 0.75 : input.repeatTelegraphScale;
@@ -305,28 +308,35 @@ function definePatternUnchecked(input) {
   const trigger = input.trigger === undefined ? {} : input.trigger;
   const telegraph = input.telegraph === undefined ? {} : input.telegraph;
 
-  requireFinite(telegraphMs, 'pattern.telegraphMs');
-  const minimumTelegraphMs = actions.some((action) => action.counterKind === COUNTER_KIND.REPOSITION) ? 700 : 550;
-  if (telegraphMs < minimumTelegraphMs) fail(`pattern.telegraphMs must be at least ${minimumTelegraphMs}`);
-  requireFinite(repeatTelegraphScale, 'pattern.repeatTelegraphScale');
-  if (repeatTelegraphScale < 0.75 || repeatTelegraphScale > 1) fail('pattern.repeatTelegraphScale must be between 0.75 and 1');
-  requireFinite(recoverMs, 'pattern.recoverMs');
-  if (recoverMs < 0) fail('pattern.recoverMs must be non-negative');
-  if (!Number.isInteger(threatCost) || threatCost < 1 || threatCost > 4) fail('pattern.threatCost must be an integer from 1 to 4');
-  if (typeof fullScreen !== 'boolean') fail('pattern.fullScreen must be boolean');
-  requireRecord(trigger, 'pattern.trigger');
-  requireRecord(telegraph, 'pattern.telegraph');
-  const triggerType = Object.hasOwn(trigger, 'type') ? trigger.type : TRIGGER_TYPE.COOLDOWN;
-  validateHostileAttackVocabulary({ trigger });
-  if (actions.reduce((sum, action) => sum + action.damageShare, 0) > 1.000001) {
-    fail('pattern action damageShare total must not exceed 1');
-  }
-  for (const action of actions) {
-    if (action.primitive !== ATTACK_PRIMITIVE.WALL) continue;
-    const gapSize = action.params.gapSize;
-    if (!Number.isFinite(gapSize) || gapSize < 64) fail('wall action gapSize must be at least 64');
-    if (telegraph.safeGap !== undefined && (!Number.isFinite(telegraph.safeGap) || telegraph.safeGap < 64)) {
-      fail('wall telegraph safeGap must be at least 64');
+  if (VALIDATE_AUTHORED_DATA) {
+    requireRecord(input, 'pattern');
+    requireString(id, 'pattern.id');
+    requireArray(actionsInput, 'pattern.actions');
+    for (let index = 0; index < actionsInput.length; index += 1) {
+      if (!Object.prototype.hasOwnProperty.call(actionsInput, index)) fail(`pattern.actions[${index}] is required`);
+    }
+    requireFinite(telegraphMs, 'pattern.telegraphMs');
+    const minimumTelegraphMs = actions.some((action) => action.counterKind === COUNTER_KIND.REPOSITION) ? 700 : 550;
+    if (telegraphMs < minimumTelegraphMs) fail(`pattern.telegraphMs must be at least ${minimumTelegraphMs}`);
+    requireFinite(repeatTelegraphScale, 'pattern.repeatTelegraphScale');
+    if (repeatTelegraphScale < 0.75 || repeatTelegraphScale > 1) fail('pattern.repeatTelegraphScale must be between 0.75 and 1');
+    requireFinite(recoverMs, 'pattern.recoverMs');
+    if (recoverMs < 0) fail('pattern.recoverMs must be non-negative');
+    if (!Number.isInteger(threatCost) || threatCost < 1 || threatCost > 4) fail('pattern.threatCost must be an integer from 1 to 4');
+    if (typeof fullScreen !== 'boolean') fail('pattern.fullScreen must be boolean');
+    requireRecord(trigger, 'pattern.trigger');
+    requireRecord(telegraph, 'pattern.telegraph');
+    validateHostileAttackVocabulary({ trigger });
+    if (actions.reduce((sum, action) => sum + action.damageShare, 0) > 1.000001) {
+      fail('pattern action damageShare total must not exceed 1');
+    }
+    for (const action of actions) {
+      if (action.primitive !== ATTACK_PRIMITIVE.WALL) continue;
+      const gapSize = action.params.gapSize;
+      if (!Number.isFinite(gapSize) || gapSize < 64) fail('wall action gapSize must be at least 64');
+      if (telegraph.safeGap !== undefined && (!Number.isFinite(telegraph.safeGap) || telegraph.safeGap < 64)) {
+        fail('wall telegraph safeGap must be at least 64');
+      }
     }
   }
 
@@ -344,10 +354,10 @@ function definePatternUnchecked(input) {
 }
 
 function normalizePhase(phase) {
-  requireRecord(phase, 'profile phase');
+  if (VALIDATE_AUTHORED_DATA) requireRecord(phase, 'profile phase');
   const normalized = deepClone(phase);
   if (normalized.rotation === undefined) normalized.rotation = [];
-  requireArray(normalized.rotation, 'phase.rotation');
+  if (VALIDATE_AUTHORED_DATA) requireArray(normalized.rotation, 'phase.rotation');
   normalized.rotation = [...normalized.rotation];
   return frozenCopy(normalized);
 }
@@ -356,11 +366,12 @@ function normalizePatterns(patternsInput) {
   const patterns = Array.isArray(patternsInput)
     ? patternsInput
     : isRecord(patternsInput) ? Object.values(patternsInput) : null;
-  requireArray(patterns, 'profile.patterns');
+  if (VALIDATE_AUTHORED_DATA) requireArray(patterns, 'profile.patterns');
   const normalized = Object.create(null);
   for (const patternInput of patterns) {
     const pattern = definePattern(patternInput);
-    if (Object.prototype.hasOwnProperty.call(normalized, pattern.id)) fail(`duplicate pattern ID: ${pattern.id}`);
+    if (VALIDATE_AUTHORED_DATA
+      && Object.prototype.hasOwnProperty.call(normalized, pattern.id)) fail(`duplicate pattern ID: ${pattern.id}`);
     normalized[pattern.id] = pattern;
   }
   return normalized;
@@ -379,12 +390,11 @@ export function defineAttackProfile(input = {}) {
 }
 
 function defineAttackProfileUnchecked(input) {
-  requireRecord(input, 'attack profile');
-  const id = requireString(input.id, 'profile.id');
-  const name = requireString(input.name, 'profile.name');
+  const id = input.id;
+  const name = input.name;
   const boss = input.boss === undefined ? false : input.boss;
   const initialCooldownMs = input.initialCooldownMs === undefined ? 600 : input.initialCooldownMs;
-  const rotation = input.rotation === undefined ? [] : requireArray(input.rotation, 'profile.rotation');
+  const rotation = input.rotation === undefined ? [] : input.rotation;
   const patterns = normalizePatterns(input.patterns);
   const phasesInput = input.phases === undefined ? [] : input.phases;
   const phases = Array.isArray(phasesInput)
@@ -393,19 +403,25 @@ function defineAttackProfileUnchecked(input) {
       ? Object.fromEntries(Object.entries(phasesInput).map(([key, phase]) => [key, normalizePhase(phase)]))
       : null;
 
-  if (typeof boss !== 'boolean') fail('profile.boss must be boolean');
-  if (phases === null) fail('profile.phases must be an array or object');
-  requireFinite(initialCooldownMs, 'profile.initialCooldownMs');
-  if (initialCooldownMs < 0) fail('profile.initialCooldownMs must be non-negative');
-  const frozenRotation = [...rotation];
-  assertPatternReferences(frozenRotation, patterns, 'profile.rotation');
-  const phaseValues = Array.isArray(phases) ? phases : Object.values(phases ?? {});
-  for (const phase of phaseValues) assertPatternReferences(phase.rotation, patterns, 'phase.rotation');
-  if (boss) {
-    for (const pattern of Object.values(patterns)) {
-      if (pattern.telegraphMs < 800) fail(`boss pattern ${pattern.id} requires telegraphMs of at least 800`);
+  if (VALIDATE_AUTHORED_DATA) {
+    requireRecord(input, 'attack profile');
+    requireString(id, 'profile.id');
+    requireString(name, 'profile.name');
+    requireArray(rotation, 'profile.rotation');
+    if (typeof boss !== 'boolean') fail('profile.boss must be boolean');
+    if (phases === null) fail('profile.phases must be an array or object');
+    requireFinite(initialCooldownMs, 'profile.initialCooldownMs');
+    if (initialCooldownMs < 0) fail('profile.initialCooldownMs must be non-negative');
+    assertPatternReferences(rotation, patterns, 'profile.rotation');
+    const phaseValues = Array.isArray(phases) ? phases : Object.values(phases ?? {});
+    for (const phase of phaseValues) assertPatternReferences(phase.rotation, patterns, 'phase.rotation');
+    if (boss) {
+      for (const pattern of Object.values(patterns)) {
+        if (pattern.telegraphMs < 800) fail(`boss pattern ${pattern.id} requires telegraphMs of at least 800`);
+      }
     }
   }
+  const frozenRotation = [...rotation];
 
   return frozenCopy({
     id,
@@ -470,18 +486,20 @@ function createHostileAttackRegistryUnchecked(definitions, options) {
   const sourceDefinitions = Array.isArray(definitions)
     ? definitions
     : isRecord(definitions) ? Object.values(definitions) : null;
-  requireArray(sourceDefinitions, 'hostile attack definitions');
+  if (VALIDATE_AUTHORED_DATA) requireArray(sourceDefinitions, 'hostile attack definitions');
   const registry = Object.create(null);
-  const fingerprints = new Map();
+  const fingerprints = VALIDATE_AUTHORED_DATA ? new Map() : null;
   for (const definition of sourceDefinitions) {
     const profile = defineAttackProfile(definition);
-    if (Object.prototype.hasOwnProperty.call(registry, profile.id)) fail(`duplicate profile ID: ${profile.id}`);
-    const fingerprint = getAttackFingerprint(profile);
-    if (fingerprints.has(fingerprint)) fail(`duplicate attack fingerprint: ${profile.id}`);
-    fingerprints.set(fingerprint, profile.id);
+    if (VALIDATE_AUTHORED_DATA) {
+      if (Object.prototype.hasOwnProperty.call(registry, profile.id)) fail(`duplicate profile ID: ${profile.id}`);
+      const fingerprint = getAttackFingerprint(profile);
+      if (fingerprints.has(fingerprint)) fail(`duplicate attack fingerprint: ${profile.id}`);
+      fingerprints.set(fingerprint, profile.id);
+    }
     registry[profile.id] = profile;
   }
-  if (options.requireAll) {
+  if (VALIDATE_AUTHORED_DATA && options.requireAll) {
     const expected = new Set(ALL_HOSTILE_SOURCE_IDS);
     const actual = new Set(Object.keys(registry));
     const missing = ALL_HOSTILE_SOURCE_IDS.filter((id) => !actual.has(id));
@@ -507,6 +525,8 @@ const profile = (id, name, boss, rotation, patterns, phases = []) => defineAttac
 });
 
 const PROFILE_DEFINITIONS = [];
+let HIDDEN_TRIAL_DEFINITION;
+if (import.meta.env?.DEV !== false) {
 PROFILE_DEFINITIONS.push(
   profile('thorn_hound', '棘跃扑杀', false, ['leap_sprout'], [
     pattern('leap_sprout', 700, 980, 3, { kind: 'path', color: '#78ef8f' }, [
@@ -902,11 +922,9 @@ PROFILE_DEFINITIONS.push(
     { minHealthRatio: 0, rotation: ['gravity_gate_final', 'anchor_echo_final', 'memory_tide_final'] }
   ])
 );
-export const HOSTILE_ATTACK_PROFILES = createHostileAttackRegistry(PROFILE_DEFINITIONS, { requireAll: true });
-
 // The hidden trial reuses the seven-anchor artwork, not its ordinary chapter moves.
 // Keep this encounter-only variant separate from the 44-source campaign catalogue.
-export const HIDDEN_TRIAL_ATTACK_PROFILE = profile('rift_trial_anchor', '镜中回声', true, ['rift_echo', 'rift_crossfire'], [
+HIDDEN_TRIAL_DEFINITION = profile('rift_trial_anchor', '镜中回声', true, ['rift_echo', 'rift_crossfire'], [
   pattern('rift_echo', 820, 1040, 3, { kind: 'line', color: '#f07cff' }, [
     action('aimed', 'parry', 'rift_old_memory', 0.3, { speed: 285, lifeMs: 2600, size: 9, targetRule: 'stop_history', historyIndex: 0 }),
     action('aimed', 'parry', 'rift_recent_memory', 0.3, { speed: 285, lifeMs: 2600, size: 9, targetRule: 'stop_history', historyIndex: 2 }),
@@ -919,6 +937,49 @@ export const HIDDEN_TRIAL_ATTACK_PROFILE = profile('rift_trial_anchor', '镜中�
   { minHealthRatio: 0.55, rotation: ['rift_echo'] },
   { minHealthRatio: 0, rotation: ['rift_echo', 'rift_crossfire'] }
 ]);
+}
+
+export function expandAuthoredAttackData({ profiles, hidden, quick }) {
+  const expandProfile = (row) => ({
+    id: row[0], name: row[1], boss: row[2], initialCooldownMs: row[3],
+    rotation: row[4], phases: row[5],
+    patterns: Object.assign(Object.create(null), Object.fromEntries(row[6].map((pattern) => [pattern[0], {
+      id: pattern[0], telegraphMs: pattern[1], repeatTelegraphScale: pattern[2],
+      recoverMs: pattern[3], threatCost: pattern[4], fullScreen: pattern[5],
+      trigger: pattern[6], telegraph: pattern[7],
+      actions: pattern[8].map((action) => ({
+        atMs: action[0], primitive: action[1], counterKind: action[2],
+        visualKind: action[3], damageShare: action[4], maxHits: action[5], params: action[6]
+      }))
+    }])))
+  });
+  return { profiles: profiles.map(expandProfile), hidden: expandProfile(hidden),
+    quick: quick?.map(expandProfile) };
+}
+
+export function createPackedAttackRegistry(profiles) {
+  return deepFreeze(Object.assign(Object.create(null),
+    Object.fromEntries(profiles.map((profile) => [profile.id, profile]))));
+}
+
+async function loadAuthoredAttackData() {
+  const response = await fetch(new URL('./hostile-attack-profiles.json', import.meta.url));
+  if (!response.ok) throw new Error(`Attack profiles: HTTP ${response.status}`);
+  return expandAuthoredAttackData(await response.json());
+}
+
+// Production shares one content-hashed JSON asset with the HTML preload.
+const RUNTIME_ATTACK_DATA = import.meta.env?.DEV === false
+  ? await loadAuthoredAttackData()
+  : { profiles: PROFILE_DEFINITIONS, hidden: HIDDEN_TRIAL_DEFINITION };
+
+export const AUTHORED_ATTACK_DATA = RUNTIME_ATTACK_DATA;
+export const HOSTILE_ATTACK_PROFILES = import.meta.env?.DEV === false
+  ? createPackedAttackRegistry(RUNTIME_ATTACK_DATA.profiles)
+  : createHostileAttackRegistry(RUNTIME_ATTACK_DATA.profiles, { requireAll: true });
+export const HIDDEN_TRIAL_ATTACK_PROFILE = import.meta.env?.DEV === false
+  ? deepFreeze(RUNTIME_ATTACK_DATA.hidden)
+  : defineAttackProfile(RUNTIME_ATTACK_DATA.hidden);
 
 export function validateHostileAttackProfiles(registry = HOSTILE_ATTACK_PROFILES) {
   return withProfileError('hostile attack registry', () => {

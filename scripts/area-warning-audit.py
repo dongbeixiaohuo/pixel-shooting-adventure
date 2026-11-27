@@ -144,9 +144,9 @@ def check_area_semantics(page, output, stem):
         assert sample['controls']['fireVisible'] == sample['controls']['coarse']
         assert sample['threatReserved'] <= sample['threatLimit']
         assert all(s['width'] <= 4 and s['shadow'] == 0 for s in sample['strokes'])
-        assert not any(f['phase'] == 'warning' for f in sample['fills'])
-        # Reposition floors retain a translucent 18% tint, never an opaque colored bar.
-        assert all(f['color'] == 'rgba(184, 108, 255, 0.18)' for f in sample['fills'])
+        assert all((f['phase'] == 'warning' and f['color'] == '#b86cff' and 0 < f['alpha'] < 0.14)
+                   or (f['phase'] == 'active' and f['color'] == 'rgba(184, 108, 255, 0.18)'
+                       and f['alpha'] == 0.24) for f in sample['fills'])
     return {'pending': pending, 'expectedShapes': expected, 'samples': samples}
 
 
@@ -213,7 +213,8 @@ def check_wall_cast(page, output, stem):
     assert not pending['controls']['paused'] and pending['controls']['enabled']
     assert pending['controls']['fireVisible'] == pending['controls']['coarse']
     assert pending['strokes'] and all(s['width'] <= 4 and s['shadow'] == 0 for s in pending['strokes'])
-    assert any(s['color'] == '#07131d' for s in pending['strokes']) and not pending['fills']
+    assert any(s['color'] == '#07131d' for s in pending['strokes'])
+    assert len(pending['fills']) == sum(len(w.get('shapes', [])) for w in pending['warnings'])
     page.locator('#gameCanvas').screenshot(path=str(output / f'{stem}-pending.png'))
     page.screenshot(path=str(output / f'{stem}-page.png'))
     expected_cues = sum(len(w.get('entryCue', {}).get('paths', []))
@@ -424,6 +425,7 @@ def main():
                     control = page.locator('#startNormalBtn')
                     control.tap() if args.touch else control.click()
                     page.wait_for_function("() => globalThis.pixelShootingAdventure?.state === 'playing'")
+                    page.wait_for_function('() => pixelShootingAdventure.areGameplayControlsEnabled()')
                     if args.touch:
                         page.wait_for_function("() => document.getElementById('gameShell').dataset.mobileControls === 'true'")
                     environment = page.evaluate("""() => ({touchPoints:navigator.maxTouchPoints,
@@ -454,11 +456,16 @@ def main():
                             warning = page.evaluate("""({level, profileId, patternId, reduced, axisDirection}) => {
                                 const g = pixelShootingAdventure;
                                 g.level = level; g.spawnLevel();
-                                const source = [...g.enemies, g.boss].find(s => s?.attackProfileId === profileId);
+                                // Search the authored encounter across the active wave, deferred supply wave and later waves.
+                                const candidates = [...g.enemies, g.boss,
+                                    ...(g.pendingSupplyEncounter?.enemies ?? []), g.pendingSupplyEncounter?.boss,
+                                    ...g.pendingEnemyWaves.flat()];
+                                const source = candidates.find(s => s?.attackProfileId === profileId);
                                 if (!source) throw Error('Actual encounter lacks ' + profileId);
                                 g.hostileAttackDirector.clear({sources:[...g.enemies,g.boss].filter(Boolean),
                                     projectiles:g.enemyProjectiles});
-                                const isBoss = source === g.boss;
+                                const isBoss = source === g.boss || source === g.pendingSupplyEncounter?.boss;
+                                g.supplyAltars = []; g.pendingSupplyEncounter = null; g.pendingEnemyWaves = [];
                                 g.enemies = isBoss ? [] : [source]; g.boss = isBoss ? source : null;
                                 source.x = 600; source.y = 260; source.health = 1;
                                 source.familyAbilityEnabled = false;
@@ -496,7 +503,6 @@ def main():
                                 }
                                 director.update({...frame, deltaMs:pattern.telegraphMs - 1});
                                 g.visualSettings.reduceFlashes = reduced; g.visualSettings.reduceShake = true;
-                                __renderCombatQA();
                                 globalThis.__areaWarningQA = {source, frame, pattern, axisDirection};
                                 return {profileId, patternId, warnings:structuredClone(source.attackTelegraphs)};
                             }""", {'level': level, 'profileId': profile_id, 'patternId': pattern_id, 'reduced': reduced, 'axisDirection': axis_direction})
@@ -506,6 +512,7 @@ def main():
                                 return images.length > 0 && images.every(i => i.complete && i.naturalWidth > 0);
                             }""")
                             page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+                            page.wait_for_function('() => pixelShootingAdventure.areGameplayControlsEnabled()')
                             # Images can finish while the scheduled frame is held; draw the loaded scene before capturing it.
                             page.evaluate('() => __renderCombatQA()')
                             if args.semantics or args.axis:
@@ -576,7 +583,7 @@ def main():
                             assert placed['rendered'] and not placed['collides']
                             assert placed['strokes'] and all(s['width'] <= 4 and s['shadow'] == 0 for s in placed['strokes'])
                             assert any(s['color'] == '#07131d' for s in placed['strokes'])
-                            assert not placed['fills']
+                            assert len(placed['fills']) == len(placed['warning']['shapes'])
                             if pattern_id == 'archive_route':
                                 assert placed['zoneCount'] == 3 and placed['pulseOffsetMs'] == 1200
                             page.locator('#gameCanvas').screenshot(path=str(output / f'{stem}-arming.png'))

@@ -17,182 +17,64 @@ export const GEM_LABELS = Object.freeze({
   weapon: '武器棱核'
 });
 
-export const CHAPTERS = Object.freeze([
-  {
-    id: 'life',
-    order: 1,
-    levelStart: 1,
-    levelEnd: 10,
-    name: '第一章：绿焰森林',
-    shortName: '绿焰森林',
-    region: '伊芙拉生态穹顶',
-    protocol: '生命协议',
-    thesis: '生命失控',
-    summary: '生命协议仍在运行，但这里已经没有生命。',
-    startLine: '锚点零号，意识恢复。警告：移动将解除局部时间冻结。',
-    colors: {
-      backgroundA: '#0a231a',
-      backgroundB: '#123724',
-      grid: '#2ae67f',
-      enemyColor: '#31d17f'
-    },
-    boss: '翠核母树 伊芙拉',
-    memoryFragments: [
+function chapter(row) {
+  const [id, order, name, shortName, region, protocol, thesis, summary, startLine,
+    colors, boss, memoryFragments, bossDeathLines] = row;
+  return {
+    id, order, levelStart: (order - 1) * 10 + 1, levelEnd: order === 6 ? Infinity : order * 10,
+    name, shortName, region, protocol, thesis, summary, startLine,
+    colors: { backgroundA: colors[0], backgroundB: colors[1], grid: colors[2], enemyColor: colors[3] },
+    boss, memoryFragments, bossDeathLines: Object.fromEntries(bossDeathLines)
+  };
+}
+
+const CHAPTER_ROWS = [
+  ['life', 1, '第一章：绿焰森林', '绿焰森林', '伊芙拉生态穹顶', '生命协议', '生命失控',
+    '生命协议仍在运行，但这里已经没有生命。', '锚点零号，意识恢复。警告：移动将解除局部时间冻结。',
+    ['#0a231a', '#123724', '#2ae67f', '#31d17f'], '翠核母树 伊芙拉', [
       '第43次锚点实验失败。实验体请求我们不要重启他。',
       '伊芙拉生态穹顶原本用于治疗伤员，现在它拒绝承认死亡。',
       '塞蕾娜记录：别把我们叫怪物。我们只是没能及时死去。'
-    ],
-    bossDeathLines: {
-      5: '藤冠断裂，但森林仍在学习你的路线。',
-      10: '我只是……不想让生命结束。'
-    }
-  },
-  {
-    id: 'sun',
-    order: 2,
-    levelStart: 11,
-    levelEnd: 20,
-    name: '第二章：白昼沙漠',
-    shortName: '白昼沙漠',
-    region: '赫里昂能源采集区',
-    protocol: '炎阳协议',
-    thesis: '能源与剥削',
-    summary: '炎阳协议把世界视为债务，把所有生命视为燃料。',
-    startLine: '白昼沙漠没有夜晚。每一次移动，都会让镜阵重新聚焦。',
-    colors: {
-      backgroundA: '#221b0a',
-      backgroundB: '#47320d',
-      grid: '#ffd36a',
-      enemyColor: '#f0b14a'
-    },
-    boss: '太阳债主 赫里昂',
-    memoryFragments: [
+    ], [[5, '藤冠断裂，但森林仍在学习你的路线。'], [10, '我只是……不想让生命结束。']]],
+  ['sun', 2, '第二章：白昼沙漠', '白昼沙漠', '赫里昂能源采集区', '炎阳协议', '能源与剥削',
+    '炎阳协议把世界视为债务，把所有生命视为燃料。', '白昼沙漠没有夜晚。每一次移动，都会让镜阵重新聚焦。',
+    ['#221b0a', '#47320d', '#ffd36a', '#f0b14a'], '太阳债主 赫里昂', [
       '阿维克记录：系统不会背叛人，只会执行人类不敢承认的欲望。',
       '赫里昂能源区把死亡后的灵素也计入产能。',
       '第99个锚点在反应炉边缘解体，日志被标记为可回收热量。'
-    ],
-    bossDeathLines: {
-      15: '狙击阵列离线，正午仍未结束。',
-      20: '债务未清。世界仍在燃烧。'
-    }
-  },
-  {
-    id: 'echo',
-    order: 3,
-    levelStart: 21,
-    levelEnd: 30,
-    name: '第三章：回声海',
-    shortName: '回声海',
-    region: '墨涅摩斯记忆海',
-    protocol: '回声协议',
-    thesis: '记忆与身份',
-    summary: '回声协议保存一切，连玩家的逃避也不会放过。',
-    startLine: '海面像黑色玻璃。你走过的路线，会先于你学会说谎。',
-    colors: {
-      backgroundA: '#071f2f',
-      backgroundB: '#0f4765',
-      grid: '#58d6ff',
-      enemyColor: '#4fc3ff'
-    },
-    boss: '记忆吞鲸 墨涅摩斯',
-    memoryFragments: [
+    ], [[15, '狙击阵列离线，正午仍未结束。'], [20, '债务未清。世界仍在燃烧。']]],
+  ['echo', 3, '第三章：回声海', '回声海', '墨涅摩斯记忆海', '回声协议', '记忆与身份',
+    '回声协议保存一切，连玩家的逃避也不会放过。', '海面像黑色玻璃。你走过的路线，会先于你学会说谎。',
+    ['#071f2f', '#0f4765', '#58d6ff', '#4fc3ff'], '记忆吞鲸 墨涅摩斯', [
       '伊莉娅：我们以为暂停死亡就是拯救生命。',
       '第七锚点仍在复制上一任自己的开火轨迹。',
       '你不是失忆，洛恩。你是在逃避。'
-    ],
-    bossDeathLines: {
-      25: '失败锚点沉入回声海，只留下你的旧弹道。',
-      30: '你不是失忆，洛恩。你是在逃避。'
-    }
-  },
-  {
-    id: 'gravity',
-    order: 4,
-    levelStart: 31,
-    levelEnd: 40,
-    name: '第四章：断星山脉',
-    shortName: '断星山脉',
-    region: '阿特拉斯重力环',
-    protocol: '重力协议',
-    thesis: '秩序与代价',
-    summary: '重力协议维持秩序，也要求所有人接受秩序的代价。',
-    startLine: '山脉正在向天空坠落。停下，先看清哪一边才是地面。',
-    colors: {
-      backgroundA: '#181927',
-      backgroundB: '#32344f',
-      grid: '#aeb8ff',
-      enemyColor: '#a7b0ff'
-    },
-    boss: '断层守门人 阿特拉斯',
-    memoryFragments: [
+    ], [[25, '失败锚点沉入回声海，只留下你的旧弹道。'], [30, '你不是失忆，洛恩。你是在逃避。']]],
+  ['gravity', 4, '第四章：断星山脉', '断星山脉', '阿特拉斯重力环', '重力协议', '秩序与代价',
+    '重力协议维持秩序，也要求所有人接受秩序的代价。', '山脉正在向天空坠落。停下，先看清哪一边才是地面。',
+    ['#181927', '#32344f', '#aeb8ff', '#a7b0ff'], '断层守门人 阿特拉斯', [
       '阿特拉斯判定：重启时间将释放全部未结算灾难。',
       '旧议长备份：自由就是每个人都拿着火把，说自己在寻找光。',
       '别把前进当成正义。前进只是选择承担后果。'
-    ],
-    bossDeathLines: {
-      35: '坠星双子分离，弹道恢复直线。',
-      40: '你赢了。现在，证明前进不是另一种傲慢。'
-    }
-  },
-  {
-    id: 'entropy',
-    order: 5,
-    levelStart: 41,
-    levelEnd: 50,
-    name: '第五章：黑曜火山',
-    shortName: '黑曜火山',
-    region: '沃尔坎熵核炉',
-    protocol: '熵核协议',
-    thesis: '毁灭、重启与选择',
-    summary: '熵核协议知道所有系统都会坏掉，于是它决定提前焚尽一切。',
-    startLine: '熵核炉正在等待你的脚步。移动越多，世界越接近结算。',
-    colors: {
-      backgroundA: '#260b10',
-      backgroundB: '#4c1014',
-      grid: '#ff654d',
-      enemyColor: '#ff4b3e'
-    },
-    boss: '熵炉执行官 沃尔坎',
-    memoryFragments: [
+    ], [[35, '坠星双子分离，弹道恢复直线。'], [40, '你赢了。现在，证明前进不是另一种傲慢。']]],
+  ['entropy', 5, '第五章：黑曜火山', '黑曜火山', '沃尔坎熵核炉', '熵核协议', '毁灭、重启与选择',
+    '熵核协议知道所有系统都会坏掉，于是它决定提前焚尽一切。', '熵核炉正在等待你的脚步。移动越多，世界越接近结算。',
+    ['#260b10', '#4c1014', '#ff654d', '#ff4b3e'], '熵炉执行官 沃尔坎', [
       '熵核协议记录：所有系统都会毁灭。锚点也一样。',
       '五枚协议密钥不是钥匙，是五种互相矛盾的遗言。',
       '时间开始流动，不是因为世界准备好了，而是因为有人愿意承担它。'
-    ],
-    bossDeathLines: {
-      45: '熵炉执行官跪倒，黑曜桥开始冷却。',
-      50: '所有系统都会毁灭。你也一样。'
-    }
-  }
-]);
+    ], [[45, '熵炉执行官跪倒，黑曜桥开始冷却。'], [50, '所有系统都会毁灭。你也一样。']]],
+  ['null_regent', 6, '最终章：零点王座', '零点王座', '棱镜塔核心', '零点计划', '自由与静止',
+    '零点王座正在等待最后一个能证明它错误的锚点。', '纯白空间展开。另一个洛恩正在王座上等待。',
+    ['#141927', '#f1fff8', '#ffffff', '#d8f7ff'], '零点王座', [
+      '你创造了静止核心。',
+      '零点王座不是外来反派，是洛恩最冷酷的理性人格。',
+      '它留下锚点，因为即使是它，也无法证明静止就是正确答案。'
+    ], [[55, '现在告诉我，洛恩。你凭什么认为流动比静止更仁慈？']]]
+];
 
-export const FINAL_CHAPTER = Object.freeze({
-  id: 'null_regent',
-  order: 6,
-  levelStart: 51,
-  levelEnd: Infinity,
-  name: '最终章：零点王座',
-  shortName: '零点王座',
-  region: '棱镜塔核心',
-  protocol: '零点计划',
-  thesis: '自由与静止',
-  summary: '零点王座正在等待最后一个能证明它错误的锚点。',
-  startLine: '纯白空间展开。另一个洛恩正在王座上等待。',
-  colors: {
-    backgroundA: '#141927',
-    backgroundB: '#f1fff8',
-    grid: '#ffffff',
-    enemyColor: '#d8f7ff'
-  },
-  boss: '零点王座',
-  memoryFragments: [
-    '你创造了静止核心。',
-    '零点王座不是外来反派，是洛恩最冷酷的理性人格。',
-    '它留下锚点，因为即使是它，也无法证明静止就是正确答案。'
-  ],
-  bossDeathLines: {
-    55: '现在告诉我，洛恩。你凭什么认为流动比静止更仁慈？'
-  }
-});
+export const CHAPTERS = Object.freeze(CHAPTER_ROWS.slice(0, 5).map(chapter));
+export const FINAL_CHAPTER = Object.freeze(chapter(CHAPTER_ROWS[5]));
 
 export const CAMPAIGN_ENDING = Object.freeze({
   kicker: '战役完成',
@@ -216,19 +98,19 @@ export const HIDDEN_TRIAL_ENDING = Object.freeze({
   returnLabel: '带着裂隙记录返回榜单'
 });
 
-const BOSS_SPECS = Object.freeze({
-  5: { name: '藤冠猎手', archetype: 'rhythm_gatekeeper', visualId: 'rhythm_gatekeeper', color: '#31d17f', timeRule: 'pressure_vines' },
-  10: { name: '翠核母树 伊芙拉', archetype: 'forest_guardian_trial', visualId: 'forest_guardian', color: '#31d17f', timeRule: 'life_afterimage' },
-  15: { name: '日冕狙击阵列', archetype: 'rhythm_gatekeeper', visualId: 'solar_sniper_array', color: '#ffcd54', timeRule: 'solar_sniper_lines' },
-  20: { name: '太阳债主 赫里昂', archetype: 'theme_boss', visualId: 'helion', color: '#f0b14a', timeRule: 'heat_debt' },
-  25: { name: '第七锚点', archetype: 'time_combo_gate', visualId: 'seventh_anchor', color: '#58d6ff', timeRule: 'anchor_echo' },
-  30: { name: '记忆吞鲸 墨涅摩斯', archetype: 'theme_boss', visualId: 'mnemosyne', color: '#4fc3ff', timeRule: 'memory_barrage' },
-  35: { name: '坠星双子', archetype: 'time_combo_gate', visualId: 'fallen_star_twins', color: '#aeb8ff', timeRule: 'gravity_split' },
-  40: { name: '断层守门人 阿特拉斯', archetype: 'theme_boss', visualId: 'atlas_gatekeeper', color: '#a7b0ff', timeRule: 'gravity_gate' },
-  45: { name: '熵炉执行官 沃尔坎', archetype: 'rhythm_gatekeeper', visualId: 'vulcan_executor', color: '#ff654d', timeRule: 'entropy_overload' },
-  50: { name: '零点王座前哨', archetype: 'theme_boss', visualId: 'null_vanguard', color: '#ff4b3e', timeRule: 'protocol_collapse' },
-  55: { name: '零点王座', archetype: 'time_combo_gate', visualId: 'null_regent', color: '#f1fff8', timeRule: 'null_regent' }
-});
+const BOSS_SPECS = Object.freeze(Object.fromEntries([
+  [5, '藤冠猎手', 'rhythm_gatekeeper', 'rhythm_gatekeeper', '#31d17f', 'pressure_vines'],
+  [10, '翠核母树 伊芙拉', 'forest_guardian_trial', 'forest_guardian', '#31d17f', 'life_afterimage'],
+  [15, '日冕狙击阵列', 'rhythm_gatekeeper', 'solar_sniper_array', '#ffcd54', 'solar_sniper_lines'],
+  [20, '太阳债主 赫里昂', 'theme_boss', 'helion', '#f0b14a', 'heat_debt'],
+  [25, '第七锚点', 'time_combo_gate', 'seventh_anchor', '#58d6ff', 'anchor_echo'],
+  [30, '记忆吞鲸 墨涅摩斯', 'theme_boss', 'mnemosyne', '#4fc3ff', 'memory_barrage'],
+  [35, '坠星双子', 'time_combo_gate', 'fallen_star_twins', '#aeb8ff', 'gravity_split'],
+  [40, '断层守门人 阿特拉斯', 'theme_boss', 'atlas_gatekeeper', '#a7b0ff', 'gravity_gate'],
+  [45, '熵炉执行官 沃尔坎', 'rhythm_gatekeeper', 'vulcan_executor', '#ff654d', 'entropy_overload'],
+  [50, '零点王座前哨', 'theme_boss', 'null_vanguard', '#ff4b3e', 'protocol_collapse'],
+  [55, '零点王座', 'time_combo_gate', 'null_regent', '#f1fff8', 'null_regent']
+].map(([level, name, archetype, visualId, color, timeRule]) => [level, { name, archetype, visualId, color, timeRule }])));
 
 export function getChapterForLevel(level) {
   return CHAPTERS.find((chapter) => level >= chapter.levelStart && level <= chapter.levelEnd) ?? FINAL_CHAPTER;

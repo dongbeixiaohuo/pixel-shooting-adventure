@@ -8,7 +8,7 @@ const page = new DOMParser().parseFromString(markup, 'text/html');
 document.body.replaceChildren(page.querySelector('#gameShell'));
 const ui = new UIController();
 const engine = new GameEngine(ui.refs.gameCanvas, ui, { storage: { getItem: () => null, setItem() {} }, audio: {}, leaderboardClient: null });
-const challenge = { day: '2026-09-06', ruleVersion: 'daily-v1' };
+const challenge = { day: '2026-09-06', ruleVersion: 'daily-v2' };
 const baseAddress = new URL('/', location.href).href;
 ui.bind({
   start: (mode, name) => engine.start(mode, name),

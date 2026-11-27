@@ -166,7 +166,7 @@ export function resolvePlayerProjectileHits(options) {
 
         hit = true;
         recordProjectileHit(bullet, enemy);
-        const damage = getProjectileDamageAgainstEnemy(enemy, bullet.damage);
+        const damage = getProjectileDamageAgainstEnemy(enemy, getDirectProjectileDamage(bullet, enemy, true));
         enemy.health -= damage;
         bullet.pierceLeft -= 1;
         onDamageText?.(enemy, damage, bullet);
@@ -227,7 +227,7 @@ export function resolvePlayerProjectileHits(options) {
       ) {
         hit = true;
         recordProjectileHit(bullet, boss);
-        const damage = getProjectileDamageAgainstEnemy(boss, bullet.damage);
+        const damage = getProjectileDamageAgainstEnemy(boss, getDirectProjectileDamage(bullet, boss));
         boss.health -= damage;
         bullet.pierceLeft -= 1;
         onDamageText?.(boss, damage, bullet);
@@ -358,6 +358,19 @@ export function getProjectileDamageAgainstEnemy(enemy, damage) {
 
   const reduction = clamp(enemy.shieldDamageReduction ?? 0.55, 0, 0.85);
   return Math.max(1, Math.ceil(cursedDamage * (1 - reduction)));
+}
+
+function getDirectProjectileDamage(projectile, target, allowExecute = false) {
+  if (allowExecute && (target.maxHealth ?? 0) > 0
+    && target.health / target.maxHealth <= (projectile.executeThreshold ?? 0)) {
+    return target.health;
+  }
+  if (!projectile.farDamageMultiplier) return projectile.damage;
+  const center = getCenter(target);
+  const distance = Math.hypot(center.x - (projectile.shotOriginX ?? center.x), center.y - (projectile.shotOriginY ?? center.y));
+  const start = projectile.farDamageStart ?? 260;
+  const ratio = clamp((distance - start) / start, 0, 1);
+  return projectile.damage * (1 + (projectile.farDamageMultiplier - 1) * ratio);
 }
 
 export function projectileIntersectsTarget(projectile, target) {

@@ -10,7 +10,7 @@ const panels = {
   menu: ['startQuickBtn', 'startNormalBtn'], pauseMenu: ['resumeBtn', 'quitBtn'],
   gameOverMenu: ['gameOverRestartBtn', 'gameOverQuitBtn'], upgradePanel: ['closeUpgradeBtn'],
   armoryPanel: ['closeArmoryBtn'], finalePanel: ['enterHiddenTrialBtn', 'finaleReturnBtn'],
-  quickChoicePanel: ['quickChoiceQuitBtn'], lootRevealPanel: ['closeLootRevealBtn']
+  quickChoicePanel: ['quickChoiceQuitBtn'], timeRelicChoicePanel: ['timeRelicChoices'], lootRevealPanel: ['closeLootRevealBtn']
 };
 
 function mount(t) {
@@ -59,7 +59,8 @@ test('all modal entry points move focus inside and prevent background interactio
     ['showTestConsole', 'testConsole', [{}]],
     ['showMenu', 'menu', []], ['showPause', 'pauseMenu', []], ['showGameOver', 'gameOverMenu', []],
     ['showUpgrade', 'upgradePanel', []], ['showArmory', 'armoryPanel', []],
-    ['showFinale', 'finalePanel', [{ outcome: 'hidden' }]], ['showQuickChoice', 'quickChoicePanel', []]
+    ['showFinale', 'finalePanel', [{ outcome: 'hidden' }]], ['showQuickChoice', 'quickChoicePanel', []],
+    ['showTimeRelicChoice', 'timeRelicChoicePanel', [[{ id: 'stillness_charge', name: '静观电容', school: '停驻爆发', description: '停住蓄力。' }], 0]]
   ]) {
     elements.get('gameCanvas').focus();
     ui[method](true, ...args);
