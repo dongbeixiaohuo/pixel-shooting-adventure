@@ -101,9 +101,7 @@ def main():
                                 return {strokes, fills};
                             }""")
                             assert traces['strokes'] and all(s['width'] <= 4 and s['shadow'] == 0 for s in traces['strokes'])
-                            expected_dark = expected + sum(
-                                bool(w.get('visualKind')) and w['kind'] in {'line', 'lane', 'path'}
-                                for w in warning['warnings'])
+                            expected_dark = expected
                             assert sum(s['color'] == '#07131d' for s in traces['strokes']) == expected_dark
                             assert len(traces['fills']) >= expected
                             warning_path = output / f'{stem}-warning.png'

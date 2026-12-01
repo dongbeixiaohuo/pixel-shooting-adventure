@@ -1517,7 +1517,22 @@ export class GameEngine {
     for (const projectile of projectiles) {
       this.applyPlayerProjectileUpgrades(projectile);
       this.applyCounterWindow(projectile);
+      if (this.quickRun && !this.quickRun.challenge && projectile.weaponId === 'basic_knife') {
+        // The short-run hollow-shot lesson uses the starter blade. Its deflection
+        // does not grant the combat knife's stacking damage bonus.
+        projectile.parriesProjectiles = true;
+        projectile.parryDamageCap = 0;
+      }
       this.pushPlayerProjectiles([projectile]);
+    }
+
+    const counterWeaponId = projectiles.find(projectile => projectile.countered)?.weaponId;
+    for (const attack of attacks) {
+      const shots = attacks.length === 1 ? projectiles : projectiles.filter(p => p.weaponId === attack.weaponId);
+      if (shots.length) this.emitWeaponReleaseEffect(attack.weaponId, {
+        origin: attack.origin, targetPoint, direction, projectiles: shots, command,
+        countered: attack.weaponId === counterWeaponId
+      });
     }
 
     if (this.activeWeaponId === 'prism_beam' && !spearVolley) {
@@ -1525,7 +1540,6 @@ export class GameEngine {
       this.audio?.playWeaponSpecial?.('prism_beam');
       return;
     }
-    this.emitWeaponReleaseEffect(this.activeWeaponId, { origin, targetPoint, direction, projectiles, command });
 
     if (this.activeWeaponId === 'pulse_rifle' && this.audio?.playBurstLayer) {
       this.audio.playBurstLayer(this.activeWeaponId, command.sequenceIndex ?? 0);
@@ -1534,10 +1548,11 @@ export class GameEngine {
     }
   }
 
-  emitWeaponReleaseEffect(weaponId, { origin, targetPoint, direction, projectiles, command }) {
+  emitWeaponReleaseEffect(weaponId, { origin, targetPoint, direction, projectiles, command,
+    countered = projectiles.some(projectile => projectile.countered) }) {
     const profile = getWeaponEffectProfile(weaponId);
     const visibleProjectile = projectiles.find((projectile) => !projectile.hiddenProjectile) ?? projectiles[0];
-    if (projectiles.some(projectile => projectile.countered)) {
+    if (countered) {
       this.weaponEffects?.emit({ kind: 'counter_release', style: 'counter', x: origin.x, y: origin.y,
         direction, radius: 38, color: '#fff4ba', lifeMs: 220, timeDomain: 'real', layer: 'combat' });
       this.audio?.playCounterRelease?.();
@@ -2023,7 +2038,13 @@ export class GameEngine {
       onParry: ({ hostileProjectile, blade }) => {
         const x = hostileProjectile.x + (hostileProjectile.width ?? 0) / 2;
         const y = hostileProjectile.y + (hostileProjectile.height ?? 0) / 2;
-        this.particles?.burst?.(x, y, blade.color ?? '#f7fbff', 7, { size: 2, lifeMs: 260 });
+        if (this.quickRun && !this.quickRun.challenge) {
+          this.weaponEffects?.emit({ kind: 'combat_strike', style: 'split_shell', x, y,
+            direction: impactDirection({ vx: blade.vx, vy: blade.vy }), radius: 21,
+            lifeMs: 190, timeDomain: 'real', layer: 'combat' });
+        } else {
+          this.particles?.burst?.(x, y, blade.color ?? '#f7fbff', 7, { size: 2, lifeMs: 260 });
+        }
       }
     });
     if (parry.parriedCount > 0) {
@@ -2091,7 +2112,8 @@ export class GameEngine {
     if (!target) {
       return;
     }
-    const strike = (this.combatFeedback ??= new CombatFeedback()).impact(effect, this.weaponEffects, this.fireClockMs ?? 0);
+    const strike = (this.combatFeedback ??= new CombatFeedback()).impact(effect, this.weaponEffects,
+      this.fireClockMs ?? 0);
     if (strike) {
       if (!strike.repeated) {
         if (strike.intensity > 0) this.triggerScreenImpact(strike.intensity, 150, strike.color);
@@ -2175,6 +2197,9 @@ export class GameEngine {
         y: visualY,
         color: meta.color,
         radius: meta.radius,
+        weaponId: effect.projectile?.weaponId,
+        direction: impactDirection(effect.projectile),
+        timeDomain: effect.kind === 'weapon_hit' ? 'real' : 'world',
         impactVisual: effect.projectile?.impactVisual,
         layer: 'combat',
         lifeMs: prismBeamHit ? 190 : effect.kind === 'weapon_hit' ? 150 : 240

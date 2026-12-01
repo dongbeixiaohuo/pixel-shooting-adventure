@@ -10,7 +10,9 @@
     .feel-controls h1 { font-size: 18px; margin: 0 0 4px; color: #ffd28a; }
     .feel-controls p { margin: 4px 0 8px; }
     .feel-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-    .feel-actions button { min-height: 44px; padding: 8px 12px; font: inherit; background: #18303a; color: #e5f7ef; border: 1px solid #62838b; cursor: pointer; }
+    .feel-actions label { align-self: center; }
+    .feel-actions :is(button, select) { min-height: 44px; padding: 8px 12px; font: inherit; background: #18303a; color: #e5f7ef; border: 1px solid #62838b; cursor: pointer; }
+    .feel-actions + .feel-actions { margin-top: 8px; }
     .feel-actions button[aria-pressed="true"] { color: #071018; background: #ffd28a; }
     #gameShell { margin: 0 auto; height: 100%; }
     #rankedRunStatus { display: none; }
@@ -21,7 +23,14 @@
 <body>
   <section class="feel-controls" aria-label="隔离试玩控制">
     <h1>打击反馈 · 隔离试玩</h1>
-    <p>内存存档，不上传成绩。WASD / 方向键移动，空格射击；长按空格给重炮蓄力。停下松键，时间静止。</p>
+    <p>内存存档，不上传成绩。WASD / 方向键移动，空格攻击。停下松键，时间静止。</p>
+    <div class="feel-actions">
+      <label for="feelWeapon">靶场武器</label>
+      <select id="feelWeapon" aria-describedby="feelStatus">
+        <option value="" disabled selected>选择武器</option>
+      </select>
+      <button id="feelReset">重置靶场</button>
+    </div>
     <div class="feel-actions">
       <button data-weapon="scatter_fang" aria-pressed="false">裂齿散射枪 · 近距离重击</button>
       <button data-weapon="pierce_lance" aria-pressed="false">炎阳断刃 · 一线贯穿</button>

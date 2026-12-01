@@ -2,7 +2,7 @@ import { clamp } from '../core/math.js';
 import { drawCounterReady, hitRenderOffset } from './combat-feedback.js';
 import { BattlefieldBackgroundRenderer } from './battlefield-background-renderer.js';
 import { CharacterSpriteRenderer } from './character-sprite-renderer.js';
-import { HostileProjectileRenderer } from './hostile-projectile-renderer.js';
+import { HostileProjectileRenderer, drawCastSpark } from './hostile-projectile-renderer.js';
 import { WarningOverlayLayout } from './warning-overlay-layout.js';
 import { getBossSprite, getEnemySprite, getPlayerSprite } from './sprite-assets.js';
 import { drawWeaponEffects, drawWeaponProjectile, drawWeaponProjectileLinks } from './weapon-effect-renderer.js';
@@ -31,6 +31,13 @@ export class Renderer {
   }
 
   isSceneReady(state) {
+    if (state.state === 'playing' && !this.weaponArt) {
+      this.hostileProjectileRenderer.groundAtlas = createImage('assets/sprites/ground-hazards.png');
+      this.weaponArt = {
+        flight: createImage('assets/sprites/weapon-flight.png'),
+        contact: createImage('assets/sprites/weapon-contact.png')
+      };
+    }
     let ready = this.battlefieldBackgrounds.isReady(state.level);
     this.battlefieldBackgrounds.preload(state.nextSceneLevel ?? state.level + 1);
     ready = this.characterSprites.isReady({ kind: 'player', id: 'hunter',
@@ -71,6 +78,7 @@ export class Renderer {
       + enemies.length
       + gemsOnMap.length
     ) >= REDUCED_EFFECT_ENTITY_THRESHOLD;
+    const weaponOptions = { art: this.weaponArt, reducedEffects: this.reducedEffects };
     const impactRatio = state.impact?.remainingMs > 0
       ? clamp(state.impact.remainingMs / Math.max(1, state.impact.durationMs), 0, 1)
       : 0;
@@ -83,7 +91,7 @@ export class Renderer {
     ctx.translate(offsetX, offsetY);
     this.drawBackground(state);
     this.drawFocusField(state);
-    drawWeaponEffects(ctx, weaponEffects, 'ground');
+    drawWeaponEffects(ctx, weaponEffects, 'ground', weaponOptions);
     this.drawTelegraphs(state);
     if (state.tutorial?.projectile) this.drawEnemyProjectile(state.tutorial.projectile);
     this.drawGems(gemsOnMap);
@@ -91,17 +99,18 @@ export class Renderer {
     drawSupplyAltars(ctx, state.supplyAltars, state.worldTimeMs, this.reducedEffects);
     this.drawProjectiles(enemyProjectiles);
     this.drawEnemies(enemies);
-    if (state.boss) this.drawBoss(state.boss);
+    const casualQuick = Boolean(state.quickRun && !state.quickRun.challenge);
+    if (state.boss) this.drawBoss(state.boss, casualQuick);
     this.drawDeathVisuals(deathVisuals);
     drawWeaponProjectileLinks(ctx, playerProjectiles);
-    this.drawProjectiles(playerProjectiles);
+    this.drawProjectiles(playerProjectiles, weaponOptions);
     drawSignatureWeaponState(ctx, state.spearTracks, playerProjectiles, this.reducedEffects);
-    drawWeaponEffects(ctx, weaponEffects, 'combat');
+    drawWeaponEffects(ctx, weaponEffects, 'combat', weaponOptions);
     state.crown?.assets?.draw?.(ctx, state, 'wings');
     this.drawPlayer(state.player);
     drawCounterReady(ctx, state.player);
     state.crown?.assets?.draw?.(ctx, state, 'combat');
-    drawWeaponEffects(ctx, weaponEffects, 'player');
+    drawWeaponEffects(ctx, weaponEffects, 'player', weaponOptions);
     this.drawParticles(particles, floaters, rings);
     this.drawHostileEdgeIndicators(enemyProjectiles);
     ctx.restore();
@@ -195,14 +204,13 @@ export class Renderer {
     const y = player.y + player.height / 2;
 
     ctx.save();
-    ctx.globalAlpha = frozen ? 0.44 : 0.28;
+    // Keep the time cue under the character; a wide ring reads like a hazard radius.
+    ctx.globalAlpha = frozen ? 0.62 : 0.34;
     ctx.strokeStyle = frozen ? '#5ee7ff' : '#ffd95a';
-    ctx.lineWidth = frozen ? 3 : 2;
-    ctx.setLineDash(frozen ? [10, 8] : [18, 14]);
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(x, y, frozen ? 86 : 62, 0, Math.PI * 2);
+    ctx.ellipse(x, player.y + player.height, player.width * 0.74, 4, 0, 0, Math.PI);
     ctx.stroke();
-    ctx.setLineDash([]);
 
     const cinematic = Boolean(state.presentation?.cinematic);
     const gradientKey = `${x}:${y}:${width}:${height}:${cinematic}`;
@@ -324,16 +332,7 @@ export class Renderer {
       this.ctx.globalAlpha = 0.35 + progress * 0.5;
       this.ctx.strokeStyle = telegraph.color;
       this.ctx.lineWidth = telegraph.width + progress * 2;
-      this.ctx.setLineDash([16, 10]);
-      this.ctx.beginPath();
-      this.ctx.moveTo(telegraph.x1, telegraph.y1);
-      this.ctx.lineTo(telegraph.x2, telegraph.y2);
-      this.ctx.stroke();
-      this.ctx.setLineDash([]);
-      this.ctx.fillStyle = '#fff8d8';
-      this.ctx.beginPath();
-      this.ctx.arc(telegraph.x1, telegraph.y1, 4 + progress * 4, 0, Math.PI * 2);
-      this.ctx.fill();
+      drawCastSpark(this.ctx, telegraph.x1, telegraph.y1, telegraph.x2, telegraph.y2, progress);
       this.ctx.restore();
     }
 
@@ -345,20 +344,20 @@ export class Renderer {
       this.hostileProjectileRenderer.drawTelegraph(telegraph, warningOptions);
   }
 
-  drawProjectiles(projectiles = []) {
+  drawProjectiles(projectiles = [], options) {
     if (!Array.isArray(projectiles)) return;
     for (const projectile of projectiles) {
       if (projectile.owner === 'enemy') {
         this.drawEnemyProjectile(projectile);
       } else {
-        this.drawPlayerProjectile(projectile);
+        this.drawPlayerProjectile(projectile, options);
       }
     }
   }
 
-  drawPlayerProjectile(projectile) {
+  drawPlayerProjectile(projectile, options = { art: this.weaponArt, reducedEffects: this.reducedEffects }) {
     if (projectile.crown) return;
-    drawWeaponProjectile(this.ctx, projectile, { reducedEffects: this.reducedEffects });
+    drawWeaponProjectile(this.ctx, projectile, options);
   }
 
   drawEnemyProjectile(projectile) {
@@ -465,10 +464,11 @@ export class Renderer {
     }
   }
 
-  drawBoss(boss) {
+  drawBoss(boss, casualQuick = false) {
     const { ctx } = this;
     const sprite = getBossSprite(boss.archetype);
     const hitOffset = hitRenderOffset(boss, this.reducedEffects);
+    if (casualQuick && boss.attackProfileId === 'quick_boss') drawNeedleCrown(ctx, boss);
     const authored = this.characterSprites.draw(ctx, { ...boss, x: boss.x + hitOffset.x, y: boss.y + hitOffset.y }, {
       kind: 'boss',
       id: boss.visualId ?? boss.archetype
@@ -750,6 +750,28 @@ function drawTriangle(ctx, size) {
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
+}
+
+function drawNeedleCrown(ctx, boss) {
+  const cast = boss.attackState;
+  const warning = boss.attackTelegraphs?.[0];
+  if (cast?.phase !== 'telegraph' || !warning?.chargeMs
+    || !['needle_rain', 'crossfire'].includes(cast.patternId)) return;
+  const open = Math.min(1, cast.elapsedMs / warning.chargeMs);
+  const spread = 0.11 + open * 0.38;
+  ctx.save();
+  ctx.translate(boss.x + boss.width / 2, boss.y + boss.height * 0.23);
+  ctx.rotate(-2 * spread);
+  ctx.fillStyle = '#fff4c9';
+  ctx.strokeStyle = '#79452d';
+  ctx.lineWidth = 2;
+  for (let i = -2; i <= 2; i++) {
+    ctx.beginPath();
+    ctx.moveTo(-4, -8); ctx.lineTo(1, -32 - open * 13); ctx.lineTo(4, -10);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.rotate(spread);
+  }
+  ctx.restore();
 }
 
 function drawHealthBar(ctx, x, y, width, ratio, color = '#00ff88') {

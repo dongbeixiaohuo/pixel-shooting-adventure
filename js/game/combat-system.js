@@ -330,7 +330,7 @@ export function resolveProjectileParries({
       onParry?.({ blade, hostileProjectile });
     }
 
-    if (bladeParries <= 0) {
+    if (bladeParries <= 0 || blade.parryDamageCap === 0) {
       continue;
     }
 

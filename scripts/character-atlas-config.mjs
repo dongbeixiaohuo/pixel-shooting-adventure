@@ -1,6 +1,6 @@
-import { CHARACTER_ANIMATION_SPECS } from '../js/game/character-animation-data.js';
+import { CHARACTER_ANIMATION_SPECS, QUICK_THORN_HOUND_VISUAL_ID } from '../js/game/character-animation-data.js';
 import { WEAPON_ORDER } from '../js/core/weapon-system.js';
-import { BOSS_ECOSYSTEMS } from '../js/game/boss-ecosystem-data.js';
+import { BOSS_MINION_DEFINITIONS } from '../js/game/boss-ecosystem-data.js';
 
 const COMMON = ['#061019', '#132b35', '#f1fff8', '#f0b889'];
 const HUNTER = Object.freeze([
@@ -78,20 +78,12 @@ export const CHARACTER_ATLAS_JOBS = Object.freeze([
   enemyJob('time_warper', 'assets/source/characters/time-warper-source.png', [
     ...COMMON, '#241d18', '#4d3927', '#80603a', '#b78a55', '#ffd166', '#f4e2c0', '#5ee7ff'
   ]),
-  ...BOSS_ECOSYSTEMS.flatMap((ecosystem) => ecosystem.minions.map((minion) => job(
-    `enemy:${minion.id}`,
-    CHARACTER_ANIMATION_SPECS[`enemy:${minion.baseType}`].image,
-    [],
-    {
-      variantStyle: {
-        bodyPlan: minion.baseType,
-        motif: ecosystem.motif,
-        accent: ecosystem.accent,
-        secondary: ecosystem.secondary,
-        slot: minion.slot
-      }
-    }
-  ))),
+  job(`enemy:${QUICK_THORN_HOUND_VISUAL_ID}`, 'assets/source/characters/quick-thorn-hound-source.png', [
+    '#130e18', '#211720', '#30202c', '#432735', '#553341', '#6d414a', '#825353', '#98645a',
+    '#ac7864', '#c18b6b', '#d3a47d', '#e4ba8e', '#edd2a9', '#f6e6c7',
+    '#984816', '#c26820', '#f09733', '#ffc85a'
+  ]),
+  ...BOSS_MINION_DEFINITIONS.map(minion => job(`enemy:${minion.id}`, null, [], { chapterMinion: minion })),
   job('boss:rhythm_gatekeeper', 'assets/source/characters/rhythm-gatekeeper-source.png', [
     ...COMMON, '#10291b', '#225f39', '#31d17f', '#7dff9b', '#ffcd54', '#ff6f5c',
     '#5ee7ff', '#8d7cff'
@@ -213,6 +205,7 @@ function job(key, source, palette, options = {}) {
   return Object.freeze({
     key,
     source,
+    chapterMinion: options.chapterMinion ?? null,
     output: CHARACTER_ANIMATION_SPECS[key].image,
     metadata: CHARACTER_ANIMATION_SPECS[key].metadata,
     palette: Object.freeze(palette),

@@ -292,11 +292,11 @@ test('the full enemy roster has distinct silhouettes and boss mass exceeds tank 
       job.spec.frameHeight
     );
   });
-  assert.equal(roleJobs.length, 10 + BOSS_MINION_DEFINITIONS.length);
+  assert.equal(roleJobs.length, 11 + BOSS_MINION_DEFINITIONS.length);
   assert.equal(roleJobs.reduce((total, job) => total + Object.values(job.spec.states).reduce(
     (count, state) => count + state.frames.length,
     0
-  ), 0), 688);
+  ), 0), 707);
   assert.equal(new Set(silhouettes).size, roleJobs.length);
 
   const tankJob = CHARACTER_ATLAS_JOBS.find((job) => job.key === 'enemy:tank');
@@ -322,7 +322,7 @@ test('the full enemy roster has distinct silhouettes and boss mass exceeds tank 
 
 test('ten behavior body plans remain shape-distinct at actual draw size', () => {
   const roleJobs = CHARACTER_ATLAS_JOBS.filter((job) => (
-    job.key.startsWith('enemy:') && !job.variantStyle.motif
+    job.key.startsWith('enemy:') && job.variantStyle && !job.variantStyle.motif
   ));
   const silhouettes = new Map(roleJobs.map((job) => [job.key, actualDrawSilhouette(job)]));
 
@@ -346,24 +346,24 @@ test('ten behavior body plans remain shape-distinct at actual draw size', () => 
   assert.equal(silhouetteDistance(silhouettes.get('enemy:charger'), recolorOnly), 0);
 });
 
-test('ecosystem accessories add substantial contours instead of recolor-only variants', () => {
+test('chapter minions have distinct contours at gameplay size within each faction and across shared behaviors', () => {
   const roleJobs = CHARACTER_ATLAS_JOBS.filter((job) => (
-    job.key.startsWith('enemy:') && !job.variantStyle.motif
+    job.key.startsWith('enemy:') && job.variantStyle && !job.variantStyle.motif
   ));
-  const variantJobs = CHARACTER_ATLAS_JOBS.filter((job) => job.variantStyle?.motif);
+  const variantJobs = CHARACTER_ATLAS_JOBS.filter((job) => job.chapterMinion);
   const silhouettes = new Map([...roleJobs, ...variantJobs].map((job) => [
     job.key,
     actualDrawSilhouette(job)
   ]));
-  const motifs = new Set();
+  const factions = new Set();
 
   for (const variant of variantJobs) {
     const base = roleJobs.find((job) => (
-      job.variantStyle.bodyPlan === variant.variantStyle.bodyPlan
+      job.spec.id === variant.chapterMinion.baseType
     ));
     const baseSilhouette = silhouettes.get(base.key);
     const variantSilhouette = silhouettes.get(variant.key);
-    motifs.add(variant.variantStyle.motif);
+    factions.add(variant.chapterMinion.ecosystemId);
     assert.ok(
       addedCoverage(baseSilhouette, variantSilhouette) >= 0.1,
       `${variant.key} must add at least ten percent contour coverage over ${base.key}`
@@ -372,7 +372,7 @@ test('ecosystem accessories add substantial contours instead of recolor-only var
 
   for (const base of roleJobs) {
     const family = variantJobs.filter((job) => (
-      job.variantStyle.bodyPlan === base.variantStyle.bodyPlan
+      job.chapterMinion.baseType === base.spec.id
     ));
     assert.ok(family.length >= 2, `${base.key} needs cross-ecosystem comparisons`);
     for (let left = 0; left < family.length; left += 1) {
@@ -389,7 +389,17 @@ test('ecosystem accessories add substantial contours instead of recolor-only var
   }
 
   assert.equal(variantJobs.length, 33);
-  assert.equal(motifs.size, 11);
+  assert.equal(factions.size, 11);
+  for (const faction of factions) {
+    const members = variantJobs.filter(job => job.chapterMinion.ecosystemId === faction);
+    assert.equal(members.length, 3);
+    for (const [index, a] of members.entries()) {
+      for (const b of members.slice(index + 1)) {
+        assert.ok(silhouetteDistance(silhouettes.get(a.key), silhouettes.get(b.key)) >= 0.24,
+          `${faction} must distinguish ${a.key} and ${b.key} by shape`);
+      }
+    }
+  }
 });
 
 test('boss concept animator creates seven distinct mechanism-ready state rows', () => {

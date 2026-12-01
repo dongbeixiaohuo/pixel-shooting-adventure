@@ -20,6 +20,13 @@ const playerSpec = () => ({
 
 const expectedSpecs = {
   ...Object.fromEntries(WEAPON_ORDER.map((weaponId) => [`player:${weaponId}`, playerSpec()])),
+  'enemy:quick_thorn_hound': {
+    size: [96, 56],
+    grid: [4, 6],
+    draw: [88, 51],
+    anchor: { x: 48, y: 49 },
+    states: ['idle', 'move', 'windup', 'attack', 'hurt', 'death']
+  },
   'enemy:charger': {
     size: [32, 32],
     grid: [4, 6],

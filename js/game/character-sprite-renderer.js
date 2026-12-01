@@ -1,7 +1,9 @@
 import {
   getCharacterAnimationSpec,
+  QUICK_THORN_HOUND_VISUAL_ID,
   resolveCharacterAnimationFrame
 } from './character-animation-data.js';
+import { getChapterWindupPose, resolveQuickHoundAttackPose } from './hostile-visual-system.js';
 
 export class CharacterSpriteRenderer {
   constructor(
@@ -53,14 +55,17 @@ export class CharacterSpriteRenderer {
       return false;
     }
 
+    const actionPose = spec.id === QUICK_THORN_HOUND_VISUAL_ID || spec.id === 'thorn_hound'
+      ? resolveQuickHoundAttackPose(entity, spec) : getChapterWindupPose(entity, spec);
+    const pose = actionPose ?? entity.visual;
     const frame = resolveCharacterAnimationFrame({
       ...subject,
-      state: entity.visual?.state ?? 'idle',
-      elapsedMs: entity.visual?.elapsedMs ?? 0
+      state: pose?.state ?? 'idle',
+      elapsedMs: pose?.elapsedMs ?? 0
     });
     const anchorX = Math.round(entity.x + entity.width / 2);
     const anchorY = Math.round(entity.y + entity.height);
-    const facingX = entity.visual?.facingX ?? entity.facingX ?? 1;
+    const facingX = pose?.facingX ?? entity.visual?.facingX ?? entity.facingX ?? 1;
     const nativeFacingX = spec.nativeFacingX ?? 1;
     const metrics = resolveDrawMetrics(frame, subject.scale);
 
@@ -68,6 +73,7 @@ export class CharacterSpriteRenderer {
     try {
       ctx.translate(anchorX, anchorY);
       if (Math.sign(facingX) !== nativeFacingX) ctx.scale(-1, 1);
+      if (pose?.tilt) ctx.rotate(pose.tilt * nativeFacingX);
       ctx.drawImage(
         image,
         frame.sourceX,
