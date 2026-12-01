@@ -1,6 +1,8 @@
 import { WEAPON_ORDER } from '../core/weapon-system.js';
 import { BOSS_MINION_DEFINITIONS } from './boss-ecosystem-data.js';
 
+export const QUICK_THORN_HOUND_VISUAL_ID = 'quick_thorn_hound';
+
 const defineState = (row, frames, frameMs, loop = true) => Object.freeze({
   row,
   frames: Object.freeze(frames),
@@ -100,22 +102,30 @@ const defineBossMinionSpec = (minion) => defineNormalEnemySpec(
   ...ENEMY_VISUAL_GEOMETRY[minion.baseType]
 );
 
-const defineBossSpec = (id, options = {}) => {
+const BOSS_DRAW_SIZES = {
+  rhythm_gatekeeper: [96, 96], forest_guardian: [128, 128], helion: [118, 124],
+  mnemosyne: [148, 112], atlas_gatekeeper: [136, 136], vulcan_executor: [138, 138],
+  null_regent: [136, 148], solar_sniper_array: [152, 112], seventh_anchor: [138, 138],
+  fallen_star_twins: [130, 146], null_vanguard: [142, 132]
+};
+
+const defineBossSpec = (id, [drawWidth, drawHeight]) => {
   const fileStem = id.replaceAll('_', '-');
+  const size = id === 'rhythm_gatekeeper' ? 96 : 128;
   return defineSpec({
     key: `boss:${id}`,
     kind: 'boss',
     id,
     image: `assets/sprites/bosses/${fileStem}.png`,
     metadata: `assets/sprites/bosses/${fileStem}.json`,
-    frameWidth: 128,
-    frameHeight: 128,
+    frameWidth: size,
+    frameHeight: size,
     columns: 8,
     rows: 7,
-    drawWidth: options.drawWidth ?? 128,
-    drawHeight: options.drawHeight ?? 128,
-    nativeFacingX: options.nativeFacingX ?? -1,
-    anchor: { x: 64, y: 118 },
+    drawWidth,
+    drawHeight,
+    nativeFacingX: -1,
+    anchor: { x: size / 2, y: size - 10 },
     states: bossStates()
   });
 };
@@ -125,54 +135,35 @@ export const CHARACTER_ANIMATION_SPECS = Object.freeze({
     `player:${weaponId}`,
     definePlayerSpec(weaponId)
   ])),
-  'enemy:charger': defineNormalEnemySpec('charger', 32, 58, 29),
-  'enemy:dodger': defineNormalEnemySpec('dodger', 32, 52, 29),
-  'enemy:sniper': defineNormalEnemySpec('sniper', 32, 56, 29),
-  'enemy:tank': defineNormalEnemySpec('tank', 48, 76, 43),
-  'enemy:speedster': defineNormalEnemySpec('speedster', 32, 48, 29),
-  'enemy:support': defineNormalEnemySpec('support', 40, 58, 36),
-  'enemy:shield_guard': defineNormalEnemySpec('shield_guard', 48, 72, 43),
-  'enemy:hazard': defineNormalEnemySpec('hazard', 40, 62, 36),
-  'enemy:splitter': defineNormalEnemySpec('splitter', 40, 58, 36),
-  'enemy:time_warper': defineNormalEnemySpec('time_warper', 40, 62, 36),
+  ...Object.fromEntries(Object.entries(ENEMY_VISUAL_GEOMETRY).map(([id, geometry]) => [
+    `enemy:${id}`, defineNormalEnemySpec(id, ...geometry)
+  ])),
+  [`enemy:${QUICK_THORN_HOUND_VISUAL_ID}`]: defineSpec({
+    key: `enemy:${QUICK_THORN_HOUND_VISUAL_ID}`,
+    kind: 'enemy',
+    id: QUICK_THORN_HOUND_VISUAL_ID,
+    image: 'assets/sprites/enemies/quick-thorn-hound.png',
+    metadata: 'assets/sprites/enemies/quick-thorn-hound.json',
+    frameWidth: 96,
+    frameHeight: 56,
+    columns: 4,
+    rows: 6,
+    drawWidth: 88,
+    drawHeight: 51,
+    anchor: { x: 48, y: 49 },
+    states: {
+      ...normalEnemyStates(),
+      windup: defineState(2, [0, 1, 2], 300, false),
+      attack: defineState(3, [0, 1, 2, 3], 115, false)
+    }
+  }),
   ...Object.fromEntries(BOSS_MINION_DEFINITIONS.map((minion) => [
     `enemy:${minion.id}`,
     defineBossMinionSpec(minion)
   ])),
-  'boss:rhythm_gatekeeper': defineSpec({
-    key: 'boss:rhythm_gatekeeper',
-    kind: 'boss',
-    id: 'rhythm_gatekeeper',
-    image: 'assets/sprites/bosses/rhythm-gatekeeper.png',
-    metadata: 'assets/sprites/bosses/rhythm-gatekeeper.json',
-    frameWidth: 96,
-    frameHeight: 96,
-    columns: 8,
-    rows: 7,
-    drawWidth: 96,
-    drawHeight: 96,
-    nativeFacingX: -1,
-    anchor: { x: 48, y: 86 },
-    states: {
-      idle: defineState(0, [0, 1, 2, 3], 170),
-      move: defineState(1, [0, 1, 2, 3], 120),
-      windup: defineState(2, [0, 1, 2], 120, false),
-      attack: defineState(3, [0, 1, 2, 3, 4, 5], 85, false),
-      hurt: defineState(4, [0, 1], 90, false),
-      phase: defineState(5, [0, 1, 2, 3, 4, 5], 100, false),
-      death: defineState(6, [0, 1, 2, 3, 4, 5, 6, 7], 120, false)
-    }
-  }),
-  'boss:forest_guardian': defineBossSpec('forest_guardian'),
-  'boss:helion': defineBossSpec('helion', { drawWidth: 118, drawHeight: 124 }),
-  'boss:mnemosyne': defineBossSpec('mnemosyne', { drawWidth: 148, drawHeight: 112 }),
-  'boss:atlas_gatekeeper': defineBossSpec('atlas_gatekeeper', { drawWidth: 136, drawHeight: 136 }),
-  'boss:vulcan_executor': defineBossSpec('vulcan_executor', { drawWidth: 138, drawHeight: 138 }),
-  'boss:null_regent': defineBossSpec('null_regent', { drawWidth: 136, drawHeight: 148 }),
-  'boss:solar_sniper_array': defineBossSpec('solar_sniper_array', { drawWidth: 152, drawHeight: 112 }),
-  'boss:seventh_anchor': defineBossSpec('seventh_anchor', { drawWidth: 138, drawHeight: 138 }),
-  'boss:fallen_star_twins': defineBossSpec('fallen_star_twins', { drawWidth: 130, drawHeight: 146 }),
-  'boss:null_vanguard': defineBossSpec('null_vanguard', { drawWidth: 142, drawHeight: 132 })
+  ...Object.fromEntries(Object.entries(BOSS_DRAW_SIZES).map(([id, size]) => [
+    `boss:${id}`, defineBossSpec(id, size)
+  ]))
 });
 
 export function getCharacterAnimationSpec(subject = {}) {

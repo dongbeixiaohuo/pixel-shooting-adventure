@@ -18,6 +18,28 @@ function setup(weaponId = 'scatter_fang') {
   return { engine, target, projectile };
 }
 
+test('a casual quick starter blade splits a hollow projectile at contact without increasing damage', () => {
+  const { engine } = setup('basic_knife');
+  engine.input.setVirtualButton('Space', true);
+  engine.processAttackInput();
+  const blade = engine.playerProjectiles[0];
+  const damage = blade.damage;
+  const shot = { hostileAttack: true, primitive: 'aimed', counterKind: 'parry',
+    parryable: true, collides: true, x: blade.x, y: blade.y, width: 8, height: 8 };
+  const solid = { ...shot, counterKind: 'dodge', parryable: false };
+  engine.enemyProjectiles.push(shot, solid);
+  engine.handlePlayerProjectiles();
+  assert.deepEqual(engine.enemyProjectiles, [solid]);
+  assert.equal(blade.damage, damage);
+  const split = engine.weaponEffects.items.find(item => item.style === 'split_shell');
+  assert.deepEqual([split.x, split.y], [shot.x + 4, shot.y + 4]);
+  engine.start('quick', 'Tester', { dailyChallenge: { day: '2026-12-02', ruleVersion: 'daily-v2' } });
+  engine.input.setVirtualButton('Space', true);
+  engine.processAttackInput();
+  assert.ok(engine.playerProjectiles.length);
+  assert.notEqual(engine.playerProjectiles[0].parriesProjectiles, true);
+});
+
 test('representative weapons have distinct local impacts, without changing target geometry or health', () => {
   const shapes = new Set();
   for (const id of ['scatter_fang', 'pierce_lance', 'chrono_cannon']) {
@@ -93,6 +115,25 @@ test('cosmetic hit feedback completes during time stop, while enemies and damagi
   assert.equal(engine.particles.floaters.length, 0);
   assert.equal(engine.weaponEffects.items.some(e => e.kind === 'combat_strike'), false);
   assert.equal(engine.weaponEffects.items.find(e => e.kind === 'rune_zone').lifeMs, 1000);
+});
+
+test('dual wield shows each actual release at its own muzzle even while the primary is recording beam tracks', () => {
+  const { engine } = setup('prism_beam');
+  engine.unlockedWeapons = ['prism_beam', 'pulse_rifle'];
+  engine.secondaryWeaponId = 'pulse_rifle';
+  engine.player.dualWield = true;
+  engine.player.counterWindowMs = 900;
+  const stats = engine.getActiveWeaponStats();
+  const primaryY = engine.player.y + engine.player.height / 2;
+  for (let i = 0; i < 3; i++) {
+    engine.weaponEffects.clear();
+    engine.releaseAttack({ attackToken: String(i), startsCycle: true, sequenceIndex: 0 }, stats);
+    const releases = engine.weaponEffects.items.filter(e => e.kind === 'release_signature');
+    const expected = i === 2 ? [['prism_beam', primaryY], ['pulse_rifle', primaryY + 12]]
+      : [['pulse_rifle', primaryY + 12]];
+    assert.deepEqual(releases.map(e => [e.weaponId, e.y]), expected);
+    assert.ok(engine.weaponEffects.items.filter(e => e.kind === 'counter_release').length <= 1);
+  }
 });
 
 test('strong counter accent can override a recent ordinary impact instead of being throttled', () => {

@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 
 import { CHARACTER_ATLAS_JOBS } from './character-atlas-config.mjs';
+import { renderCampaignBossAtlas } from './lib/campaign-boss-art.mjs';
+import { renderCampaignMinionAtlas } from './lib/campaign-minion-art.mjs';
 import {
   animateBossConcept,
   buildAtlasMetadata,
@@ -16,6 +18,19 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 let built = 0;
 
 for (const job of CHARACTER_ATLAS_JOBS) {
+  const atlas = job.chapterMinion ? renderCampaignMinionAtlas(job) : await buildFromSource(job);
+  const outputPath = resolve(ROOT, job.output);
+  const metadataPath = resolve(ROOT, job.metadata);
+  await mkdir(dirname(outputPath), { recursive: true });
+  await mkdir(dirname(metadataPath), { recursive: true });
+  await writeFile(outputPath, PNG.sync.write(atlas, { colorType: 6 }));
+  await writeFile(metadataPath, `${JSON.stringify(buildAtlasMetadata(job.spec), null, 2)}\n`, 'utf8');
+  built += 1;
+}
+
+console.log(JSON.stringify({ built }, null, 2));
+
+async function buildFromSource(job) {
   const source = await readPng(job.source);
   const rowSources = {};
   for (const [row, sourcePath] of Object.entries(job.rowSources)) {
@@ -40,20 +55,8 @@ for (const job of CHARACTER_ATLAS_JOBS) {
     : job.conceptAnimation
       ? animateBossConcept(source, atlasOptions)
       : (job.packedRows ? normalizePackedAtlas : normalizeAtlas)(source, atlasOptions);
-  const outputPath = resolve(ROOT, job.output);
-  const metadataPath = resolve(ROOT, job.metadata);
-  await mkdir(dirname(outputPath), { recursive: true });
-  await mkdir(dirname(metadataPath), { recursive: true });
-  await writeFile(outputPath, PNG.sync.write(atlas, { colorType: 6 }));
-  await writeFile(
-    metadataPath,
-    `${JSON.stringify(buildAtlasMetadata(job.spec), null, 2)}\n`,
-    'utf8'
-  );
-  built += 1;
+  return job.spec.kind === 'boss' ? renderCampaignBossAtlas(job, atlas) : atlas;
 }
-
-console.log(JSON.stringify({ built }, null, 2));
 
 function frameColumnsByRow(spec) {
   const rows = Array.from({ length: spec.rows }, () => []);

@@ -140,17 +140,17 @@ for (const direction of ['left', 'right', 'up', 'down']) {
   });
 }
 
-test('charge warnings outline the swept square hitbox instead of a thin centerline', () => {
-  const recorder = createRecordingContext();
-  const points = [{ x: 100, y: 100 }, { x: 200, y: 200 }];
-  assert.equal(new HostileProjectileRenderer(recorder.ctx).drawTelegraph({ kind: 'path',
-    counterKind: 'dodge', points, dangerWidth: 30, ageMs: 100, chargeMs: 200 }), true);
-  for (const [x, y] of [[85, 85], [115, 85], [215, 185], [215, 215], [185, 215], [85, 115]]) {
-    assert.ok(recorder.geometryPoints.some(p => p.x === x && p.y === y), `missing swept corner ${x},${y}`);
+test('charge preparation stays at the attacker even on a long diagonal or a multi-turn path', () => {
+  const points = [{ x: 100, y: 100 }, { x: 400, y: 400 }, { x: 600, y: 80 }];
+  for (const visualKind of ['thorn_leap', 'debt_dash']) {
+    const recorder = createRecordingContext();
+    assert.equal(new HostileProjectileRenderer(recorder.ctx).drawTelegraph({ kind: 'path', visualKind,
+      counterKind: 'dodge', points, dangerWidth: 30, ageMs: 100, chargeMs: 200 }), true);
+    const marks = [...recorder.geometryPoints, ...recorder.fillRects];
+    assert.ok(marks.length);
+    assert.ok(marks.every(p => Math.hypot(p.x - 100, p.y - 100) <= 30));
+    assert.ok(recorder.lineDashes.every(dash => !dash.length));
   }
-  assert.equal(recorder.fills.length, 1, 'the swept hitbox itself is tinted');
-  assert.equal(recorder.arcs.length, 0, 'a square charge is not a round beam');
-  assert.ok(recorder.strokes.every(s => s.lineWidth <= 4));
 });
 
 test('invalid area and charge warnings fail closed and restore the canvas', () => {
@@ -283,10 +283,10 @@ test('all six telegraph kinds draw real geometry with bounded charge presentatio
   new HostileProjectileRenderer(fullCircle.ctx).drawTelegraph(circle);
   new HostileProjectileRenderer(reducedCircle.ctx).drawTelegraph(circle, { reducedEffects: true });
   assert.ok(fullCircle.arcs.length > reducedCircle.arcs.length, 'full effects add the growing charge ring');
-  assert.ok(fullCircle.lineDashes.some((dash) => dash.length > 0), 'reposition uses a grid/boundary dash');
+  assert.ok(fullCircle.lineDashes.every(dash => !dash.length), 'no dashed boundary overlays');
 });
 
-test('circle and cone telegraphs tint only their real danger interiors', () => {
+test('area warnings tint the floor and spread shots build up at the muzzle', () => {
   for (const telegraph of [
     { kind: 'circle', counterKind: 'reposition', x: 80, y: 90, radius: 30 },
     { kind: 'cone', counterKind: 'dodge', x1: 10, y1: 10, leftX: 80, leftY: 20, rightX: 70, rightY: 90 }
@@ -297,7 +297,8 @@ test('circle and cone telegraphs tint only their real danger interiors', () => {
     }), true);
     assert.ok(recorder.strokes.length > 0);
     assert.equal(recorder.fills.length, 1);
-    assert.ok(recorder.fills[0].alpha > 0 && recorder.fills[0].alpha < 0.2);
+    if (telegraph.kind === 'circle') assert.ok(recorder.fills[0].alpha > 0 && recorder.fills[0].alpha < 0.2);
+    else assert.ok(recorder.geometryPoints.every(p => Math.hypot(p.x - 10, p.y - 10) < 28));
   }
 });
 

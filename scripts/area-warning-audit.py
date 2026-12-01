@@ -67,7 +67,8 @@ def check_area_semantics(page, output, stem):
             for (const key of Object.keys(originals)) ctx[key] = function(...args) {
                 if (tracing) {
                     const entry = {phase:tracing,method:key,args,width:this.lineWidth,shadow:this.shadowBlur,
-                        color:key.startsWith('fill') ? this.fillStyle : this.strokeStyle,alpha:this.globalAlpha};
+                        color:key.startsWith('fill') ? this.fillStyle : this.strokeStyle,
+                        pattern:key.startsWith('fill') && typeof this.fillStyle !== 'string', alpha:this.globalAlpha};
                     (key.startsWith('fill') ? fills : strokes).push(entry);
                 }
                 return originals[key].apply(this,args);
@@ -144,9 +145,11 @@ def check_area_semantics(page, output, stem):
         assert sample['controls']['fireVisible'] == sample['controls']['coarse']
         assert sample['threatReserved'] <= sample['threatLimit']
         assert all(s['width'] <= 4 and s['shadow'] == 0 for s in sample['strokes'])
-        assert all((f['phase'] == 'warning' and f['color'] == '#b86cff' and 0 < f['alpha'] < 0.14)
+        assert all(f['pattern'] or (f['phase'] == 'warning' and f['color'] == '#b86cff' and 0 < f['alpha'] < 0.14)
                    or (f['phase'] == 'active' and f['color'] == 'rgba(184, 108, 255, 0.18)'
                        and f['alpha'] == 0.24) for f in sample['fills'])
+        assert sum(f['phase'] == 'warning' and not f['pattern'] for f in sample['fills']) >= sample['renderedWarnings']
+        assert sum(f['phase'] == 'active' and not f['pattern'] for f in sample['fills']) >= sample['renderedAttacks']
     return {'pending': pending, 'expectedShapes': expected, 'samples': samples}
 
 
@@ -214,7 +217,7 @@ def check_wall_cast(page, output, stem):
     assert pending['controls']['fireVisible'] == pending['controls']['coarse']
     assert pending['strokes'] and all(s['width'] <= 4 and s['shadow'] == 0 for s in pending['strokes'])
     assert any(s['color'] == '#07131d' for s in pending['strokes'])
-    assert len(pending['fills']) == sum(len(w.get('shapes', [])) for w in pending['warnings'])
+    assert len(pending['fills']) >= sum(len(w.get('shapes', [])) for w in pending['warnings'])
     page.locator('#gameCanvas').screenshot(path=str(output / f'{stem}-pending.png'))
     page.screenshot(path=str(output / f'{stem}-page.png'))
     expected_cues = sum(len(w.get('entryCue', {}).get('paths', []))
@@ -528,7 +531,9 @@ def main():
                                                         **warning, **wall_result, 'imagePrefix': stem})
                                 print(json.dumps({'case': stem, 'ok': True}), flush=True)
                                 continue
-                            if pattern_id == 'ram_wall':
+                            if pattern_id == 'leap_sprout':
+                                assert not any(w.get('visualKind') == 'sprout_line' for w in warning['warnings'])
+                            elif pattern_id == 'ram_wall':
                                 assert any(w['kind'] == 'path' and w['counterKind'] == 'dodge'
                                            for w in warning['warnings'])
                             else:
@@ -581,9 +586,16 @@ def main():
                                     zoneCount:zones.length, visualKind:zone.visualKind};
                             }""")
                             assert placed['rendered'] and not placed['collides']
-                            assert placed['strokes'] and all(s['width'] <= 4 and s['shadow'] == 0 for s in placed['strokes'])
-                            assert any(s['color'] == '#07131d' for s in placed['strokes'])
-                            assert len(placed['fills']) == len(placed['warning']['shapes'])
+                            assert placed['strokes'] and all(s['shadow'] == 0 for s in placed['strokes'])
+                            if pattern_id == 'leap_sprout':
+                                assert placed['visualKind'] == 'sprout_line' and placed['pulseOffsetMs'] == 400
+                                assert placed['warning']['chargeMs'] == 400 and placed['zoneAgeMs'] < 400
+                                assert any(s['color'] == '#463124' and s['width'] == placed['warning']['shapes'][0]['width']
+                                           for s in placed['strokes'])
+                            else:
+                                assert all(s['width'] <= 4 for s in placed['strokes'])
+                                assert any(s['color'] == '#07131d' for s in placed['strokes'])
+                                assert len(placed['fills']) >= len(placed['warning']['shapes'])
                             if pattern_id == 'archive_route':
                                 assert placed['zoneCount'] == 3 and placed['pulseOffsetMs'] == 1200
                             page.locator('#gameCanvas').screenshot(path=str(output / f'{stem}-arming.png'))

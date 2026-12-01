@@ -1,26 +1,27 @@
 import { clamp } from '../core/math.js';
+import { ATTACK_SIGNATURE_ORDER } from '../core/weapon-effect-profiles.js';
 import { drawCombatStrike } from './combat-feedback.js';
 
 const WHITE = '#f7fbff';
 const INK = '#071018';
 
 export const PROJECTILE_DRAWERS = new Map([
-  ['rune_blade', drawRuneBlade],
+  ['rune_blade', drawRecallBlade],
   ['prism_crescent', drawPrismCrescent],
   ['sun_lance', drawSunLance],
-  ['echo_saw', drawEchoSaw],
-  ['fang_pellet', drawFangPellet],
-  ['pulse_bolt', drawPulseBolt],
-  ['void_shard', drawVoidShard],
-  ['thunder_arrow', drawThunderArrow],
-  ['chrono_shell', drawChronoShell],
-  ['lotus_petal', drawLotusPetal],
-  ['meteor', drawMeteor],
+  ['echo_saw', drawFlyingSprite],
+  ['fang_pellet', drawFlyingSprite],
+  ['pulse_bolt', drawFlyingSprite],
+  ['void_shard', drawFlyingSprite],
+  ['thunder_arrow', drawFlyingSprite],
+  ['chrono_shell', drawFlyingSprite],
+  ['lotus_petal', drawFlyingSprite],
+  ['meteor', drawFlyingSprite],
   ['prism_beam', drawPrismBeam],
   ['rune_zone', drawRuneZone],
-  ['spirit', drawSpirit],
+  ['spirit', drawFlyingSprite],
   ['spirit_bolt', drawSpiritBolt],
-  ['hex_bottle', drawHexBottle]
+  ['hex_bottle', drawFlyingSprite]
 ]);
 
 const EFFECT_DRAWERS = new Map([
@@ -78,9 +79,42 @@ export function drawWeaponProjectile(ctx, projectile, options = {}) {
     return false;
   }
 
-  drawProjectileTrail(ctx, projectile);
+  drawProjectileTrail(ctx, projectile, projectile.recalling === true, options.reducedEffects);
   drawer(ctx, projectile, options);
   return true;
+}
+
+const QUICK_BLADE = [[-3,-3],[-6,-10],[-4,-17],[2,-22],[11,-23],[7,-20],[5,-20],[5,-18],[2,-18],[-1,-13],[0,-8],[4,-2]];
+const QUICK_EDGE = [[-5,-12],[-3,-17],[2,-21],[7,-22],[2,-19],[-2,-12]];
+const QUICK_SPINE = [[-4,-5],[-5,-10],[0,-17],[-1,-11],[4,-3]];
+
+function drawRecallBlade(ctx, projectile, options = {}) {
+  withProjectileTransform(ctx, projectile, () => {
+    const size = Math.max(15, (projectile.width ?? 8) * 3.8) * (projectile.visualScale ?? 1);
+    const returning = projectile.recalling === true;
+    ctx.rotate((projectile.ageMs ?? 0) / (returning ? -65 : 95));
+    if (options.reducedEffects && flightFrame(ctx, projectile, options, size * 2)) return;
+    ctx.scale(size / 24, size / 24);
+    ctx.lineJoin = 'miter';
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = '#172830';
+    for (let blade = 0; blade < 2; blade += 1) {
+      if (blade) ctx.scale(-1.12, -0.95);
+      ctx.fillStyle = '#d5c7a4';
+      polygon(ctx, QUICK_BLADE);
+      ctx.fillStyle = '#fff2d0';
+      polygon(ctx, QUICK_EDGE, true, false);
+      ctx.fillStyle = '#967047';
+      polygon(ctx, QUICK_SPINE, true, false);
+    }
+    ctx.scale(-1 / 1.12, -1 / 0.95);
+    ctx.fillStyle = '#241d1a';
+    ctx.fillRect(-5, -5, 10, 10);
+    ctx.fillStyle = returning ? '#b5fff0' : '#52d7d6';
+    ctx.fillRect(-3, -3, 6, 6);
+    ctx.fillStyle = '#ecfff5';
+    ctx.fillRect(-1,-2,2,2);
+  });
 }
 
 export function drawWeaponProjectileLinks(ctx, projectiles = []) {
@@ -109,7 +143,7 @@ export function drawWeaponProjectileLinks(ctx, projectiles = []) {
   ctx.restore();
 }
 
-export function drawWeaponEffects(ctx, effects = [], layer = 'combat') {
+export function drawWeaponEffects(ctx, effects = [], layer = 'combat', options = {}) {
   const visible = effects.filter((effect) => (effect.layer ?? 'combat') === layer);
   const kinds = new Set(visible.map((effect) => effect.kind));
   const chromaticCrowding = (
@@ -124,7 +158,14 @@ export function drawWeaponEffects(ctx, effects = [], layer = 'combat') {
     ctx.save();
     const lifeRatio = clamp((effect.lifeMs ?? 1) / Math.max(1, effect.maxLifeMs ?? effect.lifeMs ?? 1), 0, 1);
     ctx.globalAlpha = lifeRatio * (chromaticCrowding ? 0.75 : 1);
-    drawer(ctx, { ...effect, renderLayer: layer, lifeRatio });
+    const view = { ...effect, renderLayer: layer, lifeRatio };
+    const release = effect.kind === 'release_signature';
+    const contact = effect.kind === 'weapon_hit' || effect.kind === 'combat_strike'
+      || (effect.kind === 'zone' && effect.weaponId === 'rune_codex');
+    const stamped = (release || contact) && drawContactFrame(ctx, view, release, options);
+    if (!stamped || effect.kind === 'zone' || effect.style === 'counter' || effect.style === 'riposte') {
+      drawer(ctx, view, options);
+    }
     ctx.restore();
   }
 }
@@ -134,60 +175,79 @@ function setProjectileShadow(ctx, blur, color, options) {
   ctx.shadowColor = color;
 }
 
-function drawProjectileTrail(ctx, projectile) {
+function drawProjectileTrail(ctx, projectile, returning, reduced) {
   const maxSegments = projectile.trailMaxSegments ?? 0;
-  const samples = Array.isArray(projectile.trail) ? projectile.trail.slice(-maxSegments) : [];
-  if (samples.length === 0) return;
+  const samples = projectile.trail;
+  if (!samples || maxSegments <= 0 || samples.length < 2) return;
+  const first = Math.max(0, samples.length - (reduced ? Math.min(3, maxSegments) : maxSegments));
 
   ctx.save();
-  ctx.lineCap = 'round';
-  for (let index = 1; index < samples.length; index += 1) {
-    const ratio = index / Math.max(1, samples.length - 1);
-    ctx.globalAlpha = 0.08 + ratio * 0.34;
-    ctx.strokeStyle = trailColor(projectile.trailType, projectile.color);
-    ctx.lineWidth = 1 + ratio * Math.max(1, (projectile.radius ?? 3) * 0.65);
+  ctx.lineCap = returning ? 'butt' : 'round';
+  for (let index = first + 1; index < samples.length; index += 1) {
+    const ratio = (index - first) / (samples.length - first - 1);
+    ctx.globalAlpha = returning ? 0.12 + ratio * 0.48 : 0.08 + ratio * 0.34;
+    ctx.strokeStyle = returning ? '#73f6eb' : trailColor(projectile.trailType, projectile.color);
+    ctx.lineWidth = returning ? 2 + ratio * 3 : 1 + ratio * Math.max(1, (projectile.radius ?? 3) * 0.65);
     ctx.beginPath();
     ctx.moveTo(samples[index - 1].x, samples[index - 1].y);
     ctx.lineTo(samples[index].x, samples[index].y);
     ctx.stroke();
+    if (returning && !reduced && index % 2 === 0) {
+      ctx.fillStyle = '#d8fff3';
+      ctx.fillRect(samples[index].x - 2, samples[index].y - 2, 4, 4);
+    }
   }
   ctx.restore();
 }
 
-function drawRuneBlade(ctx, projectile, options = {}) {
+const rows = new Map(ATTACK_SIGNATURE_ORDER.map((id, index) => [id, index]));
+
+function drawAtlasFrame(ctx, atlas, weaponId, column, size) {
+  const row = rows.get(weaponId);
+  if (row === undefined || !atlas?.complete || !atlas.naturalWidth) return false;
+  ctx.drawImage(atlas, column * 64, row * 64, 64, 64, -size / 2, -size / 2, size, size);
+  return true;
+}
+
+function flightFrame(ctx, projectile, options, size) {
+  const column = options.reducedEffects ? 0 : Math.floor((projectile.ageMs ?? 0) / 70) % 4;
+  return drawAtlasFrame(ctx, options.art?.flight, projectile.weaponId, column, size);
+}
+
+function drawFlyingSprite(ctx, projectile, options = {}) {
+  const size = clamp(16 + Math.max(projectile.width ?? 8, projectile.height ?? 8) * 1.8, 20, 60)
+    * (projectile.visualScale ?? 1);
   withProjectileTransform(ctx, projectile, () => {
-    const size = Math.max(15, projectile.width * 3.8) * (projectile.visualScale ?? 1);
-    ctx.rotate((projectile.ageMs ?? 0) / 95);
-    setProjectileShadow(ctx, 12, projectile.color, options);
-    ctx.fillStyle = projectile.color;
-    ctx.strokeStyle = WHITE;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    for (let index = 0; index < 8; index += 1) {
-      const angle = index * Math.PI / 4;
-      const radius = index % 2 === 0 ? size : size * 0.22;
-      const x = Math.cos(angle) * radius;
-      const y = Math.sin(angle) * radius;
-      if (index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    if (projectile.returns) ctx.rotate((projectile.ageMs ?? 0) / 85 * (projectile.returnPhase === 'inbound' ? -1 : 1));
+    if (projectile.evolutionId) {
+      ctx.fillStyle = projectile.color;
+      ctx.fillRect(-size * 0.48, -2, size * 0.25, 4);
     }
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = INK;
-    ctx.fillRect(-3, -3, 6, 6);
-    ctx.strokeStyle = '#ffcd54';
-    ctx.beginPath();
-    ctx.moveTo(-2, 0);
-    ctx.lineTo(0, -2);
-    ctx.lineTo(2, 0);
-    ctx.lineTo(0, 2);
-    ctx.closePath();
-    ctx.stroke();
+    if (flightFrame(ctx, projectile, options, size)) return;
+    // Keep the shot visible during loading or an unavailable art request.
+    ctx.fillStyle = projectile.color ?? WHITE;
+    ctx.strokeStyle = INK;
+    polygon(ctx, [[size * 0.4, 0], [-size * 0.24, -4], [-size * 0.14, 0], [-size * 0.24, 4]]);
   });
 }
 
-function drawPrismCrescent(ctx, projectile) {
+function drawContactFrame(ctx, effect, release, options) {
+  if (!options.art?.contact || !effect.weaponId) return false;
+  const phase = Math.min(3, Math.floor((1 - effect.lifeRatio) * 4));
+  const column = (release ? 0 : 4) + (options.reducedEffects ? 1 : phase);
+  const size = (release ? 36 + 12 * (effect.chargeRatio ?? 0) : 34 + Math.min(effect.radius ?? 16, 38) * 0.55)
+    * (options.reducedEffects ? 0.8 : 1);
+  ctx.save();
+  ctx.translate(effect.x, effect.y);
+  ctx.rotate(projectileAngle(effect));
+  // The atlas already fades its last two frames. Preserve the authored highlights.
+  if (!options.reducedEffects && effect.lifeRatio > 0) ctx.globalAlpha /= effect.lifeRatio;
+  const drawn = drawAtlasFrame(ctx, options.art.contact, effect.weaponId, column, size);
+  ctx.restore();
+  return drawn;
+}
+
+function drawPrismCrescent(ctx, projectile, options = {}) {
   const center = projectile.shape === 'arc'
     ? { x: projectile.centerX, y: projectile.centerY }
     : projectileCenter(projectile);
@@ -214,6 +274,8 @@ function drawPrismCrescent(ctx, projectile) {
   ctx.beginPath();
   ctx.arc(0, 0, radius - 5, -width / 2, width / 2);
   ctx.stroke();
+  ctx.translate(radius, 0);
+  flightFrame(ctx, projectile, options, 28);
   ctx.restore();
 }
 
@@ -239,161 +301,8 @@ function drawSunLance(ctx, projectile, options = {}) {
   ctx.translate(end.x, end.y);
   ctx.rotate(angle);
   ctx.fillStyle = '#fff2a8';
-  polygon(ctx, [[12, 0], [-6, -7], [-3, 0], [-6, 7]]);
+  if (!flightFrame(ctx, projectile, options, 32)) polygon(ctx, [[12, 0], [-6, -7], [-3, 0], [-6, 7]]);
   ctx.restore();
-}
-
-function drawEchoSaw(ctx, projectile) {
-  withProjectileTransform(ctx, projectile, () => {
-    const radius = Math.max(11, projectile.radius ?? projectile.width / 2);
-    const echoOffset = projectile.returnPhase === 'inbound' ? -7 : 7;
-    ctx.save();
-    ctx.translate(echoOffset, 3);
-    ctx.globalAlpha = 0.24;
-    drawGear(ctx, radius + 3, '#8d7cff');
-    ctx.restore();
-    ctx.rotate((projectile.ageMs ?? 0) / 55 * (projectile.returnPhase === 'inbound' ? -1 : 1));
-    drawGear(ctx, radius, projectile.color);
-    ctx.strokeStyle = WHITE;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, 0, radius * 0.52, 0, Math.PI * 2);
-    ctx.stroke();
-  });
-}
-
-function drawFangPellet(ctx, projectile, options = {}) {
-  withProjectileTransform(ctx, projectile, () => {
-    const size = Math.max(9, projectile.width * 2.4);
-    setProjectileShadow(ctx, 9, projectile.color, options);
-    ctx.fillStyle = projectile.color;
-    ctx.strokeStyle = WHITE;
-    ctx.lineWidth = 1.5;
-    polygon(ctx, [[size, 0], [-size * 0.72, -size * 0.55], [-size * 0.35, 0], [-size * 0.72, size * 0.8]]);
-    ctx.fillStyle = INK;
-    polygon(ctx, [[size * 0.4, 0], [-size * 0.32, -2], [-size * 0.18, 3]]);
-  });
-}
-
-function drawPulseBolt(ctx, projectile, options = {}) {
-  withProjectileTransform(ctx, projectile, () => {
-    const size = Math.max(7, projectile.width * 1.8) * (projectile.visualScale ?? 1);
-    setProjectileShadow(ctx, 10, projectile.color, options);
-    ctx.fillStyle = projectile.color;
-    ctx.fillRect(-size, -size * 0.55, size, size * 1.1);
-    ctx.fillStyle = WHITE;
-    ctx.fillRect(0, -size * 0.38, size * 1.1, size * 0.76);
-    ctx.fillStyle = '#49a7ff';
-    ctx.fillRect(-size * 1.45, -2, size * 0.55, 4);
-    if ((projectile.sequenceIndex ?? 0) === 2) {
-      ctx.fillRect(-size * 1.5, -size * 0.5, 3, size);
-    }
-  });
-}
-
-function drawVoidShard(ctx, projectile, options = {}) {
-  withProjectileTransform(ctx, projectile, () => {
-    const size = Math.max(9, projectile.width * 2.4);
-    ctx.save();
-    ctx.translate(-4, 3);
-    ctx.strokeStyle = '#d6a8ff';
-    ctx.globalAlpha = 0.55;
-    ctx.lineWidth = 3;
-    polygon(ctx, [[size, -2], [1, -size * 0.7], [-size, -2], [-2, size * 0.76]], false, true);
-    ctx.restore();
-    setProjectileShadow(ctx, 14, projectile.color, options);
-    ctx.fillStyle = INK;
-    ctx.strokeStyle = projectile.color;
-    ctx.lineWidth = 3;
-    polygon(ctx, [[size, -2], [1, -size * 0.7], [-size, -2], [-2, size * 0.76]]);
-    ctx.strokeStyle = WHITE;
-    ctx.lineWidth = 1;
-    drawLine(ctx, -size * 0.45, 0, size * 0.45, -2);
-  });
-}
-
-function drawThunderArrow(ctx, projectile, options = {}) {
-  withProjectileTransform(ctx, projectile, () => {
-    const length = Math.max(24, projectile.height * 3.2) * (projectile.visualScale ?? 1);
-    setProjectileShadow(ctx, 13, projectile.color, options);
-    ctx.strokeStyle = WHITE;
-    ctx.lineWidth = 3;
-    drawLine(ctx, -length * 0.55, 0, length * 0.45, 0);
-    ctx.fillStyle = projectile.color;
-    polygon(ctx, [[length * 0.72, 0], [length * 0.34, -7], [length * 0.42, 0], [length * 0.34, 7]]);
-    ctx.strokeStyle = '#ffd95a';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-length * 0.35, 0);
-    ctx.lineTo(-length * 0.12, -6);
-    ctx.lineTo(length * 0.08, 5);
-    ctx.lineTo(length * 0.28, -5 * (projectile.chargeRatio ?? 0.5));
-    ctx.stroke();
-  });
-}
-
-function drawChronoShell(ctx, projectile, options = {}) {
-  withProjectileTransform(ctx, projectile, () => {
-    const length = Math.max(24, projectile.width * 2.3);
-    const radius = Math.max(7, projectile.height * 0.55);
-    setProjectileShadow(ctx, 18, projectile.color, options);
-    ctx.strokeStyle = projectile.color;
-    ctx.fillStyle = INK;
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(-length / 2 + radius, -radius);
-    ctx.lineTo(length / 2 - radius, -radius);
-    ctx.arc(length / 2 - radius, 0, radius, -Math.PI / 2, Math.PI / 2);
-    ctx.lineTo(-length / 2 + radius, radius);
-    ctx.arc(-length / 2 + radius, 0, radius, Math.PI / 2, Math.PI * 1.5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-    for (let index = 0; index < 3; index += 1) {
-      ctx.strokeStyle = index === 1 ? WHITE : '#f05c8a';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(-5 + index * 5, 0, radius * (0.34 + index * 0.18), -Math.PI * 0.72, Math.PI * 0.72);
-      ctx.stroke();
-    }
-    ctx.fillStyle = '#ffb84a';
-    for (let index = 0; index < 3; index += 1) ctx.fillRect(-length / 2 - 7 - index * 5, -3, 4, 6);
-  });
-}
-
-function drawLotusPetal(ctx, projectile, options = {}) {
-  withProjectileTransform(ctx, projectile, () => {
-    const size = Math.max(11, projectile.height * 1.8);
-    ctx.rotate((projectile.spiralPhase ?? 0) * 0.22);
-    setProjectileShadow(ctx, 12, '#b56cff', options);
-    ctx.fillStyle = projectile.color;
-    ctx.strokeStyle = '#d6a8ff';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(size, 0);
-    ctx.bezierCurveTo(size * 0.2, -size, -size * 0.72, -size * 0.55, -size * 0.45, 0);
-    ctx.bezierCurveTo(-size * 0.72, size * 0.55, size * 0.2, size, size, 0);
-    ctx.fill();
-    ctx.stroke();
-    ctx.strokeStyle = WHITE;
-    drawLine(ctx, -size * 0.35, 0, size * 0.65, 0);
-  });
-}
-
-function drawMeteor(ctx, projectile) {
-  withProjectileTransform(ctx, projectile, () => {
-    const size = Math.max(10, projectile.width * 1.8);
-    ctx.strokeStyle = '#ffb84a';
-    ctx.lineWidth = 4;
-    drawLine(ctx, -size * 2.2, 0, -size * 0.5, 0);
-    ctx.fillStyle = '#ff8a5c';
-    polygon(ctx, [[size, 0], [0, -size], [-size, 0], [0, size]]);
-    ctx.fillStyle = WHITE;
-    polygon(ctx, [[size * 0.55, 0], [0, -size * 0.55], [-size * 0.55, 0], [0, size * 0.55]]);
-    ctx.fillStyle = '#9cf7ff';
-    ctx.fillRect(-2, -2, 4, 4);
-  });
 }
 
 function drawPrismBeam(ctx, projectile, options = {}) {
@@ -428,7 +337,9 @@ function drawPrismBeam(ctx, projectile, options = {}) {
   ctx.lineWidth = Math.max(4, thickness * 0.5 * pulse);
   drawLine(ctx, startX, startY, endX, endY);
   drawPrismNode(ctx, startX, startY, Math.max(5, thickness * 0.42));
-  drawPrismNode(ctx, endX, endY, Math.max(4, thickness * 0.3));
+  ctx.translate(endX, endY);
+  ctx.rotate(Math.atan2(unit.y, unit.x));
+  if (!flightFrame(ctx, projectile, options, 28)) drawPrismNode(ctx, 0, 0, Math.max(4, thickness * 0.3));
   ctx.restore();
 }
 
@@ -444,7 +355,7 @@ function drawPrismNode(ctx, x, y, radius) {
   ctx.restore();
 }
 
-function drawRuneZone(ctx, projectile) {
+function drawRuneZone(ctx, projectile, options = {}) {
   const center = projectileCenter(projectile);
   const radius = projectile.zoneRadius ?? projectile.width / 2;
   ctx.save();
@@ -467,29 +378,8 @@ function drawRuneZone(ctx, projectile) {
   }
   ctx.strokeStyle = WHITE;
   ctx.lineWidth = 1.5;
-  drawRuneGlyph(ctx, radius * 0.34);
+  if (!flightFrame(ctx, projectile, options, Math.min(38, radius))) drawRuneGlyph(ctx, radius * 0.34);
   ctx.restore();
-}
-
-function drawSpirit(ctx, projectile, options = {}) {
-  withProjectileTransform(ctx, projectile, () => {
-    const size = Math.max(9, projectile.width * 0.75);
-    setProjectileShadow(ctx, 15, projectile.color, options);
-    ctx.fillStyle = projectile.color;
-    ctx.beginPath();
-    ctx.arc(size * 0.3, 0, size, Math.PI * 0.35, Math.PI * 1.65);
-    ctx.quadraticCurveTo(-size * 1.35, size * 0.55, -size * 1.75, 0);
-    ctx.quadraticCurveTo(-size * 1.25, -size * 0.55, size * 0.3, -size);
-    ctx.fill();
-    ctx.fillStyle = INK;
-    ctx.fillRect(size * 0.35, -size * 0.38, 2, 3);
-    ctx.fillRect(size * 0.35, size * 0.18, 2, 3);
-    ctx.strokeStyle = WHITE;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(size * 0.3, 0, size, Math.PI * 0.35, Math.PI * 1.65);
-    ctx.stroke();
-  });
 }
 
 function drawSpiritBolt(ctx, projectile) {
@@ -500,41 +390,6 @@ function drawSpiritBolt(ctx, projectile) {
     ctx.strokeStyle = projectile.color;
     ctx.lineWidth = 2;
     drawLine(ctx, -size * 1.6, 0, -size * 0.5, 0);
-  });
-}
-
-function drawHexBottle(ctx, projectile, options = {}) {
-  const center = projectileCenter(projectile);
-  ctx.save();
-  ctx.globalAlpha = 0.25;
-  ctx.fillStyle = '#a8ff5a';
-  ctx.beginPath();
-  ctx.ellipse(center.x, center.y + projectile.height * 0.65, projectile.width, Math.max(2, projectile.height * 0.28), 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-  withProjectileTransform(ctx, projectile, () => {
-    const width = Math.max(10, projectile.width * 1.8);
-    const height = Math.max(15, projectile.height * 1.9);
-    setProjectileShadow(ctx, 12, projectile.color, options);
-    ctx.fillStyle = '#17321d';
-    ctx.strokeStyle = WHITE;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(-width * 0.22, -height * 0.5);
-    ctx.lineTo(width * 0.22, -height * 0.5);
-    ctx.lineTo(width * 0.28, -height * 0.2);
-    ctx.lineTo(width * 0.52, 0);
-    ctx.lineTo(width * 0.42, height * 0.48);
-    ctx.lineTo(-width * 0.42, height * 0.48);
-    ctx.lineTo(-width * 0.52, 0);
-    ctx.lineTo(-width * 0.28, -height * 0.2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = projectile.color;
-    ctx.fillRect(-width * 0.34, height * 0.05, width * 0.68, height * 0.3);
-    ctx.fillStyle = '#d4ff4a';
-    ctx.fillRect(-width * 0.16, -height * 0.63, width * 0.32, height * 0.16);
   });
 }
 
@@ -551,31 +406,19 @@ function drawWindupMarker(ctx, effect) {
   const radius = 20 + (1 - effect.lifeRatio) * 14;
   ctx.strokeStyle = effect.color ?? '#9cf7ff';
   ctx.lineWidth = 2;
-  ctx.setLineDash([5, 5]);
   ctx.beginPath();
   ctx.arc(effect.x, effect.y, radius, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.setLineDash([]);
   drawLine(ctx, effect.x - 7, effect.y, effect.x + 7, effect.y);
   drawLine(ctx, effect.x, effect.y - 7, effect.x, effect.y + 7);
 }
 
 function drawReleaseSignature(ctx, effect) {
-  const drawer = PROJECTILE_DRAWERS.get(effect.visualType);
-  if (!drawer) return;
-  drawer(ctx, {
-    ...effect,
-    x: effect.x - 4,
-    y: effect.y - 4,
-    width: effect.width ?? 8,
-    height: effect.height ?? 8,
-    radius: effect.radius ?? 5,
-    vx: effect.direction?.x ?? 1,
-    vy: effect.direction?.y ?? 0,
-    color: effect.color ?? WHITE,
-    visualScale: 0.7 + effect.lifeRatio * 0.3,
-    ageMs: effect.ageMs ?? 0
-  });
+  ctx.translate(effect.x, effect.y);
+  ctx.rotate(projectileAngle(effect));
+  ctx.strokeStyle = effect.color ?? WHITE;
+  ctx.lineWidth = 2;
+  drawLine(ctx, 2, 0, 10 + effect.lifeRatio * 6, 0);
 }
 
 function drawWeaponHit(ctx, effect) {
@@ -668,11 +511,9 @@ function drawVoidRift(ctx, effect) {
   ctx.fill();
   ctx.strokeStyle = effect.color ?? '#b56cff';
   ctx.lineWidth = 3;
-  ctx.setLineDash([11, 7]);
   ctx.beginPath();
   ctx.arc(effect.x, effect.y, radius * (0.78 + 0.12 * Math.sin((effect.ageMs ?? 0) / 80)), 0, Math.PI * 2);
   ctx.stroke();
-  ctx.setLineDash([]);
   drawZigzag(ctx, effect.x - radius * 0.55, effect.y, effect.x + radius * 0.55, effect.y, 7, 8);
 }
 
@@ -899,8 +740,8 @@ function projectileCenter(projectile) {
 }
 
 function projectileAngle(projectile) {
-  if (projectile.direction) return Math.atan2(projectile.direction.y, projectile.direction.x);
-  return Math.atan2(projectile.vy ?? 0, projectile.vx ?? 1);
+  if (projectile.vx || projectile.vy) return Math.atan2(projectile.vy ?? 0, projectile.vx ?? 0);
+  return Math.atan2(projectile.direction?.y ?? 0, projectile.direction?.x ?? 1);
 }
 
 function drawDiagnosticProjectile(ctx, projectile) {
@@ -909,23 +750,6 @@ function drawDiagnosticProjectile(ctx, projectile) {
   ctx.fillStyle = WHITE;
   ctx.fillRect(center.x - 3, center.y - 3, 6, 6);
   ctx.restore();
-}
-
-function drawGear(ctx, radius, color) {
-  ctx.fillStyle = INK;
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  for (let index = 0; index < 16; index += 1) {
-    const angle = index * Math.PI / 8;
-    const pointRadius = index % 2 === 0 ? radius + 5 : radius;
-    const x = Math.cos(angle) * pointRadius;
-    const y = Math.sin(angle) * pointRadius;
-    if (index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
 }
 
 function drawRuneGlyph(ctx, size) {

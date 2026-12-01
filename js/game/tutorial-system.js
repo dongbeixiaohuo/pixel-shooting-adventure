@@ -91,14 +91,14 @@ function advanceDodgePractice(tutorial, { player, worldDeltaMs = 0, deltaMs = 0,
   };
   practice.previousPlayer = { x: player.x, y: player.y };
   if (hostileAttackIntersectsRect(sweptPath, player)) {
-    retryDodgePractice(practice, '碰到了练习弹，不扣血。松开操作再试：向上或向下移出虚线路径。');
+    retryDodgePractice(practice, '碰到了练习弹，不扣血。松开操作再试：看弹丸从哪边飞来，向上或向下避开。');
     return;
   }
   const passedTarget = (bolt.x + bolt.width / 2 - practice.target.x) * practice.direction > 40;
   if (passedTarget) {
     // Use the same safe-lane condition as the "already clear" hint, without a hidden distance gate.
     if (practice.offLane) skipTutorial(tutorial);
-    else retryDodgePractice(practice, '练习不扣血。松开操作，再试一次向上或向下移出虚线路径。');
+    else retryDodgePractice(practice, '练习不扣血。松开操作，再试一次看弹丸从哪边飞来，向上或向下避开。');
   }
 }
 
@@ -131,10 +131,10 @@ export function getTutorialView(tutorial) {
   if (practice?.phase === 'retry') hint = `④ ${practice.hint}`;
   else if (practice?.phase === 'warning' || practice?.phase === 'flight') {
     hint = practice.offLane
-      ? '④ 已让开！保持在线外，继续移动或发射，让练习弹越过原位。停下仍可冻住它。'
-      : '④ 虚线已锁定：向上或向下移动躲开练习弹。停下随时能冻住它，碰到不扣血。';
+      ? '④ 已让开！保持错开的位置，继续移动或发射，让练习弹越过原位。停下仍可冻住它。'
+      : '④ 留意发亮的弹头，向上或向下移动躲开练习弹。停下随时能冻住它，碰到不扣血。';
   }
   return { step: tutorial.step, hint,
-    telegraph: practice?.telegraph ? { ...practice.telegraph } : null,
+    telegraph: practice?.phase === 'warning' && practice.telegraph ? { ...practice.telegraph } : null,
     projectile: practice?.projectile ? { ...practice.projectile } : null };
 }
