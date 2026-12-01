@@ -315,7 +315,7 @@ test('actual rendering keeps practice warnings thin and attacks visible, without
   const renderer = new Renderer({ width: 800, height: 600, getContext: () => ctx });
   const warningView = engine.getSnapshot();
   renderer.render(warningView);
-  assert.ok(calls.some(([name, dash]) => name === 'setLineDash' && dash.length > 0));
+  assert.ok(!calls.some(([name, dash]) => name === 'setLineDash' && dash.length > 0));
   assert.ok(calls.some(([name, color]) => name === 'strokeStyle' && color === '#ffd0a8'));
   assert.ok(calls.filter(([name]) => name === 'lineWidth').every(([, value]) => value <= 4));
   warningView.tutorial.telegraph.x1 = -999;

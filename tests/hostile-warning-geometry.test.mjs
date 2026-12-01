@@ -200,7 +200,7 @@ test('single-action and specialized casts do not gain duplicate warnings', () =>
   for (const [profileId, patternId, expected] of [
     ['vine_duelist', 'cross_cut', [0]],
     ['sap_caretaker', 'sap_tether', [0, 1]],
-    ['thorn_hound', 'leap_sprout', [0, 1]],
+    ['thorn_hound', 'leap_sprout', [0]],
     ['recall_scribe', 'three_stops', [0]]
   ]) {
     const { source } = cast(profileId, patternId);

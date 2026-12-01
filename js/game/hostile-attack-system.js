@@ -10,6 +10,7 @@ import {
   validateHostileAttackVocabulary
 } from './hostile-attack-data.js';
 import { clamp, normalize } from '../core/math.js';
+import { setChapterCastPose, trackQuickHoundCharge } from './hostile-visual-system.js';
 import { beamSegments } from './hostile-beam-geometry.js';
 import { wallSpawnGeometry, wallCollisionShapes, wallEntryCue } from './hostile-wall-geometry.js';
 
@@ -748,6 +749,9 @@ function buildDynamicSpatialTelegraphs(source, pattern, frame, state) {
   const warnings = [];
   pattern.actions.forEach((action, actionIndex) => {
     if (!hasDynamicSpatialPreview(action) || state.firedActionIndexes.includes(actionIndex)) return;
+    // The living charge determines the planting point. Show buds there for the
+    // full pre-damage pulse, rather than dragging a provisional bed under the hound.
+    if (action.visualKind === 'sprout_line') return;
     const params = normalizedPrimitiveParams(action);
     if (state.phase === 'telegraph') refreshAxisCastGeometry(source, state, actionIndex);
     const resolution = actionTargetResolution(state, actionIndex);
@@ -4125,10 +4129,11 @@ export class HostileAttackDirector {
       state.targetSnapshot = Object.freeze({ ...playerCenter });
       state.firedActionIndexes = [];
       state.liveTags = [];
-      createCastActionTargetState(source, pattern, frame, state, rawSnapshot);
+      const castTargets = createCastActionTargetState(source, pattern, frame, state, rawSnapshot);
       const attackTelegraphs = buildCastTelegraphs(source, pattern, frame, state);
       validateTelegraphGeometry(attackTelegraphs);
       source.attackTelegraphs = attackTelegraphs;
+      setChapterCastPose(source, 'windup', castTargets.windupMs);
       frame.onCue?.({ stage: 'telegraph', counterKind: primaryCounter(pattern), profileId: profile.id });
       return;
     }
@@ -4264,6 +4269,10 @@ export class HostileAttackDirector {
           cancelHostileSpawnReservation(entities);
           throw error;
         }
+        if (action.primitive === ATTACK_PRIMITIVE.CHARGE && entities.length > 0) {
+          trackQuickHoundCharge(source, entities[0]);
+        }
+        if (entities.length) setChapterCastPose(source, 'attack');
         state.firedActionIndexes.push(index);
         if (eventKey) this.tagEvents.delete(eventKey);
       }

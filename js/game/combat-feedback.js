@@ -5,6 +5,9 @@ const STYLES = Object.freeze({
   chrono_cannon: { style: 'chrono', color: '#b1f7ff', radius: 42, kick: 5, intensity: 4, lifeMs: 260 }
 });
 
+const BLADE_CHIP = { style: 'blade_chip', color: '#ffcf7e', radius: 17, kick: 2, intensity: 0, lifeMs: 155 };
+const RIPOSTE = { style: 'riposte', color: '#ffefb1', radius: 28, kick: 5, intensity: 0, lifeMs: 210 };
+
 export function getStrikeStyle(projectile = {}) {
   const base = STYLES[projectile.weaponId];
   if (!base && !projectile.countered) return null;
@@ -14,8 +17,9 @@ export function getStrikeStyle(projectile = {}) {
 }
 
 export function impactDirection(projectile = {}) {
-  const x = projectile.direction?.x ?? projectile.vx ?? 1;
-  const y = projectile.direction?.y ?? projectile.vy ?? 0;
+  const moving = projectile.vx || projectile.vy;
+  const x = moving ? projectile.vx ?? 0 : projectile.direction?.x ?? 1;
+  const y = moving ? projectile.vy ?? 0 : projectile.direction?.y ?? 0;
   const length = Math.hypot(x, y) || 1;
   return { x: x / length, y: y / length };
 }
@@ -41,7 +45,8 @@ export class CombatFeedback {
 
   impact(effect, effects, nowMs) {
     const { target, projectile = {} } = effect;
-    const style = getStrikeStyle(projectile);
+    const blade = projectile.weaponId === 'basic_knife' && !projectile.crown;
+    const style = blade ? (projectile.countered ? RIPOSTE : BLADE_CHIP) : getStrikeStyle(projectile);
     if (!style || !['weapon_hit', 'blast'].includes(effect.kind)) return null;
     const previous = this.lastHits.get(target);
     if (projectile.attackId && previous?.id === projectile.attackId && nowMs - previous.at < 100) {
@@ -50,7 +55,7 @@ export class CombatFeedback {
     this.lastHits.set(target, { id: projectile.attackId, at: nowMs });
     const direction = impactDirection(projectile);
     target.hitReaction = { direction, kick: style.kick, remainingMs: 160 };
-    effects?.emit({ ...style, kind: 'combat_strike', x: target.x + target.width / 2,
+    effects?.emit({ ...style, kind: 'combat_strike', weaponId: projectile.weaponId, x: target.x + target.width / 2,
       y: target.y + target.height / 2, direction, timeDomain: 'real', layer: 'combat' });
     return style;
   }
@@ -74,6 +79,10 @@ export function drawCombatStrike(ctx, effect) {
   const radius = effect.radius * (0.55 + (1 - ratio) * 0.65);
   ctx.translate(effect.x, effect.y);
   ctx.rotate(Math.atan2(effect.direction?.y ?? 0, effect.direction?.x ?? 1));
+  if (effect.style === 'blade_chip' || effect.style === 'riposte' || effect.style === 'split_shell') {
+    drawBladeContact(ctx, effect.style, radius, ratio);
+    return;
+  }
   ctx.strokeStyle = effect.color;
   ctx.fillStyle = effect.color;
   ctx.lineWidth = 2;
@@ -104,6 +113,32 @@ export function drawCombatStrike(ctx, effect) {
   ctx.stroke();
   // No repeated flashing: the center simply fades with the event.
   ctx.fillRect(-2, -2, 4, 4);
+}
+
+function drawBladeContact(ctx, style, radius, life) {
+  // The two halves travel away from the cut; only the cutting edge stays bright.
+  const split = style === 'split_shell';
+  const strong = style !== 'blade_chip';
+  const gap = 2 + (1 - life) * radius * 0.48;
+  ctx.lineWidth = strong ? 3 : 2;
+  for (const side of [-1, 1]) {
+    ctx.fillStyle = split ? '#193c46' : '#79452d';
+    ctx.strokeStyle = split ? '#a2e8e5' : '#e5ab66';
+    ctx.beginPath();
+    ctx.moveTo(1, side * gap);
+    ctx.lineTo(radius * 0.45, side * (gap + 2));
+    ctx.lineTo(radius * 0.24, side * (gap + (strong ? 8 : 4)));
+    ctx.lineTo(-radius * 0.16, side * (gap + 3));
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.strokeStyle = '#fff4c9';
+  ctx.beginPath();
+  ctx.moveTo(-radius * life, 3);
+  ctx.lineTo(radius * 0.5, -2);
+  ctx.lineTo(radius, -5);
+  ctx.stroke();
 }
 
 export function drawCounterReady(ctx, player) {

@@ -1,10 +1,11 @@
 import { buildEncounter, createEnemy } from './encounter-system.js';
 import { createChallengeRandom } from './daily-challenge.js';
+import { QUICK_THORN_HOUND_VISUAL_ID } from './character-animation-data.js';
 
 export const QUICK_PROGRESS_KEY = 'prism-era-quick-play-v1';
 export const QUICK_STAGE_LEVELS = Object.freeze([1, 2, 3, 5]);
 export const QUICK_WAVES = Object.freeze([
-  Object.freeze({ type: 'thorn_hound', profileId: 'quick_dodge', packs: Object.freeze([1, 2, 3, 4]), hint: '实心冲刺不能挡：停下看线，再向侧面让开。' }),
+  Object.freeze({ type: 'thorn_hound', profileId: 'quick_dodge', packs: Object.freeze([1, 2, 3, 4]), hint: '猎犬压低身子时留意它的朝向，向侧面让开扑击。' }),
   Object.freeze({ type: 'vine_duelist', profileId: 'quick_parry', packs: Object.freeze([1, 2, 3, 4]), hint: '空心弹可以挡：投刃迎击，也可以侧移躲开。' }),
   Object.freeze({ type: 'spore_chanter', profileId: 'quick_reposition', packs: Object.freeze([1, 1, 2, 2]), hint: '弹墙不能挡：先找到缺口，再穿过安全通道。' })
 ]);
@@ -44,6 +45,7 @@ export function buildQuickEncounter(stage, pack = 0, player = { x: 96, y: 290, w
   const formation = wave && combatPacing ? getCombatFormation(player, pack) : null;
   encounter.enemies = wave ? Array.from({ length: count }, (_, index) => {
     const enemy = createEnemy(wave.type, { level, index, theme: encounter.theme, random });
+    if (!challenge && stage === 1) enemy.visualId = QUICK_THORN_HOUND_VISUAL_ID;
     if (challenge) enemy.id = `${challenge.ruleVersion}:${challenge.day}:${stage}:${pack}:${index}`;
     // Rotate approach lanes between packs, but never spawn on top of a moving player.
     const anchors = [[64, 72], [700, 72], [700, 492], [64, 492], [370, 64], [370, 500]];
@@ -56,6 +58,7 @@ export function buildQuickEncounter(stage, pack = 0, player = { x: 96, y: 290, w
     if (combatPacing) {
       enemy.quickFodder = index < count - threatCount;
       if (enemy.quickFodder) {
+        if (stage === 1) enemy.visualScale = 0.65;
         enemy.health = enemy.maxHealth = Math.max(1, Math.floor(enemy.maxHealth * 0.35));
         enemy.width = Math.round(enemy.width * 0.8);
         enemy.height = Math.round(enemy.height * 0.8);

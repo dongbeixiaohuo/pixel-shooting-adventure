@@ -28,11 +28,10 @@ test('all three silent beats have independent warnings before the first beat rel
     'three expanding beats cannot be represented by one small circle');
 });
 
-test('a charge followed by a damaging floor warns both counter types before release', () => {
+test('the hound prepares its pounce without planting a moving strip under its feet', () => {
   const { source } = startCast('thorn_hound', 'leap_sprout');
   assert.ok(source.attackTelegraphs.some(warning => warning.counterKind === 'dodge'));
-  assert.ok(source.attackTelegraphs.some(warning => warning.counterKind === 'reposition'),
-    'the later ground hazard needs its own reposition warning');
+  assert.ok(!source.attackTelegraphs.some(warning => warning.visualKind === 'sprout_line'));
 });
 
 test('half-field warnings show the actual rectangle, not an offscreen horizontal line', () => {
@@ -191,21 +190,27 @@ test('delayed current-target rings keep their warning and follow the player unti
   assert.deepEqual(zone.collisionShapes, pending.shapes);
 });
 
-test('charge-end ground warning follows the actual moving charge, then stays on the placed floor', () => {
+test('buds take root once, at the actual landing, for a full pulse before dealing damage', () => {
   const { source, frame, director, pattern } = startCast('thorn_hound', 'leap_sprout');
   director.update({ ...frame, deltaMs: pattern.telegraphMs });
   const charge = frame.projectiles.find(e => e.primitive === 'charge');
   updateHostileAttackEntity(charge, 419, frame.player, frame.sources);
   director.update({ ...frame, deltaMs: 419 });
-  const warning = source.attackTelegraphs.find(w => w.actionIndex === 1);
-  assert.equal(warning.targetSnapshot.x, charge.x + charge.width / 2);
-  assert.equal(warning.targetSnapshot.y, charge.y + charge.height / 2);
+  assert.ok(!source.attackTelegraphs.some(w => w.visualKind === 'sprout_line'));
   director.update({ ...frame, deltaMs: 1 });
   const zone = frame.projectiles.find(e => e.primitive === 'zone');
-  assert.deepEqual(zone.attackTelegraph.shapes, warning.shapes);
+  assert.equal(zone.centerX, charge.x + charge.width / 2);
+  assert.equal(zone.centerY, charge.y + charge.height / 2);
+  const warning = structuredClone(zone.attackTelegraph);
+  assert.equal(warning.visualKind, 'sprout_line');
+  assert.equal(warning.chargeMs, 400);
   frame.player.x = 700;
   source.x = 500;
-  updateHostileAttackEntity(zone, zone.pulseMs, frame.player, frame.sources);
+  updateHostileAttackEntity(zone, 399, frame.player, frame.sources);
+  assert.equal(zone.collides, false);
+  assert.deepEqual(zone.attackTelegraph.shapes, warning.shapes);
+  updateHostileAttackEntity(zone, 1, frame.player, frame.sources);
+  assert.equal(zone.collides, true);
   assert.deepEqual(zone.collisionShapes, warning.shapes);
   assert.equal(source.attackTelegraphs.length, 0);
 });

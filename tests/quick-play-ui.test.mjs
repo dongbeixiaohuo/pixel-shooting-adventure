@@ -232,7 +232,7 @@ test('tutorial HUD calls this safe practice, not an already-started enemy wave',
   ui.updateHud(engine.getSnapshot());
   assert.match(ui.refs.quickProgress.textContent, /第 1\/3 波/);
   assert.match(ui.refs.quickProgress.textContent, /1\/4 组/);
-  assert.match(ui.refs.quickProgress.textContent, /实心.*侧面/);
+  assert.match(ui.refs.quickProgress.textContent, /猎犬.*侧面/);
 });
 
 test('a checkpoint run visibly declines both ranked boards and offers no score upload retry', (t) => {

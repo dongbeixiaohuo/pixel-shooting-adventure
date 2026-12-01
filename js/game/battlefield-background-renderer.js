@@ -328,12 +328,9 @@ function drawBossArenaPulse(ctx, scene, animation, width, height) {
   ctx.globalAlpha = 0.18 + animation.arenaInfluence * 0.34;
   ctx.strokeStyle = p.secondary;
   ctx.lineWidth = 2 + animation.arenaInfluence * 3;
-  ctx.setLineDash([16, 24]);
-  ctx.lineDashOffset = -animation.frame * 4;
   ctx.beginPath();
   ctx.arc(width / 2, height / 2, radius, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.setLineDash([]);
 
   ctx.globalAlpha = 0.08 + animation.arenaInfluence * 0.24;
   ctx.strokeStyle = p.danger;
