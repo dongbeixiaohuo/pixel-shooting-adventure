@@ -135,14 +135,14 @@ test('every weapon gem resolves one distinct icon frame', () => {
   assert.equal(resolveWeaponIconFrame('corrosive_hex').y, 128);
 });
 
-test('renderer gives a weapon gem its authored icon name and level-loss warning', () => {
+test('renderer gives a weapon drop its field sprite, name and level-loss warning even at a distance', () => {
   const calls = [];
   const renderer = new Renderer({
     width: 800,
     height: 600,
     getContext: () => makeContext(calls)
   });
-  renderer.weaponIconAtlas = { complete: true, naturalWidth: 320 };
+  renderer.lootArt = { weapons: { complete: true, naturalWidth: 40 } };
 
   renderer.drawGems([{
     type: 'weapon',
@@ -159,11 +159,11 @@ test('renderer gives a weapon gem its authored icon name and level-loss warning'
       tone: 'danger',
       detail: '切换后 Lv.5 → Lv.2（下降 3）'
     }
-  }]);
+  }], { x: 460, y: 410, width: 20, height: 20 });
 
   const iconCall = calls.find((call) => call.name === 'drawImage');
   const labels = calls.filter((call) => call.name === 'fillText').map((call) => call.args[0]);
-  assert.deepEqual(iconCall.args.slice(1, 5), [64, 0, 64, 64]);
+  assert.deepEqual(iconCall.args.slice(1, 5), [0, 40, 40, 40]);
   assert.ok(labels.includes('棱镜战斗刃宝石'));
   assert.ok(labels.includes('切换后 Lv.5 → Lv.2（下降 3）'));
 });
@@ -384,7 +384,7 @@ function makeBoss(archetype, visualId = archetype) {
 }
 
 function makeContext(calls) {
-  return new Proxy({ imageSmoothingEnabled: false }, {
+  return new Proxy({ imageSmoothingEnabled: false, measureText: (text) => ({ width: text.length * 12 }) }, {
     get(target, name) {
       if (!(name in target)) {
         target[name] = (...args) => {
