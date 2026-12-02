@@ -1,4 +1,4 @@
-import { clamp } from '../core/math.js';
+import { clamp, distance } from '../core/math.js';
 import { drawCounterReady, hitRenderOffset } from './combat-feedback.js';
 import { BattlefieldBackgroundRenderer } from './battlefield-background-renderer.js';
 import { CharacterSpriteRenderer } from './character-sprite-renderer.js';
@@ -551,16 +551,12 @@ export class Renderer {
       gain: '#74d7ff'
     }[preview.tone] ?? '#d8e7f5';
     const centerX = gem.x + gem.width / 2;
-    const centerY = gem.y + gem.height / 2;
     // Show the comparison before the 110-unit magnet starts pulling the drop.
-    const showDetail = preview.tone === 'danger' || !player || Math.hypot(
-      centerX - (player.x + player.width / 2), centerY - (player.y + player.height / 2)
-    ) < 160;
+    const showDetail = preview.tone === 'danger' || !player || distance(gem, player) < 160;
 
     ctx.save();
     ctx.font = '12px Consolas, monospace';
-    const measure = (text) => ctx.measureText?.(text)?.width ?? text.length * 12;
-    const width = Math.ceil(Math.max(measure(name), showDetail ? measure(detail) : 0) + 14);
+    const width = Math.ceil(Math.max(ctx.measureText(name).width, showDetail ? ctx.measureText(detail).width : 0) + 14);
     const height = showDetail ? 33 : 19;
     const left = Math.round(clamp(centerX - width / 2, 4, this.width - width - 4));
     const below = gem.y + gem.height + 7;

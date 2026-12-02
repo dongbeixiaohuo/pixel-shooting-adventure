@@ -2347,6 +2347,8 @@ button:focus-visible, summary:focus-visible, #gameCanvas:focus-visible { outline
   #gameShell .message-line { font-size: 12px; }
   #gameShell[data-mobile-controls="true"] .hud { gap: 4px; padding: 6px; }
   #gameShell[data-mobile-controls="true"] .gems { gap: 4px 2px; justify-content: space-between; }
+  #gameShell[data-mobile-controls="true"] .gems span { gap: 2px; }
+  #gameShell[data-mobile-controls="true"] .gems .gem { width: 12px; height: 12px; }
   #gameShell[data-mobile-controls="true"] .ranked-run-status { display: none; }
   #gameShell[data-mobile-controls="true"] .mobile-utility-controls {
     top: auto;

@@ -384,7 +384,7 @@ function makeBoss(archetype, visualId = archetype) {
 }
 
 function makeContext(calls) {
-  return new Proxy({ imageSmoothingEnabled: false }, {
+  return new Proxy({ imageSmoothingEnabled: false, measureText: (text) => ({ width: text.length * 12 }) }, {
     get(target, name) {
       if (!(name in target)) {
         target[name] = (...args) => {
