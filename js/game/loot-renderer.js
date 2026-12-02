@@ -33,27 +33,11 @@ export function drawLootPickup(ctx, gem, art, reduced) {
 
   // Also give cold loads a grounded, legible object before the atlas decodes.
   const cy = centerY - 2 - lift;
-  ctx.fillStyle = '#101b24';
-  ctx.beginPath();
-  ctx.moveTo(centerX - 8, cy - 2);
-  ctx.lineTo(centerX - 3, cy - 9);
-  ctx.lineTo(centerX + 7, cy - 7);
-  ctx.lineTo(centerX + 8, cy + 1);
-  ctx.lineTo(centerX - 1, cy + 9);
-  ctx.closePath();
-  ctx.fill();
+  const half = weapon ? 3 : 6;
   ctx.fillStyle = gem.color;
-  ctx.beginPath();
-  ctx.moveTo(centerX - 6, cy - 2);
-  ctx.lineTo(centerX - 2, cy - 7);
-  ctx.lineTo(centerX + 5, cy - 5);
-  ctx.lineTo(centerX - 1, cy + 6);
-  ctx.closePath();
-  ctx.fill();
+  ctx.fillRect(centerX - half, cy - 5, half * 2, 11);
+  ctx.fillRect(centerX - 2, cy - 8, 4, weapon ? 21 : 16);
   ctx.fillStyle = '#dcf5ed';
-  ctx.fillRect(centerX - 3, cy - 5, 4, 2);
-  if (weapon) {
-    ctx.fillRect(centerX - 8, cy + 4, 9, 2);
-    ctx.fillRect(centerX - 7, cy + 7, 3, 4);
-  }
+  ctx.fillRect(centerX - half + 1, cy - 4, 2, 6);
+  if (weapon) ctx.fillRect(centerX - 6, cy + 5, 12, 2);
 }

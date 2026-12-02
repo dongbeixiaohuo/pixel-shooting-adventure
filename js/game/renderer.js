@@ -548,8 +548,7 @@ export class Renderer {
     const toneColor = {
       danger: '#ff5a6f',
       safe: '#72f1a5',
-      gain: '#74d7ff',
-      neutral: '#d8e7f5'
+      gain: '#74d7ff'
     }[preview.tone] ?? '#d8e7f5';
     const centerX = gem.x + gem.width / 2;
     const centerY = gem.y + gem.height / 2;
@@ -559,11 +558,9 @@ export class Renderer {
     ) < 160;
 
     ctx.save();
-    ctx.font = 'bold 12px Consolas, monospace';
-    const nameWidth = ctx.measureText?.(name)?.width ?? name.length * 12;
-    ctx.font = '10px Consolas, monospace';
-    const detailWidth = showDetail ? (ctx.measureText?.(detail)?.width ?? detail.length * 10) : 0;
-    const width = Math.ceil(Math.max(nameWidth, detailWidth) + 14);
+    ctx.font = '12px Consolas, monospace';
+    const measure = (text) => ctx.measureText?.(text)?.width ?? text.length * 12;
+    const width = Math.ceil(Math.max(measure(name), showDetail ? measure(detail) : 0) + 14);
     const height = showDetail ? 33 : 19;
     const left = Math.round(clamp(centerX - width / 2, 4, this.width - width - 4));
     const below = gem.y + gem.height + 7;
@@ -577,11 +574,9 @@ export class Renderer {
     ctx.fillStyle = preview.tone === 'danger' ? toneColor : gem.color;
     ctx.fillRect(left, top + 2, 2, height - 4);
     ctx.fillStyle = '#f7fbff';
-    ctx.font = 'bold 12px Consolas, monospace';
     ctx.fillText(name, left + 7, top + 14);
     if (showDetail) {
       ctx.fillStyle = toneColor;
-      ctx.font = '10px Consolas, monospace';
       ctx.fillText(detail, left + 7, top + 27);
     }
     ctx.restore();
