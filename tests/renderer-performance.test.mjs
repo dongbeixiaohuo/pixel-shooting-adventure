@@ -156,7 +156,6 @@ test('reduced effects remove per-entity blur from projectiles and gems', () => {
   renderer.ctx = recorder.ctx;
   renderer.width = 800;
   renderer.height = 600;
-  renderer.weaponIconAtlas = null;
   renderer.reducedEffects = true;
   const [projectile] = createProjectiles({
     weaponId: 'basic_knife',

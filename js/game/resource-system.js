@@ -18,6 +18,7 @@ export function createGemDrop(x, y, type, random = Math.random) {
     height: meta.size,
     color: meta.color,
     rarity: meta.rarity ?? 'currency',
+    ageMs: 0,
     rotation: random() * Math.PI * 2,
     ...drift
   };
@@ -42,6 +43,7 @@ export function createWeaponGemDrop(x, y, weaponId, random = Math.random) {
     width: size,
     height: size,
     color: weapon.branchColor ?? weapon.color,
+    ageMs: 0,
     rotation: random() * Math.PI * 2,
     ...drift
   };

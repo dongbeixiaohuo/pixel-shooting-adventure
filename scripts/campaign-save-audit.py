@@ -63,7 +63,9 @@ def main():
             assert page.locator('#continueCampaignBtn').is_disabled()
             page.locator('#playerNameInput').fill('续玩验收')
             page.locator('#startNormalBtn').press('Space')
-            page.wait_for_function("() => pixelShootingAdventure.state === 'playing'")
+            # The attack key is held across frames. Its initial keydown must reach the canvas
+            # after the first combat scene has loaded, or the game correctly ignores it.
+            page.wait_for_function("() => pixelShootingAdventure.areGameplayControlsEnabled() && document.activeElement.id === 'gameCanvas'")
             assert json.loads(raw(page))['level'] == 1
             held = set()
 

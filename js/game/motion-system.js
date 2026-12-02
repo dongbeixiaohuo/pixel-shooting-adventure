@@ -192,6 +192,7 @@ export function updateGems(gemsOnMap, deltaMs, player) {
 
   for (let index = gemsOnMap.length - 1; index >= 0; index -= 1) {
     const gem = gemsOnMap[index];
+    gem.ageMs = (gem.ageMs ?? 0) + deltaMs;
     gem.rotation += deltaMs / 350;
     const gemCenter = { x: gem.x + gem.width / 2, y: gem.y + gem.height / 2 };
     const pullDistance = distance(gemCenter, playerCenter);
