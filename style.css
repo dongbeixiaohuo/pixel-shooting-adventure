@@ -471,18 +471,18 @@ button:disabled {
 }
 
 .gem {
-  width: 10px;
-  height: 10px;
+  width: 16px;
+  height: 16px;
+  flex: none;
   display: inline-block;
-  transform: rotate(45deg);
-  box-shadow: 0 0 12px currentColor;
+  background: url('assets/sprites/loot-gems.png') no-repeat 0 var(--gem-row, 0%) / 400% 500%;
+  image-rendering: pixelated;
 }
 
-.gem.normal { color: var(--green); background: var(--green); }
-.gem.ultimate { color: var(--blue); background: var(--blue); }
-.gem.advanced { color: var(--purple); background: var(--purple); }
-.gem.shield { color: var(--cyan); background: var(--cyan); }
-.gem.relic { color: #f7fbff; background: #f7fbff; }
+.gem.ultimate { --gem-row: 25%; }
+.gem.advanced { --gem-row: 50%; }
+.gem.shield { --gem-row: 75%; }
+.gem.relic { --gem-row: 100%; }
 
 .time-badge {
   min-width: 180px;

@@ -6,7 +6,8 @@ import { HostileProjectileRenderer, drawCastSpark } from './hostile-projectile-r
 import { WarningOverlayLayout } from './warning-overlay-layout.js';
 import { getBossSprite, getEnemySprite, getPlayerSprite } from './sprite-assets.js';
 import { drawWeaponEffects, drawWeaponProjectile, drawWeaponProjectileLinks } from './weapon-effect-renderer.js';
-import { resolvePlayerWeaponFrame, resolveWeaponIconFrame } from './weapon-presentation-data.js';
+import { resolvePlayerWeaponFrame } from './weapon-presentation-data.js';
+import { drawLootPickup } from './loot-renderer.js';
 import { drawSupplyAltars } from './chapter-scene-renderer.js';
 import { drawSignatureWeaponState } from './signature-weapon-renderer.js';
 
@@ -24,7 +25,6 @@ export class Renderer {
     this.hostileProjectileRenderer = new HostileProjectileRenderer(this.ctx);
     this.warningOverlayLayout = new WarningOverlayLayout(canvas);
     this.playerWeaponAtlas = createImage('assets/sprites/player-weapons.png');
-    this.weaponIconAtlas = createImage('assets/sprites/weapon-icons.png');
     this.backgroundGradients = new Map();
     this.focusGradient = null;
     this.reducedEffects = false;
@@ -32,6 +32,10 @@ export class Renderer {
 
   isSceneReady(state) {
     if (state.state === 'playing' && !this.weaponArt) {
+      this.lootArt = {
+        gems: createImage('assets/sprites/loot-gems.png'),
+        weapons: createImage('assets/sprites/loot-weapons.png')
+      };
       this.hostileProjectileRenderer.groundAtlas = createImage('assets/sprites/ground-hazards.png');
       this.weaponArt = {
         flight: createImage('assets/sprites/weapon-flight.png'),
@@ -94,7 +98,7 @@ export class Renderer {
     drawWeaponEffects(ctx, weaponEffects, 'ground', weaponOptions);
     this.drawTelegraphs(state);
     if (state.tutorial?.projectile) this.drawEnemyProjectile(state.tutorial.projectile);
-    this.drawGems(gemsOnMap);
+    this.drawGems(gemsOnMap, state.player);
     if (state.sceneAnchor?.active) this.drawSceneAnchor(state.sceneAnchor, state.worldTimeMs);
     drawSupplyAltars(ctx, state.supplyAltars, state.worldTimeMs, this.reducedEffects);
     this.drawProjectiles(enemyProjectiles);
@@ -524,84 +528,19 @@ export class Renderer {
     ctx.fillText('射击 · 静滞锚点', x, y + 38);
   }
 
-  drawGems(gems) {
-    const { ctx } = this;
+  drawGems(gems, player) {
+    if (!gems.length) return;
+    this.ctx.save();
     for (const gem of gems) {
-      ctx.save();
-      ctx.translate(gem.x + gem.width / 2, gem.y + gem.height / 2);
-      ctx.rotate(gem.rotation);
-      ctx.shadowBlur = this.reducedEffects ? 0 : 8;
-      ctx.shadowColor = gem.color;
-
+      drawLootPickup(this.ctx, gem, this.lootArt, this.reducedEffects);
       if (gem.type === 'weapon') {
-        this.drawWeaponGem(gem);
-        ctx.restore();
-        this.drawWeaponGemLabel(gem);
-        continue;
+        this.drawWeaponGemLabel(gem, player);
       }
-
-      ctx.fillStyle = '#06130d';
-      ctx.strokeStyle = '#f2fff7';
-      ctx.lineWidth = 2;
-      drawDiamond(ctx, gem.width + 8);
-
-      ctx.fillStyle = gem.color;
-      ctx.strokeStyle = '#102018';
-      ctx.lineWidth = 2;
-      drawDiamond(ctx, gem.width + 1);
-
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = '#ffffff';
-      drawFilledDiamond(ctx, Math.max(5, gem.width * 0.38));
-      ctx.fillStyle = '#102018';
-      ctx.fillRect(-2, Math.floor(gem.height * 0.18), 4, 3);
-      ctx.restore();
     }
+    this.ctx.restore();
   }
 
-  drawWeaponGem(gem) {
-    const { ctx } = this;
-    const size = gem.width + 10;
-
-    ctx.fillStyle = '#070c16';
-    ctx.strokeStyle = '#f7fbff';
-    ctx.lineWidth = 2;
-    drawHex(ctx, size);
-
-    ctx.fillStyle = gem.color;
-    ctx.strokeStyle = '#061018';
-    ctx.lineWidth = 2;
-    drawHex(ctx, size - 7);
-
-    ctx.shadowBlur = 0;
-    const frame = resolveWeaponIconFrame(gem.weaponId);
-    if (this.weaponIconAtlas?.complete && this.weaponIconAtlas.naturalWidth > 0) {
-      ctx.save();
-      ctx.rotate(-(gem.rotation ?? 0));
-      ctx.drawImage(
-        this.weaponIconAtlas,
-        frame.x,
-        frame.y,
-        frame.w,
-        frame.h,
-        -18,
-        -18,
-        36,
-        36
-      );
-      ctx.restore();
-      return;
-    }
-
-    ctx.rotate(-Math.PI * 0.25);
-    ctx.fillStyle = '#f7fbff';
-    ctx.fillRect(-3, -11, 6, 20);
-    ctx.fillRect(-7, 7, 14, 3);
-    ctx.fillStyle = '#071018';
-    ctx.fillRect(-2, 10, 4, 7);
-  }
-
-  drawWeaponGemLabel(gem) {
+  drawWeaponGemLabel(gem, player) {
     const { ctx } = this;
     const preview = gem.pickupPreview ?? {};
     const name = gem.label ?? `${gem.weaponName ?? gem.weaponId}宝石`;
@@ -612,32 +551,39 @@ export class Renderer {
       gain: '#74d7ff',
       neutral: '#d8e7f5'
     }[preview.tone] ?? '#d8e7f5';
+    const centerX = gem.x + gem.width / 2;
+    const centerY = gem.y + gem.height / 2;
+    // Show the comparison before the 110-unit magnet starts pulling the drop.
+    const showDetail = preview.tone === 'danger' || !player || Math.hypot(
+      centerX - (player.x + player.width / 2), centerY - (player.y + player.height / 2)
+    ) < 160;
 
     ctx.save();
     ctx.font = 'bold 12px Consolas, monospace';
     const nameWidth = ctx.measureText?.(name)?.width ?? name.length * 12;
     ctx.font = '10px Consolas, monospace';
-    const detailWidth = ctx.measureText?.(detail)?.width ?? detail.length * 10;
+    const detailWidth = showDetail ? (ctx.measureText?.(detail)?.width ?? detail.length * 10) : 0;
     const width = Math.ceil(Math.max(nameWidth, detailWidth) + 14);
-    const height = 35;
-    const centerX = gem.x + gem.width / 2;
+    const height = showDetail ? 33 : 19;
     const left = Math.round(clamp(centerX - width / 2, 4, this.width - width - 4));
     const below = gem.y + gem.height + 7;
-    const top = Math.round(below + height <= this.height - 4 ? below : gem.y - height - 7);
+    const desiredTop = below + height <= this.height - 4 ? below : gem.y - height - 14;
+    const top = Math.round(clamp(desiredTop, 4, this.height - height - 4));
 
-    ctx.globalAlpha = 0.92;
+    ctx.globalAlpha = showDetail ? 0.9 : 0.76;
     ctx.fillStyle = '#050a12';
     ctx.fillRect(left, top, width, height);
     ctx.globalAlpha = 1;
-    ctx.strokeStyle = toneColor;
-    ctx.lineWidth = preview.tone === 'danger' ? 2 : 1;
-    ctx.strokeRect(left + 0.5, top + 0.5, width - 1, height - 1);
+    ctx.fillStyle = preview.tone === 'danger' ? toneColor : gem.color;
+    ctx.fillRect(left, top + 2, 2, height - 4);
     ctx.fillStyle = '#f7fbff';
     ctx.font = 'bold 12px Consolas, monospace';
     ctx.fillText(name, left + 7, top + 14);
-    ctx.fillStyle = toneColor;
-    ctx.font = '10px Consolas, monospace';
-    ctx.fillText(detail, left + 7, top + 28);
+    if (showDetail) {
+      ctx.fillStyle = toneColor;
+      ctx.font = '10px Consolas, monospace';
+      ctx.fillText(detail, left + 7, top + 27);
+    }
     ctx.restore();
   }
 
@@ -682,18 +628,6 @@ function createImage(src) {
   return image;
 }
 
-function drawDiamond(ctx, size) {
-  const half = size / 2;
-  ctx.beginPath();
-  ctx.moveTo(0, -half);
-  ctx.lineTo(half, 0);
-  ctx.lineTo(0, half);
-  ctx.lineTo(-half, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-}
-
 function drawPixelSprite(ctx, sprite, visualSize) {
   const pixelSize = Math.max(1, Math.floor(visualSize / Math.max(sprite.width, sprite.height)));
   const width = sprite.width * pixelSize;
@@ -710,35 +644,6 @@ function drawPixelSprite(ctx, sprite, visualSize) {
       ctx.fillRect(originX + x * pixelSize, originY + y * pixelSize, pixelSize, pixelSize);
     }
   }
-}
-
-function drawFilledDiamond(ctx, size) {
-  const half = size / 2;
-  ctx.beginPath();
-  ctx.moveTo(0, -half);
-  ctx.lineTo(half, 0);
-  ctx.lineTo(0, half);
-  ctx.lineTo(-half, 0);
-  ctx.closePath();
-  ctx.fill();
-}
-
-function drawHex(ctx, size) {
-  const radius = size / 2;
-  ctx.beginPath();
-  for (let i = 0; i < 6; i += 1) {
-    const angle = Math.PI / 6 + i * Math.PI / 3;
-    const x = Math.cos(angle) * radius;
-    const y = Math.sin(angle) * radius;
-    if (i === 0) {
-      ctx.moveTo(x, y);
-    } else {
-      ctx.lineTo(x, y);
-    }
-  }
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
 }
 
 function drawTriangle(ctx, size) {
