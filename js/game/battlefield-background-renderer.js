@@ -43,7 +43,28 @@ export class BattlefieldBackgroundRenderer {
     return !image || image.complete;
   }
 
+  // The four destinations share one atlas. Decode it on short-run entry only.
+  prepare(state) {
+    if (state.quickRun && !state.quickRun.challenge) {
+      this.realms ??= this.imageFactory('assets/backgrounds/quick-realms.webp');
+      if (this.realms && !this.realms.complete) return false;
+      if (this.realms?.naturalWidth) return true;
+    }
+    this.preload(state.nextSceneLevel ?? state.level + 1);
+    return this.isReady(state.level);
+  }
+
   draw(ctx, state, width, height) {
+    if (state.quickRun && !state.quickRun.challenge && this.realms?.naturalWidth) {
+      const tile = state.quickRun.stage - 1;
+      const w = this.realms.naturalWidth / 2, h = this.realms.naturalHeight / 2;
+      ctx.drawImage(this.realms, (tile % 2) * w + 2, Math.floor(tile / 2) * h + 2,
+        w - 4, h - 4, 0, 0, width, height);
+      if (!state.presentation?.reduceBackgroundMotion) {
+        drawRealmMotes(ctx, tile, state.worldTimeMs / 1000, width, height);
+      }
+      return true;
+    }
     const scene = getBattlefieldBackground(state.level);
     if (!scene) return false;
 
@@ -61,6 +82,22 @@ export class BattlefieldBackgroundRenderer {
     if (state.runStage === 'hidden_trial') drawHiddenTrialField(ctx, state, width, height);
     return true;
   }
+}
+
+function drawRealmMotes(ctx, tile, t, w, h) {
+  ctx.save();
+  ctx.fillStyle = ['#d2ff77', '#97e4ff', '#ffb160', '#f0afff'][tile];
+  for (let i = 0; i < 38; i++) {
+    const p = t * (0.55 + i % 4 / 7) + i * 59;
+    const x = Math.round((i * 223) % w + 20 * Math.sin(p * 0.8));
+    const y = Math.round(h - ((i * 157 + t * (tile === 2 ? 31 : 9)) % h));
+    const alpha = 0.32 + Math.sin(p * 2) * 0.29;
+    ctx.globalAlpha = alpha * 0.22;
+    ctx.fillRect(x - 2, y - 2, 6, 6);
+    ctx.globalAlpha = alpha;
+    ctx.fillRect(x, y, tile === 1 ? 5 : 2, tile === 2 ? 4 : 2);
+  }
+  ctx.restore();
 }
 
 function drawHiddenTrialField(ctx, state, width, height) {

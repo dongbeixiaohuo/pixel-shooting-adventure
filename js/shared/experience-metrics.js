@@ -2,7 +2,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TYPES = new Set(['visit', 'active_day', 'ready', 'first_input', 'run_start', 'run_minute', 'run_end', 'restart', 'feedback', 'rate_limit', 'test_visit']);
 const RUN_RULE_VERSIONS = new Map([
-  ['quick', ['quick-v1']], ['daily', ['daily-v1', 'daily-v2']],
+  ['quick', ['quick-v1', 'quick-v2']], ['daily', ['daily-v1', 'daily-v2']],
   ['normal', ['ranked-v2']], ['survival', ['ranked-v2']], ['resumed', ['campaign-resume-v1']]
 ]);
 const keys = (value) => Object.keys(value).sort().join(',');
@@ -33,10 +33,16 @@ function validateData(type, data, eventDay) {
       return;
     case 'ready': case 'first_input':
       if (!exact(data, ['ms']) || !int(data.ms, 0, 28800000)) fail(); return;
-    case 'run_start':
-      if (!exact(data, ['runId', 'mode', 'ruleVersion']) || !uuid(data.runId)
+    case 'run_start': {
+      const fields = ['runId', 'mode', 'ruleVersion'];
+      if (data.ruleVersion === 'quick-v2') {
+        if (typeof data.firstPlay !== 'boolean') fail();
+        fields.push('firstPlay');
+      }
+      if (!exact(data, fields) || !uuid(data.runId)
         || !RUN_RULE_VERSIONS.get(data.mode)?.includes(data.ruleVersion)) fail();
       return;
+    }
     case 'run_minute': if (!exact(data, ['runId']) || !uuid(data.runId)) fail(); return;
     case 'run_end': if (!exact(data, ['runId', 'outcome', 'stage']) || !uuid(data.runId) || !['victory', 'death', 'quit'].includes(data.outcome) || !int(data.stage, 0, 999)) fail(); return;
     case 'restart': if (!exact(data, ['previousRunId', 'runId']) || !uuid(data.previousRunId) || !uuid(data.runId) || data.previousRunId === data.runId) fail(); return;
@@ -104,9 +110,12 @@ export function summarizeExperience(rows, { asOfDay = today() } = {}) {
   for (const { participantId, event } of startCandidates) {
     const key = `${participantId}|${event.visitId}`;
     if (!visits.has(key)) { orphanEvents++; continue; }
+    if (event.day < visits.get(key).day) { invalidRelationships++; continue; }
     const rk = runKey(participantId, event.visitId, event.data.runId), old = runs.get(rk);
-      if (old && (old.mode !== event.data.mode || old.ruleVersion !== event.data.ruleVersion || old.day !== event.day)) fail('Conflicting run start');
-      if (!old) runs.set(rk, { participantId, visitId: event.visitId, runId: event.data.runId, day: event.day, mode: event.data.mode, ruleVersion: event.data.ruleVersion, minuteDays: new Set(), ends: [], feedback: [], restarts: [] });
+    if (old && (old.mode !== event.data.mode || old.ruleVersion !== event.data.ruleVersion
+      || old.firstPlay !== event.data.firstPlay || old.day !== event.day)) fail('Conflicting run start');
+    if (!old) runs.set(rk, { participantId, visitId: event.visitId, day: event.day, ...event.data,
+      minuteDays: new Set(), ends: [], feedback: [], restarts: [] });
   }
   const timingByVisit = new Map();
   for (const candidate of metricCandidates) {
@@ -204,6 +213,7 @@ export function summarizeExperience(rows, { asOfDay = today() } = {}) {
     startRate: rate(startedFirstVisit.size, firstVisitParticipants.size),
     firstMinuteRate: rate(newPlayersWithMinute.size, newPlayersWithStarts.size),
     shortCompletionRate: rate(shortWins, shortStarts),
+    firstQuick: firstQuickSummary(runs, visits, playerDays, runStarts, runKey, asOfDay),
     restartRate: rate(restartedParticipants.size, endedParticipants.size),
     nextDayReturn: { ...rate(returns.size, eligible.size), pending: pending.size },
     readiness: { samples: ready.length, medianMs: median(ready), groups: groupOutput(readinessGroups) }, firstInput: { samples: firstInput.length, medianMs: median(firstInput), groups: groupOutput(firstInputGroups) },
@@ -212,6 +222,41 @@ export function summarizeExperience(rows, { asOfDay = today() } = {}) {
     sample: { excludedOutsideWindow, excludedReturnCohorts, orphanEvents, invalidRelationships, excludedTestVisits: testVisits.size },
     limitations: ['默认关闭，只有主动同意的参与者子样本；不能代表全站真实转化率。', '反馈为自报，不能鉴定真人真实性。', '缓存分类仅代表文档缓存状态。', '清除存储或多设备可能拆分同一人；刷新会形成新访问。', '中断和本页队列可能造成事件丢失；上传可乱序，UTC日界与30日窗口会使首次游玩日缺证。'],
   };
+}
+
+// Only a first consented game explicitly marked by the new client is eligible.
+// Arrival order, a fresh visit and an old v1 row cannot establish which game was first.
+function firstQuickSummary(runs, visits, playerDays, runStarts, runKey, asOfDay) {
+  const candidates = new Map();
+  for (const run of runs.values()) {
+    if (run.firstPlay !== true) continue;
+    const id = run.participantId;
+    candidates.set(id, candidates.has(id) ? null : run);
+  }
+  let starts = 0, wins = 0, deaths = 0, quits = 0, replays = 0, pending = 0, returns = 0;
+  const deathsByStage = [0, 0, 0, 0, 0];
+  for (const [id, run] of candidates) {
+    if (!run || playerDays.get(id) !== run.day) continue;
+    const visit = visits.get(`${id}|${run.visitId}`);
+    if (visit.data.firstPlayDay) continue;
+    const end = run.settlement;
+    if ((!end && run.ends.length) || (end && (end.day < run.day || end.stage > 4
+      || (end.outcome === 'victory' && end.stage !== 4)))) continue;
+    starts++;
+    if (end?.outcome === 'victory') wins++;
+    if (end?.outcome === 'death') { deaths++; deathsByStage[end.stage]++; }
+    if (end?.outcome === 'quit') quits++;
+    if (end && end.outcome !== 'quit' && run.restarts.some(nextId => {
+      const next = runs.get(runKey(id, run.visitId, nextId));
+      return next.mode === 'quick' && next.day >= end.day;
+    })) replays++;
+    const tomorrow = plusDay(run.day);
+    if (tomorrow >= asOfDay) pending++;
+    else if (runStarts.has(`${id}|${tomorrow}`)) returns++;
+  }
+  return { starts, wins, deaths, deathsByStage, quits, unfinished: starts - wins - deaths - quits,
+    excluded: candidates.size - starts, settled: rate(wins + deaths, starts), victory: rate(wins, starts),
+    playAgain: rate(replays, wins + deaths), nextDayStart: { ...rate(returns, starts - pending), pending } };
 }
 
 function minDay(a, b) { return !a || b < a ? b : a; }

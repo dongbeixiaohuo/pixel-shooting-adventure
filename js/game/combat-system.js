@@ -401,7 +401,17 @@ export function projectileIntersectsTarget(projectile, target) {
     return getCenterDistance(projectile, target) <= projectile.zoneRadius;
   }
 
-  return rectsIntersect(projectile, target);
+  if (rectsIntersect(projectile, target)) return true;
+  if (!projectile.sweep || projectile.prevX == null) return false;
+  // A 4px knife can travel 40px in a single frame. Test the segment against
+  // the expanded target on both axes and the segment normal. Use twice the
+  // centre distances, with strict edges just like rectsIntersect.
+  const dx = projectile.x - projectile.prevX, dy = projectile.y - projectile.prevY;
+  const x = projectile.x + projectile.prevX + projectile.width - 2 * target.x - target.width;
+  const y = projectile.y + projectile.prevY + projectile.height - 2 * target.y - target.height;
+  const w = projectile.width + target.width, h = projectile.height + target.height;
+  return Math.abs(x) < w + Math.abs(dx) && Math.abs(y) < h + Math.abs(dy)
+    && Math.abs(x * dy - y * dx) < w * Math.abs(dy) + h * Math.abs(dx);
 }
 
 function playerProjectileIntersectsAttachment(projectile, attachment) {

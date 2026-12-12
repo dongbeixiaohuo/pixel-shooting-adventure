@@ -1,0 +1,136 @@
+{
+  "basic_knife": [
+    "初始武器。重复武器棱核会转化为奥术晶核。",
+    "按住稳定连射；再次点按召回空中刃，返程伤害提高并能再次命中。"
+  ],
+  "wind_blade_array": "高射速刀阵，适合持续压制。",
+  "vital_razor_bloom": "击杀后扩散刃花，适合连击清屏。",
+  "combat_knife": [
+    "精英或第 5 关 Boss 有概率掉落。",
+    "前方弧斩会切碎敌弹；每折射一枚弹体，本次近战伤害都会提高。"
+  ],
+  "silver_tempest": "双重宽弧高速清弹，覆盖更广但单刃威力降低。",
+  "mirror_executioner": "弧面收窄，每枚折射敌弹提供更高处决增幅。",
+  "pierce_lance": [
+    "第 10 关 Boss 或炎阳主题精英掉落。",
+    "把热量压进一条线，专门撕开盾卫和高血量目标。"
+  ],
+  "void_lance": "穿透层数提升，适合直线清场。",
+  "sunfall_javelin": "首个命中目标爆裂，适合破盾。",
+  "orbit_blade": [
+    "回声复制体、时间扭曲者和第 15 关 Boss 概率掉落。",
+    "投出后回旋归来，适合边退边把敌人拉进同一条轨迹。"
+  ],
+  "permanent_orbit": "回旋时间更长，适合区域封锁。",
+  "echo_saw_crown": "回程造成更高伤害，适合贴边反杀。",
+  "scatter_fang": [
+    "普通敌群和连击奖励中低概率掉落。",
+    "用宽角度弹幕换取贴脸爆发，清理小怪时反馈最直接。"
+  ],
+  "bloodspark_fan": "提高散射数量，适合近距清屏。",
+  "shatter_maw": "命中低血量敌人时造成处决。",
+  "pulse_rifle": [
+    "狙击手、时间扭曲者或第 10 关后精英掉落。",
+    "稳定高速的中距离武器，适合在移动窗口中精确收割。"
+  ],
+  "phase_rifle": "降低射击行动成本，适合高速循环。",
+  "deadeye_pulse": "远距命中提升伤害，适合点杀精英。",
+  "void_repeater": [
+    "隐藏裂隙、时间扭曲者和 Boss 掉落池。",
+    "连续射击会拉开空间裂缝，让敌人在碎裂前先被拖慢。"
+  ],
+  "event_horizon_repeater": "命中会短暂牵引敌人。",
+  "nullstorm_chain": "连续命中会缩短下一轮冷却。",
+  "thunder_bow": [
+    "高连击奖励和第 15 关后 Boss 掉落。",
+    "每次蓄势都像把下一秒拧紧，适合等预警出现后精准反击。"
+  ],
+  "stormverdict_bow": "反杀窗口首箭必定重击。",
+  "chainlight_arc": "命中后向邻近目标跳转电弧。",
+  "chrono_cannon": [
+    "稀有遗物累计 3 个后进入隐藏掉落池。",
+    "开火会让屏幕像停顿一拍，随后把压缩的时间一次轰出去。"
+  ],
+  "doomsday_second": "重炮命中后产生大范围碎裂。",
+  "rewind_mortar": "炮弹回卷并二次命中。",
+  "singularity_lotus": [
+    "隐藏通道和 Boss 武器池极低概率出现。",
+    "花瓣汇成静滞奇点，吸收敌弹强化最终坍缩，并把敌人拖向中心。"
+  ],
+  "whitehole_lotus": "花瓣回旋时排斥敌弹。",
+  "blackstar_blossom": "坍缩点结束时产生高伤爆发。",
+  "starfall_staff": [
+    "奥术系武器棱核、支援敌人和第 10 关后精英概率掉落。",
+    "法杖会把附近敌人的时间残影标成星点，魔弹会自己修正轨迹追过去。"
+  ],
+  "meteor_covenant": "魔弹坠落时带爆裂火花，适合点燃密集敌群。",
+  "astral_guidance": "追踪更稳定，适合边走位边收割。",
+  "prism_beam": [
+    "隐藏通道开启后，Boss 武器池和高连击奖励中概率出现。",
+    "前两次攻击记录瞄准轨迹，第三次让三条时缝同步齐射。"
+  ],
+  "white_prism_line": "光束穿透层数提升，适合直线清场。",
+  "spectrum_saw": "更高频率切割，但单次伤害降低。",
+  "rune_codex": [
+    "支援敌人、时间污染关卡和第 15 关后 Boss 掉落。",
+    "翻页时会把一个符文阵钉在地上，敌人踏进去会被持续灼写。"
+  ],
+  "verdant_seal": "法阵范围和控制能力提升，适合封路。",
+  "ember_scripture": "法阵爆发更高，适合定点清屏。",
+  "spirit_bell": [
+    "隐藏通道、遗物奖励和第 20 关后 Boss 武器池低概率出现。",
+    "铃声会召出绕身灵体，它们会自动寻找目标补枪。"
+  ],
+  "choir_of_echoes": "灵体开火频率提升，适合稳定补伤。",
+  "warden_chime": "灵体弹带控制和回旋倾向。",
+  "corrosive_hex": [
+    "隐藏裂隙、危险敌人和稀有遗物奖励中概率出现。",
+    "咒瓶命中后不会立刻结束，它会让后续伤害咬得更深。"
+  ],
+  "plague_star": "咒蚀爆发更高，适合厚血目标。",
+  "green_malediction": "诅咒持续更久，适合叠后续伤害。",
+  "thorn_court": "静止会让藤脉锁定位置，短促改线才能打断围猎。",
+  "thorn_hound": "贴身逼迫短距移动",
+  "vine_duelist": "沿藤线侧切玩家退路",
+  "spore_chanter": "为围猎群体维持续航",
+  "verdant_core": "生命残像会复写旧位置，重复路线会同时承受现在与过去的攻击。",
+  "bark_colossus": "以重甲压缩安全空间",
+  "rebirth_pod": "死亡后让旧阵地再次生长",
+  "sap_caretaker": "修复受伤的翠核眷族",
+  "solar_array": "交叉日线先预告再封路，观察亮线比盲目移动更重要。",
+  "sunline_acolyte": "绘制高速直射日线",
+  "heliostat_wisp": "折射位移并扰乱瞄准",
+  "flare_bloom": "用慢速光团封锁空隙",
+  "heat_ledger": "移动和攻击都会积累热债，连续贪行动会提前触发清算。",
+  "cinder_debtor": "追随热债突然加速",
+  "furnace_guard": "展开炉盾掩护清算者",
+  "heat_auditor": "把累积热债转成环形火线",
+  "seventh_anchor": "每次主攻击都带一枚迟到回声，过早返回原路线会被二次命中。",
+  "anchor_skater": "沿锚轨横切玩家",
+  "echo_lancer": "发射快慢两段锚矛",
+  "mooring_warden": "固定阵线保护回声射手",
+  "memory_tide": "敌群记录玩家旧位置并向记忆开火，安全点会随历史路径失效。",
+  "memory_fry": "逼迫玩家留下更多路径记忆",
+  "recall_scribe": "向较早的停留点发射回忆弹",
+  "archive_maw": "用记忆弹幕封存旧路线",
+  "fallen_poles": "南北双极把威胁分向两侧，中线只在短暂交替时安全。",
+  "northstar_raider": "从上极切入中心",
+  "southstar_dancer": "从下极反向扫过",
+  "binary_shard": "分裂为南北两枚残片",
+  "atlas_gate": "重装单位结成横向门阵，玩家必须跟随移动缺口穿行。",
+  "fault_ram": "用质量推近整条门阵",
+  "gate_bastion": "锁定重力车道形成墙体",
+  "lattice_marksman": "穿过门缝封锁远端路线",
+  "entropy_forge": "受伤会让熵炉单位过载提速，拖延收尾会制造更密集的火潮。",
+  "slag_runner": "低血量时进入过载冲刺",
+  "entropy_bladder": "过载后喷出环形炉渣",
+  "furnace_mender": "延长同伴的过载窗口",
+  "collapse_protocol": "敌群在瞄准、守御和扭曲协议间轮换，职责会在战斗中重新排列。",
+  "protocol_warden": "轮换守御协议压近阵线",
+  "protocol_seer": "在瞄准协议中锁定路径",
+  "protocol_rewriter": "周期性改写全队攻击方式",
+  "null_court": "零点军势同时复现重力、回声和时间压迫，是此前体系的最终复合考试。",
+  "null_knight": "沿零点轴线持续推进",
+  "zero_cantor": "用静默脉冲收窄行动窗口",
+  "whiteout_mimic": "复制此前协议的残余攻击"
+}

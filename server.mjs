@@ -40,7 +40,8 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
   '.vtt': 'text/vtt; charset=utf-8',
   '.wav': 'audio/wav',
-  '.webm': 'video/webm'
+  '.webm': 'video/webm',
+  '.webp': 'image/webp'
 };
 
 export function createGameServer(options = {}) {

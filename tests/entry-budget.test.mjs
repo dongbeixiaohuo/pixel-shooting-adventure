@@ -53,6 +53,14 @@ test('poorly compressible scripts must satisfy the gzip budget as well as the ra
   assert.equal(result.violations.some(v => v.metric === 'js.raw'), false);
 });
 
+test('menu images share the artwork budget with the poster and icon', async t => {
+  const { auditEntryBudget } = await import('../scripts/check-entry-budget.mjs');
+  const root = await builtEntry(t, '<img src="/assets/hunter.webp">');
+  await writeFile(join(root, 'assets/hunter.webp'), Buffer.alloc(256 * 1024, 32));
+  const report = await auditEntryBudget(root);
+  assert.ok(report.violations.some(v => v.metric === 'art.raw'));
+});
+
 test('oversized poster cannot pass merely because the scripts are small', async t => {
   const { auditEntryBudget } = await import('../scripts/check-entry-budget.mjs');
   const root = await builtEntry(t);

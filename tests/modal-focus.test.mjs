@@ -33,6 +33,7 @@ function mount(t) {
   const root = elements.get('gameShell');
   root.children = [elements.get('gameCanvas'), ...Object.keys(panels).map((id) => elements.get(id))];
   for (const [id, controls] of Object.entries(panels)) elements.get(id).children = controls.map((control) => elements.get(control));
+  doc.querySelectorAll = () => elements.values();
   globalThis.document = doc;
   t.after(() => { globalThis.document = previous; });
   const ui = new UIController();
@@ -74,6 +75,60 @@ test('all modal entry points move focus inside and prevent background interactio
   assert.equal(doc.activeElement, elements.get('closeLootRevealBtn'));
   ui.dismissLootReveal();
   assert.equal(doc.activeElement, elements.get('gameCanvas'));
+});
+
+test('a shot crossing a reward dialog cannot select the first upgrade or relic', (t) => {
+  const { ui, doc, elements, tab, handlers } = mount(t);
+  const fire = (target, repeat = false) => {
+    let blocked = false;
+    handlers.get('keydown')({ code: 'Space', key: ' ', target, repeat, preventDefault() { blocked = true; } });
+    return blocked;
+  };
+  for (const [method, panelId, listId] of [
+    ['showQuickChoice', 'quickChoicePanel', 'quickChoices'],
+    ['showTimeRelicChoice', 'timeRelicChoicePanel', 'timeRelicChoices']
+  ]) {
+    const panel = elements.get(panelId);
+    const button = { ...elements.get(listId), tagName: 'BUTTON' };
+    elements.get(listId).children = [button];
+    panel.children = [button];
+    elements.get('gameCanvas').focus();
+    ui[method](true);
+    assert.equal(doc.activeElement, panel);
+    assert.ok(fire(panel));
+    assert.ok(tab());
+    assert.equal(doc.activeElement, button);
+    assert.ok(fire(button, true));
+    assert.equal(fire(button), false, 'a deliberate Space selects the focused reward');
+    ui[method](false);
+    assert.equal(doc.activeElement, elements.get('gameCanvas'));
+  }
+  ui.showGameOver(true);
+  assert.ok(fire({ tagName: 'BUTTON' }, true), 'do not restart on a repeated shot');
+  assert.equal(fire({ tagName: 'INPUT' }, true), false);
+});
+
+test('the last tap of a returning short run cannot immediately restart it and erase its replay', (t) => {
+  const { ui, doc, elements, handlers } = mount(t);
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  const button = elements.get('gameOverRestartBtn');
+  const blocked = (target = button, code = 'Space') => {
+    let prevented = false;
+    handlers.get('keydown')({ target, code, preventDefault() { prevented = true; } });
+    return prevented;
+  };
+  ui.showGameOver(true, '', '', { arcade: { rush: { complete: [] }, seals: [], next: 0 } });
+  assert.equal(doc.activeElement, button);
+  now += 48;
+  assert.ok(blocked());
+  assert.equal(blocked(button, 'Enter'), false);
+  assert.equal(blocked(elements.get('watchClip')), false);
+  now += 212;
+  assert.equal(blocked(), false);
+  ui.showGameOver(false);
+  ui.showGameOver(true);
+  assert.equal(blocked(), false);
 });
 
 test('Tab wraps at each modal boundary while native movement within it is retained', (t) => {

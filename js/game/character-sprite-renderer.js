@@ -64,7 +64,7 @@ export class CharacterSpriteRenderer {
       elapsedMs: pose?.elapsedMs ?? 0
     });
     const anchorX = Math.round(entity.x + entity.width / 2);
-    const anchorY = Math.round(entity.y + entity.height);
+    const anchorY = Math.round(entity.y + entity.height + (subject.offsetY ?? 0));
     const facingX = pose?.facingX ?? entity.visual?.facingX ?? entity.facingX ?? 1;
     const nativeFacingX = spec.nativeFacingX ?? 1;
     const metrics = resolveDrawMetrics(frame, subject.scale);

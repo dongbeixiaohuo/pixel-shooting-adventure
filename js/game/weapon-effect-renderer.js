@@ -31,6 +31,7 @@ const EFFECT_DRAWERS = new Map([
   ['slow', (ctx, effect) => drawRing(ctx, effect.x, effect.y, effect.radius ?? 24, '#b56cff', 2, 0.7)],
   ['pull', drawSingularity],
   ['blast', (ctx, effect) => drawRadialBurst(ctx, effect, '#f05c8a', 12)],
+  ['flare', drawFlare],
   ['zone', (ctx, effect) => drawGlyphRing(ctx, effect, effect.color ?? '#7dff9b')],
   ['curse', drawCurseSigil],
   ['charge_ring', drawChargeRing],
@@ -90,17 +91,34 @@ const QUICK_SPINE = [[-4,-5],[-5,-10],[0,-17],[-1,-11],[4,-3]];
 
 function drawRecallBlade(ctx, projectile, options = {}) {
   withProjectileTransform(ctx, projectile, () => {
-    const size = Math.max(15, (projectile.width ?? 8) * 3.8) * (projectile.visualScale ?? 1);
+    const size = Math.max(17, (projectile.width ?? 8) * 4.3) * (projectile.visualScale ?? 1);
     const returning = projectile.recalling === true;
     ctx.rotate((projectile.ageMs ?? 0) / (returning ? -65 : 95));
     if (options.reducedEffects && flightFrame(ctx, projectile, options, size * 2)) return;
     ctx.scale(size / 24, size / 24);
+    const accent = projectile.flare ? '#ff843b' : projectile.chainJumps ? '#c09cff' : '#62ffec';
+    if (!options.reducedEffects) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 2; i++) {
+        ctx.rotate(Math.PI);
+        ctx.strokeStyle = accent;
+        for (let j = 0; j < 3; j++) {
+          ctx.lineWidth = 4 - j;
+          ctx.globalAlpha = [0.1, 0.28, 0.89][j];
+          ctx.beginPath();
+          ctx.arc(0, 0, 21 + j, -3.6 + j * 0.45, -1.22);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
     ctx.lineJoin = 'miter';
     ctx.lineWidth = 1.8;
     ctx.strokeStyle = '#172830';
     for (let blade = 0; blade < 2; blade += 1) {
       if (blade) ctx.scale(-1.12, -0.95);
-      ctx.fillStyle = '#d5c7a4';
+      ctx.fillStyle = projectile.flare || projectile.chainJumps ? accent : '#d5c7a4';
       polygon(ctx, QUICK_BLADE);
       ctx.fillStyle = '#fff2d0';
       polygon(ctx, QUICK_EDGE, true, false);
@@ -110,7 +128,7 @@ function drawRecallBlade(ctx, projectile, options = {}) {
     ctx.scale(-1 / 1.12, -1 / 0.95);
     ctx.fillStyle = '#241d1a';
     ctx.fillRect(-5, -5, 10, 10);
-    ctx.fillStyle = returning ? '#b5fff0' : '#52d7d6';
+    ctx.fillStyle = returning ? '#b5fff0' : accent;
     ctx.fillRect(-3, -3, 6, 6);
     ctx.fillStyle = '#ecfff5';
     ctx.fillRect(-1,-2,2,2);
@@ -384,6 +402,16 @@ function drawRuneZone(ctx, projectile, options = {}) {
 
 function drawSpiritBolt(ctx, projectile) {
   withProjectileTransform(ctx, projectile, () => {
+    if (projectile.spark) {
+      ctx.fillStyle = projectile.color;
+      ctx.strokeStyle = '#0f1834';
+      ctx.lineWidth = 1.5;
+      const edge = projectile.spark === 'mirror' ? 15 : 10;
+      polygon(ctx, [[edge,0],[-4,-6],[-2,-3],[-13,-4],[-7,0],[-13,4],[-2,3],[-4,6]]);
+      ctx.fillStyle = WHITE;
+      polygon(ctx, [[edge-3,0],[-3,-2],[-6,0],[-3,2]], true, false);
+      return;
+    }
     const size = Math.max(6, projectile.width * 1.25);
     ctx.fillStyle = WHITE;
     polygon(ctx, [[size, 0], [-size * 0.45, -size * 0.55], [-size, 0], [-size * 0.45, size * 0.55]]);
@@ -517,7 +545,37 @@ function drawVoidRift(ctx, effect) {
   drawZigzag(ctx, effect.x - radius * 0.55, effect.y, effect.x + radius * 0.55, effect.y, 7, 8);
 }
 
+function drawFlare(ctx, effect, { reducedEffects }) {
+  const t = 1 - effect.lifeRatio;
+  const r = effect.radius * (0.28 + 0.72 * Math.sqrt(t));
+  ctx.translate(effect.x, effect.y);
+  ctx.rotate(t * 1.4);
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 6; i++) {
+    ctx.rotate(Math.PI / 3);
+    ctx.fillStyle = '#fa502b';
+    ctx.beginPath();
+    ctx.moveTo(r, 0);
+    ctx.quadraticCurveTo(r, -r * 0.55, r * 0.38, -r * 0.73);
+    ctx.quadraticCurveTo(r * 0.96, -r * 0.32, r * 0.72, r * 0.1);
+    ctx.fill();
+    if (reducedEffects) continue;
+    ctx.fillStyle = '#ffcb61';
+    ctx.fillRect(r - 8, -6, 6, 7);
+    ctx.fillRect(r + 5, -16, 3, 3);
+  }
+}
+
 function drawChain(ctx, effect) {
+  if (effect.weaponId === 'basic_knife') {
+    ctx.strokeStyle = effect.color;
+    ctx.lineWidth = 5;
+    drawZigzag(ctx, effect.sourceX, effect.sourceY, effect.targetX, effect.targetY, 7, 5);
+    ctx.strokeStyle = '#f9ecff';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    return;
+  }
   ctx.strokeStyle = '#ffd95a';
   ctx.lineWidth = 3;
   ctx.shadowBlur = 10;

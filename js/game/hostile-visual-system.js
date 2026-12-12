@@ -50,7 +50,8 @@ export function trackQuickHoundCharge(entity, charge) {
 }
 
 export function setChapterCastPose(entity, state, windupMs) {
-  if (!entity.visual || !entity.ecosystemId || entity.detached || entity.visualId !== entity.attackProfileId) return;
+  if (!entity.visual || !entity.ecosystemId || entity.detached
+    || (entity.visualId !== entity.attackProfileId && entity.trial == null)) return;
   if (state === 'windup') entity.visual.windupMs = windupMs;
   else setHostileVisualState(entity, 'attack');
 }

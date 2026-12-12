@@ -42,7 +42,7 @@ ui.bind({
   closeTestConsole: () => game.closeTestConsole(),
   submitTestCode: value => game.submitTestCode(value),
   activateAudio: () => game.activateAudio(),
-  start: (mode, playerName, options) => mode === 'normal' ? game.startCampaign(playerName, options) : game.start(mode, playerName),
+  start: (mode, playerName, options) => mode === 'normal' ? game.startCampaign(playerName, options) : game.start(mode, playerName, options),
   continueCampaign: () => game.resumeSavedCampaign(),
   retryCampaignSave: () => game.retryCampaignSave(),
   startDaily: (playerName) => dailyChallenge.start(playerName),

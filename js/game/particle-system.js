@@ -10,6 +10,10 @@ export class ParticleSystem {
     this.reducedMotion = options.reducedMotion === true;
   }
 
+  clear() {
+    this.particles.length = this.rings.length = this.floaters.length = this.particleCursor = 0;
+  }
+
   burst(x, y, color, count = 12, options = {}) {
     const emitCount = this.reducedMotion ? Math.ceil(count / 3) : count;
     for (let i = 0; i < emitCount; i += 1) {

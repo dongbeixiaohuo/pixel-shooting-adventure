@@ -1,3 +1,6 @@
+// Authoring notes are used by atlas checks only. Keep the fallback pixel art in all builds.
+const WITH_NOTES = import.meta.env?.DEV !== false;
+
 const BASE_PALETTE = Object.freeze({
   K: '#071018',
   W: '#f1fff8',
@@ -27,7 +30,7 @@ const PLAYER_SPRITES = Object.freeze({
     '..K.K.....',
     '.C...C....',
     'C..P..C...'
-  ], '#00ff88', {
+  ], '#00ff88', WITH_NOTES && {
     identity: 'anchor_zero',
     narrativeRole: '锚点零号',
     protocolTag: 'zero_point',
@@ -46,7 +49,7 @@ const PLAYER_SPRITES = Object.freeze({
     '..KK......',
     '.C..K.....',
     'C.P..C....'
-  ], '#00ff88', {
+  ], '#00ff88', WITH_NOTES && {
     identity: 'anchor_zero',
     narrativeRole: '锚点零号',
     protocolTag: 'zero_point',
@@ -65,7 +68,7 @@ const PLAYER_SPRITES = Object.freeze({
     '..K.K.....',
     '.C...C....',
     'C..P..C...'
-  ], '#00ff88', {
+  ], '#00ff88', WITH_NOTES && {
     identity: 'anchor_zero',
     narrativeRole: '锚点零号',
     protocolTag: 'zero_point',
@@ -84,7 +87,7 @@ const SPRITES = Object.freeze({
     'G.RRR.G.',
     'G..RR..G',
     'G......G'
-  ], '#31d17f', {
+  ], '#31d17f', WITH_NOTES && {
     narrativeRole: '裂根兽',
     protocolTag: 'life',
     silhouette: 'root_beast'
@@ -99,7 +102,7 @@ const SPRITES = Object.freeze({
     '..P.P...',
     '.G...G..',
     '........'
-  ], '#8d7cff', {
+  ], '#8d7cff', WITH_NOTES && {
     narrativeRole: '闪叶猎手',
     protocolTag: 'life',
     silhouette: 'leaf_stalker'
@@ -114,7 +117,7 @@ const SPRITES = Object.freeze({
     '.Y.KK.Y.',
     '....Y...',
     '........'
-  ], '#ffcd54', {
+  ], '#ffcd54', WITH_NOTES && {
     narrativeRole: '日冕观测者',
     protocolTag: 'sun',
     silhouette: 'solar_scope'
@@ -129,7 +132,7 @@ const SPRITES = Object.freeze({
     '.GGGGGG.',
     '..G..G..',
     '.G....G.'
-  ], '#31d17f', {
+  ], '#31d17f', WITH_NOTES && {
     narrativeRole: '树甲守卫',
     protocolTag: 'life',
     silhouette: 'bark_armor'
@@ -144,7 +147,7 @@ const SPRITES = Object.freeze({
     '.GCG....',
     'G..G....',
     '........'
-  ], '#5ee7ff', {
+  ], '#5ee7ff', WITH_NOTES && {
     narrativeRole: '绿焰幼体',
     protocolTag: 'life',
     silhouette: 'greenflame_runner'
@@ -159,7 +162,7 @@ const SPRITES = Object.freeze({
     '..YGY...',
     '.G...G..',
     '........'
-  ], '#7dff9b', {
+  ], '#7dff9b', WITH_NOTES && {
     narrativeRole: '灵蜂祭司',
     protocolTag: 'life',
     silhouette: 'spirit_bee'
@@ -174,7 +177,7 @@ const SPRITES = Object.freeze({
     '..TTTT..',
     '..T..T..',
     '.T....T.'
-  ], '#74ffd6', {
+  ], '#74ffd6', WITH_NOTES && {
     narrativeRole: '晶盾矿卫',
     protocolTag: 'sun',
     silhouette: 'crystal_shield'
@@ -189,7 +192,7 @@ const SPRITES = Object.freeze({
     'MMKWWKMM',
     '.MKKKKM.',
     '..MKKM..'
-  ], '#ff58d2', {
+  ], '#ff58d2', WITH_NOTES && {
     narrativeRole: '裂隙胃囊',
     protocolTag: 'gravity',
     silhouette: 'rift_maw'
@@ -204,7 +207,7 @@ const SPRITES = Object.freeze({
     '..CPC...',
     '.C.C.C..',
     'C..P..C.'
-  ], '#44f5ff', {
+  ], '#44f5ff', WITH_NOTES && {
     narrativeRole: '回声复制体',
     protocolTag: 'echo',
     silhouette: 'memory_clone'
@@ -219,7 +222,7 @@ const SPRITES = Object.freeze({
     'YKYWWKY.',
     '.YKKKKY.',
     '..Y..Y..'
-  ], '#ffd166', {
+  ], '#ffd166', WITH_NOTES && {
     narrativeRole: '旧秒术士',
     protocolTag: 'time',
     silhouette: 'broken_clock'
@@ -236,7 +239,7 @@ const BOSS_SPRITES = Object.freeze({
     'GGGKKGGG',
     '.G.GG.G.',
     'G......G'
-  ], '#31d17f', {
+  ], '#31d17f', WITH_NOTES && {
     bossRole: '藤冠猎手',
     protocolTag: 'life',
     silhouette: 'vine_crown_hunter'
@@ -251,7 +254,7 @@ const BOSS_SPRITES = Object.freeze({
     'CPKYYKPC',
     '.CPKKPC.',
     '..CPCP..'
-  ], '#58d6ff', {
+  ], '#58d6ff', WITH_NOTES && {
     bossRole: '锚点/回声复合体',
     protocolTag: 'echo',
     silhouette: 'anchor_echo_gate'
@@ -266,7 +269,7 @@ const BOSS_SPRITES = Object.freeze({
     'GGGGGGGG',
     '.G.GG.G.',
     'G..GG..G'
-  ], '#31d17f', {
+  ], '#31d17f', WITH_NOTES && {
     bossRole: '翠核母树 伊芙拉',
     protocolTag: 'life',
     silhouette: 'mother_tree_core'
@@ -281,7 +284,7 @@ const BOSS_SPRITES = Object.freeze({
     'WKWGGWKW',
     '.WKKKKW.',
     '..WWWW..'
-  ], '#aeb8ff', {
+  ], '#aeb8ff', WITH_NOTES && {
     bossRole: '协议核心',
     protocolTag: 'protocol',
     silhouette: 'prism_core'
