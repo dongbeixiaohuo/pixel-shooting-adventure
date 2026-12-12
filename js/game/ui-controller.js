@@ -4,10 +4,17 @@ import { WEAPON_PRESENTATION_ORDER } from './weapon-presentation-data.js';
 import { VISUAL_SETTING_KEYS } from './visual-settings.js';
 import { ModalFocus } from './modal-focus.js';
 import { KEEPSAKES } from './keepsakes.js';
+import { SHARDS } from './timebreak.js';
+import { guardianSignatureActive, QUICK_GUARDIANS } from './quick-run-system.js';
+import { saveQuickCard } from './quick-card.js';
+import { parseRoll } from './quick-rush.js';
+import { QuickReplay, bindInvitation, bindReplay } from './quick-replay.js';
+
+const REALMS = ['月影林庭', '沉星水殿', '熔火工坊', '终时星台'];
 
 export class UIController {
   constructor() {
-    this.refs = {};
+    this.refs = Object.create(null);
     this.dismissedLootKeys = new Set();
     this.visibleLootKey = null;
     this.cacheRefs();
@@ -26,150 +33,7 @@ export class UIController {
   }
 
   cacheRefs() {
-    const ids = [
-      'menuTestCodeBtn', 'pauseTestCodeBtn', 'testConsole', 'testCodeForm', 'testCodeInput', 'testCodeSubmit',
-      'testCodeStatus', 'closeTestConsole', 'testConsoleModes', 'testModeBadge', 'menuTestModeStatus',
-      'menu',
-      'gameShell',
-      'gameCanvas',
-      'startNormalBtn',
-      'continueCampaignBtn', 'campaignSaveStatus', 'pauseCampaignSaveStatus',
-      'retryCampaignSaveBtn', 'menuRetryCampaignSaveBtn', 'restartBtn',
-      'startQuickBtn',
-      'gameOverCampaignBtn',
-      'entryControls', 'startupStatus',
-      'entryDemo', 'entryDemoStatus',
-      'quickBest',
-      'menuKeepsake', 'keepsakeSelect', 'keepsakeSaveStatus', 'retryKeepsakesBtn', 'resultKeepsake', 'resultRewardNotice',
-      ...KEEPSAKES.map(item => `keepsake-${item.id}`),
-      'experienceConsent', 'experienceStatus', 'experienceRetryBtn', 'experienceFeedbackPanel',
-      'experienceFeedbackForm', 'experienceFeedbackStatus', 'experienceRelaxed', 'experienceUnderstood',
-      'experienceUnderstoodField', 'experienceFeedbackSubmit', 'experienceFeedbackRetry',
-      'dailyChallengeEntry', 'dailyChallengeLabel', 'dailyChallengeStatus', 'dailyBest', 'startDailyBtn', 'copyDailyLinkBtn',
-      'dailyShareLink', 'dailyShareStatus', 'resultChallengePanel', 'resultChallengeLabel', 'resultShareDailyBtn',
-      'resultShareLink', 'resultShareStatus',
-      'quickProgress',
-      'rankedRunStatus',
-      'resultSaveStatus',
-      'resultUploadForm', 'resultPublicName', 'resultConfirmUploadBtn',
-      'resultRetryUploadBtn',
-      'resultRetryLocalBtn',
-      'lastResultPanel',
-      'menuResultSaveStatus',
-      'menuResultUploadForm', 'menuResultPublicName', 'menuResultConfirmUploadBtn',
-      'menuResultRetryUploadBtn',
-      'menuResultRetryLocalBtn',
-      'levelCaption',
-      'tutorialPanel',
-      'tutorialHint',
-      'quickChoicePanel',
-      'quickChoiceStatus',
-      'quickChoices',
-      'timeRelicChoicePanel',
-      'timeRelicChoiceStatus',
-      'timeRelicChoices',
-      'gameOverTitle',
-      'gameOverRestartBtn',
-      'resumeBtn',
-      'closeUpgradeBtn',
-      'firstUpgradeContinueBtn',
-      'closeArmoryBtn',
-      'closeLootRevealBtn',
-      'pauseMenu',
-      'gameOverMenu',
-      'finalePanel',
-      'upgradePanel',
-      'armoryPanel',
-      'lootRevealPanel',
-      'diagnostics',
-      'timeBadge',
-      'afterglowMeter',
-      'afterglowValue',
-      'afterglowFill',
-      'timeRelicHud',
-      'levelValue',
-      'healthFill',
-      'healthValue',
-      'normalGems',
-      'ultimateGems',
-      'advancedGems',
-      'shieldGems',
-      'relicGems',
-      'chapterValue',
-      'protocolValue',
-      'weaponValue',
-      'skillStatus',
-      'dualWieldStatus',
-      'comboValue',
-      'openUpgradeBtn',
-      'upgradeReadyCount',
-      'threatValue',
-      'threatFill',
-      'messageLine',
-      'finalStats',
-      'deathCause',
-      'deathHint',
-      'runGrowth',
-      'finaleKicker',
-      'finaleTitle',
-      'finaleNarrative',
-      'finaleStats',
-      'finaleReward',
-      'finaleTrialStatus',
-      'enterHiddenTrialBtn',
-      'finaleReturnBtn',
-      'playerNameInput',
-      'playerNameError',
-      'menuMusicToggle',
-      'pauseMusicToggle',
-      'menuOneHandToggle',
-      'pauseOneHandToggle',
-      'controlSettingsStatus',
-      'pauseControlSettingsStatus',
-      'menuReduceShake',
-      'menuReduceFlashes',
-      'menuReduceBackgroundMotion',
-      'pauseReduceShake',
-      'pauseReduceFlashes',
-      'pauseReduceBackgroundMotion',
-      'visualSettingsStatus',
-      'pauseVisualSettingsStatus',
-      'startLeaderboard',
-      'startLeaderboardTitle',
-      'startLeaderboardStatus',
-      'leaderboardPane',
-      'longTermPane',
-      'showLeaderboardTab',
-      'showChallengesTab',
-      'weeklyLeaderboardBtn',
-      'allTimeLeaderboardBtn',
-      'leaderboardMode',
-      'leaderboardRuleVersion',
-      'longTermCoreCount',
-      'longTermChallenges',
-      'upgradeFeedback',
-      'upgradeTabs', 'characterUpgradeTab', 'weaponUpgradeTab', 'upgradeCharacterCount',
-      'upgradeWeaponState', 'weaponUpgradeReady', 'upgradeScroll', 'returnToBattleBtn',
-      'upgradeDraftStatus',
-      'upgradeOptions',
-      'armorySummary',
-      'armoryBuildShareCode', 'copyArmoryBuildShareBtn', 'armoryBuildShareStatus',
-      'buildShareInput', 'previewBuildShareBtn', 'startImportedBuildBtn', 'buildShareStatus',
-      'armoryWeapons',
-      'armoryLeaderboard',
-      'armoryDiscoveries',
-      'lootRevealRarity',
-      'lootRevealTitle',
-      'lootRevealBranch',
-      'lootRevealLore',
-      'lootRevealImage',
-      'lootRevealArt',
-      'lootRevealArtLabel'
-    ];
-
-    for (const id of ids) {
-      this.refs[id] = document.getElementById(id);
-    }
+    for (const el of document.querySelectorAll('[id]')) this.refs[el.id] = el;
   }
 
   bind(actions) {
@@ -180,6 +44,12 @@ export class UIController {
       lootRevealPanel: () => { this.dismissLootReveal(); actions.dismissLootReveal?.(); }
     };
     this.refs.startQuickBtn?.addEventListener('click', () => this.requestStart('quick', actions.start));
+    if (this.refs.playRoll && globalThis.location) {
+      const refresh = () => { this.refs.playRoll.hidden = !parseRoll(location.hash); };
+      refresh();
+      globalThis.addEventListener?.('hashchange', refresh);
+      this.refs.playRoll.onclick = () => this.requestStart('quick', (mode, name) => actions.start(mode, name, { roll: location.hash }));
+    }
     for (const id of ['menuTestCodeBtn', 'pauseTestCodeBtn']) this.refs[id]?.addEventListener('click', actions.openTestConsole);
     this.refs.closeTestConsole?.addEventListener('click', actions.closeTestConsole);
     this.refs.testCodeInput?.addEventListener('compositionstart', () => { this.testCodeComposing = true; });
@@ -454,6 +324,10 @@ export class UIController {
     }
   }
 
+  captureHighlight(...args) {
+    (this.reel ??= new QuickReplay()).capture(...args);
+  }
+
   showGameOver(visible, stats = '', title = '游戏结束', feedback = {}) {
     setValue(this.refs.experienceFeedbackPanel, 'open', false);
     setValue(this.refs.experienceRelaxed, 'value', '');
@@ -468,16 +342,57 @@ export class UIController {
     setValue(this.refs.gameOverCampaignBtn, 'hidden', !visible || feedback.mode !== 'quick');
     if (stats) this.refs.finalStats.textContent = stats;
     if (this.refs.gameOverTitle) this.refs.gameOverTitle.textContent = title;
+    const run = feedback.arcade;
+    const goal = run?.rush;
+    if (!visible || !run?.rush) this.reel = null;
+    bindInvitation(this, visible && run?.rush);
+    bindReplay(this, run, this.reel);
+    const card = this.refs.saveQuickCard;
+    setValue(this.refs.quickTrophies, 'hidden', !visible || !run);
+    if (card) {
+      setText(card, '保存战报图');
+      card.onclick = visible && run ? () => {
+        try { saveQuickCard(run, this.refs.hunterBanner); }
+        catch { setText(card, '生成失败，重试'); }
+      } : null;
+    }
+    if (run && this.refs.quickSeals) {
+      this.refs.quickSeals.innerHTML = (run.newSeal ? '新印记' : '守关印记') + ' ' + run.seals.length + '/3' +
+        QUICK_GUARDIANS.map(({ visualId, name }) => {
+          const earned = run.seals.includes(visualId);
+          const label = name + (earned ? ' · 已击败' : ' · 等待挑战');
+          return `<i data-guardian="${visualId}" data-owned="${earned}" role="img" title="${label}" aria-label="${label}"></i>`;
+        }).join('');
+    }
+    const medals = this.refs.arcadeMedals;
+    setValue(medals, 'hidden', !visible || !run);
+    if (run && medals) {
+      medals.dataset.clear = String(run.victory);
+      const next = QUICK_GUARDIANS[run.next % QUICK_GUARDIANS.length];
+      const medalsList = goal ? goal.complete.map((won, i) => [won, ['无伤', '60秒', '连破5', '格挡3'][i]]) :
+        [[run.victory, '通关'], [run.casts >= 3, run.casts >= 3 ? '裂时斩 ×' + run.casts : '裂时斩 ' + run.casts + '/3'],
+        [run.victory && !run.hits, run.hits ? '受伤 ' + run.hits + ' 次' : '无伤通关']];
+      medals.innerHTML = `<b>${escapeHtml(run.score)} <small>${run.record ? '新纪录' : '分'}${goal && run.victory ? ' · ' + goal.grade : ''}</small></b>
+        <em data-guardian="${next.visualId}">下一局守关<br>${escapeHtml(next.name)}</em><div>` +
+        medalsList
+        .map(([won, goal]) => `<span data-won="${won}">${won ? '★' : '☆'} ${escapeHtml(goal)}</span>`).join('') + '</div>';
+    }
     setText(this.refs.resultRewardNotice, feedback.rewardNotice ?? '');
     setValue(this.refs.resultRewardNotice, 'hidden', !feedback.rewardNotice);
     setText(this.refs.resultKeepsake, feedback.keepsake ? `${feedback.keepsake.symbol} ${feedback.keepsake.title}` : '');
     setValue(this.refs.resultKeepsake, 'hidden', !feedback.keepsake);
     setValue(this.refs.resultKeepsake?.dataset, 'keepsake', feedback.keepsake?.id ?? '');
-    for (const [id, value] of [['deathCause', feedback.cause], ['deathHint', feedback.hint], ['runGrowth', feedback.growth]]) {
+    const growth = goal
+      ? `${goal.art || run.build} · 裂时斩 ${run.casts} · 连破 ${goal.peak} · 格挡 ${goal.parries}　${goal.won ? '★' : '☆'} ${goal.goal}`
+      : feedback.growth;
+    for (const [id, value] of [['deathCause', feedback.cause], ['deathHint', feedback.hint], ['runGrowth', growth]]) {
       setText(this.refs[id], value ?? '');
       setValue(this.refs[id], 'hidden', !value);
     }
-    this.modalFocus.setVisible(this.refs.gameOverMenu, visible, this.refs.gameOverRestartBtn, this.modalDismiss.gameOverMenu);
+    // A fresh Space for the next slash can land just after the boss falls.
+    // Keep focus on restart and leave click, Enter and Tab immediately usable.
+    this.modalFocus.setVisible(this.refs.gameOverMenu, visible, this.refs.gameOverRestartBtn,
+      this.modalDismiss.gameOverMenu, goal ? 260 : 0);
   }
 
   updateKeepsakes(view) {
@@ -537,9 +452,20 @@ export class UIController {
   showQuickChoice(visible, choices = [], stage = 1) {
     if (!this.refs.quickChoicePanel) return;
     if (!visible) { this.modalFocus.setVisible(this.refs.quickChoicePanel, false); return; }
-    this.refs.quickChoiceStatus.textContent = `第 ${stage}/3 波完成 · 免费三选一，所有选择都恢复 20 生命。`;
-    this.refs.quickChoices.innerHTML = choices.map((choice) => `<button type="button" data-quick-upgrade="${escapeHtml(choice.id)}"><strong>${escapeHtml(choice.title)}</strong><span>${escapeHtml(choice.description)}</span></button>`).join('');
-    this.modalFocus.setVisible(this.refs.quickChoicePanel, true, this.refs.quickChoices.querySelector?.('button'));
+    setText(this.refs.nextRealm, `第 ${stage}/3 波完成${choices[0]?.tier ? '　→　' + REALMS[stage] : ''}`);
+    this.refs.quickChoiceStatus.textContent = '免费三选一 · 恢复 20 生命' + (choices[0]?.relic ? ' · 附赠遗物' : '')
+      + (choices[0]?.canAwaken && stage === 2 ? ' · 选满一系或集齐三系可觉醒' : '');
+    this.refs.quickChoices.innerHTML = choices.map(({ id, title, description, tier, stat, relic, fusion, retained }) =>
+      `<button type="button" data-quick-upgrade="${escapeHtml(id)}" ${fusion && (tier === 3 || fusion.art) ? 'class="awake"' : ''}>
+        ${tier ? '<i class="path-icon" aria-hidden="true"></i>' : ''}
+        <strong>${escapeHtml(title)}${tier ? '  ' + ['Ⅰ', 'Ⅱ', 'Ⅲ'][tier - 1] : ''}</strong>
+        ${stat ? '<b>' + escapeHtml(stat) + '</b>' : ''}
+        <span>${escapeHtml(description)}</span>
+        ${fusion ? `<span class="relic-bonus fusion"><b>${retained ? '保留' : tier === 3 || fusion.art ? '✦ 觉醒' : '✦ 激活'} · ${escapeHtml(fusion.art || fusion.name)}</b>${escapeHtml(fusion.detail)}</span>` : ''}
+        ${relic ? `<span class="relic-bonus"><b>＋ ${escapeHtml(relic.name)}</b>${escapeHtml(relic.description)}</span>` : ''}
+      </button>`).join('');
+    // A final shot can land between Space presses. Don't arm the first upgrade on entry.
+    this.modalFocus.setVisible(this.refs.quickChoicePanel, true, this.refs.quickChoicePanel);
   }
 
   showTimeRelicChoice(visible, relics = [], ownedCount = 0) {
@@ -547,7 +473,7 @@ export class UIController {
     if (!visible) { this.modalFocus.setVisible(this.refs.timeRelicChoicePanel, false); return; }
     this.refs.timeRelicChoiceStatus.textContent = `已接入 ${ownedCount}/4 · 选择后立即生效，本局最多 4 枚。`;
     this.refs.timeRelicChoices.innerHTML = relics.map((relic) => `<button type="button" data-time-relic="${escapeHtml(relic.id)}"><small>${escapeHtml(relic.school)}</small><strong>${escapeHtml(relic.name)}</strong><span>${escapeHtml(relic.description)}</span></button>`).join('');
-    this.modalFocus.setVisible(this.refs.timeRelicChoicePanel, true, this.refs.timeRelicChoices.querySelector?.('button'));
+    this.modalFocus.setVisible(this.refs.timeRelicChoicePanel, true, this.refs.timeRelicChoicePanel);
   }
 
   updateTutorial(tutorial) {
@@ -559,7 +485,7 @@ export class UIController {
   updateQuickBest(progress, failed = false) {
     if (!this.refs.quickBest) return;
     this.refs.quickBest.textContent = failed ? `本机保存不可用 · 当前页面最佳 ${progress.bestScore}`
-      : progress.runs > 0 ? `本机最佳 ${progress.bestScore} · 通关 ${progress.completions} 次` : '本机最佳 — · 还没有短局记录';
+      : progress.runs > 0 ? `本机最佳 ${progress.bestScore} · 通关 ${progress.completions} 次 · 守关印记 ${progress.seals?.length ?? 0}/3` : '本机最佳 — · 还没有短局记录';
   }
 
   showFinale(visible, view = null) {
@@ -839,6 +765,12 @@ export class UIController {
     setText(this.refs.menuTestModeStatus, testLabel);
     setValue(this.refs.gameShell.dataset, 'mode', snapshot.mode);
     setText(this.refs.levelCaption, quick ? '进度' : '等级');
+    const rift = snapshot.quickRun?.breaker;
+    setValue(this.refs.riftMeter, 'hidden', !rift || snapshot.state !== 'playing');
+    if (rift) {
+      setText(this.refs.riftGems, '◆'.repeat(rift.charge) + '◇'.repeat(SHARDS - rift.charge));
+      setValue(this.refs.riftMeter?.dataset, 'state', rift.armed ? 'armed' : rift.ready ? 'ready' : 'charging');
+    }
     this.refs.quickProgress?.classList.toggle('hidden', !quick || snapshot.state !== 'playing');
     this.refs.rankedRunStatus?.classList.toggle('hidden', quick || snapshot.state !== 'playing');
     const rankMessage = {
@@ -853,7 +785,7 @@ export class UIController {
       ? '操作练习 · 不扣血 · 不计分'
       : snapshot.quickRun.challenge
         ? `每日 ${snapshot.quickRun.challenge.day.slice(5)} · ${snapshot.quickRun.stage === 4 ? 'Boss' : `${snapshot.quickRun.stage}/3波 ${snapshot.quickRun.pack}/${snapshot.quickRun.totalPacks}组`} · ${snapshot.score}分\n${snapshot.quickRun.hint}`
-        : `${snapshot.quickRun.stage === 4 ? '最后的 Boss' : `第 ${snapshot.quickRun.stage}/3 波 · ${snapshot.quickRun.pack}/${snapshot.quickRun.totalPacks} 组`} · 分数 ${snapshot.score}\n${snapshot.quickRun.hint}`);
+        : `${REALMS[snapshot.quickRun.stage - 1]} · ${snapshot.quickRun.stage === 4 ? 'Boss ' + (snapshot.boss?.name ?? '') : `第 ${snapshot.quickRun.stage}/3 波 · ${snapshot.quickRun.pack}/${snapshot.quickRun.totalPacks} 组`} · 分数 ${snapshot.score}\n${guardianSignatureActive(snapshot.boss) ? snapshot.boss.moveName + ' · ' + snapshot.boss.advice : snapshot.boss?.shieldActive ? '金盾减伤，裂时斩或完美反击可以破盾。' : snapshot.quickRun.hint.replace('清场→威胁→收尾。', '')}`);
     this.updateTutorial(snapshot.tutorial);
     this.updateMusicEnabled(snapshot.audio?.musicEnabled !== false);
     this.updateVisualSettings(snapshot.presentation);
@@ -877,7 +809,7 @@ export class UIController {
     setText(this.refs.relicGems, snapshot.gems.relic ?? 0);
     setText(this.refs.chapterValue, snapshot.chapter.shortName);
     setText(this.refs.protocolValue, snapshot.chapter.protocol);
-    setText(this.refs.weaponValue, `${snapshot.weapon.name} Lv.${snapshot.weapon.level}`);
+    setText(this.refs.weaponValue, rift?.fusion ?? rift?.loadout ?? `${snapshot.weapon.name} Lv.${snapshot.weapon.level}`);
     const skillAvailable = snapshot.controls?.availableCodes?.includes('KeyR') === true;
     const dualAvailable = snapshot.controls?.availableCodes?.includes('KeyE') === true;
     setValue(this.refs.skillStatus, 'hidden', !skillAvailable);
@@ -904,7 +836,18 @@ export class UIController {
       ? `时间遗物 ${snapshot.timeRelics.length}/4 · ${snapshot.timeRelics.map((relic) => relic.name).join(' · ')}`
       : '时间遗物 0/4');
 
-    if (snapshot.messagePriorityMs > 0) {
+    const rush = rift?.rush;
+    if (rush?.art && rift.ready) {
+      setText(this.refs.messageLine, rush.art + (rift.armed ? '　再动释放！' : '　松手停时，再动释放'));
+    } else if (rift?.ready) {
+      setText(this.refs.messageLine, rift.armed ? '金翼展开　移动或开火，释放裂时斩！' : '裂时斩已满　松开移动和射击，停住时间');
+    } else if (rush?.hunt) {
+      setText(this.refs.messageLine, '击破金冠，夺取星核 · ' + Math.ceil(rush.hunt / 1000) + ' 秒');
+    } else if (rush && rift.casts && !snapshot.messagePriorityMs) {
+      setText(this.refs.messageLine, '本局挑战 · ' + rush.goal + '　裂时斩 × ' + rift.casts);
+    } else if (rift && !snapshot.messagePriorityMs) {
+      setText(this.refs.messageLine, rift.casts ? `裂时斩 × ${rift.casts}　斩杀额外 +15 分` : '击破或格挡蓄能，完美闪避直接蓄满。');
+    } else if (snapshot.messagePriorityMs > 0) {
       setText(this.refs.messageLine, snapshot.message);
     } else if (snapshot.time.pressure > 0) {
       setText(this.refs.messageLine, `静止压力 ${snapshot.time.pressure.toFixed(1)}：移动会清除压力；继续停驻会提高威胁。`);

@@ -50,6 +50,7 @@
         <span><strong id="chapterValue">绿焰森林</strong></span>
         <span id="protocolValue">生命协议</span>
       </div>
+      <div id="riftMeter" hidden><strong>裂时斩</strong> <span id="riftGems"></span></div>
       <div class="hud-group">
         <span>武器 <strong id="weaponValue">符文投射刃 Lv.1</strong></span>
         <span>连击 <strong id="comboValue">0x</strong></span>
@@ -117,23 +118,26 @@
         <fieldset id="entryControls" class="entry-controls" aria-label="游戏模式与设置" disabled>
         <div class="menu-dashboard">
           <div class="menu-copy">
-            <p class="eyebrow">你行动，世界才行动</p>
-            <h1><span>棱镜纪元：</span><span>时骸猎手</span></h1>
-            <p class="summary">停下观察，动起来反击。移动和开火都会推进时间。</p>
+            <div class="hunter-banner">
+              <img id="hunterBanner" src="/assets/entry/hunter.webp" width="1080" height="360" alt="" fetchpriority="high">
+              <h1><span>棱镜纪元：</span><span>时骸猎手</span></h1>
+              <p>你行动，世界才行动</p>
+            </div>
             <div class="start-modes" role="group" aria-label="选择玩法">
               <button id="startQuickBtn" class="primary quick-start" type="button">轻松短局 <span>三波敌人 + 一个 Boss</span></button>
               <button id="startNormalBtn" class="campaign-start" type="button">开始完整战役 <span>55 关冒险 · 关口自动保存</span></button>
             </div>
-            <p class="quick-entry-note">本机短局 · 免费局间强化 · 不参与公网排名</p>
+            <button id="playRoll" type="button" hidden>接受同局挑战 · 同守关者、奇遇和遗物</button>
+            <p class="quick-entry-note">短局仅记本机 · 免费强化 · 不参与公网排名</p>
             <p id="quickBest" class="quick-best">本机最佳 — · 还没有短局记录</p>
             <figure class="entry-demo">
-              <video id="entryDemo" controls muted playsinline preload="none" poster="/assets/entry/time-control-poster.png" width="800" height="600" tabindex="0" aria-label="观看时间控制实机演示" aria-describedby="entryDemoDescription">
+              <video id="entryDemo" controls muted playsinline preload="none" poster="/assets/entry/time-control-poster.webp" width="800" height="600" tabindex="0" aria-label="观看时间控制实机演示" aria-describedby="entryDemoDescription">
                 <source src="/assets/entry/time-control-demo.mp4" type="video/mp4">
                 <source src="/assets/entry/time-control-demo.webm" type="video/webm">
                 <track kind="captions" src="/assets/entry/time-control-demo.vtt" srclang="zh" label="中文说明" default>
                 浏览器暂不支持视频。停住观察攻击路线，向侧面让开，再开火反击。
               </video>
-              <figcaption id="entryDemoDescription">停住危险 → 向侧面让开 → 开火反击</figcaption>
+              <figcaption id="entryDemoDescription"><strong>松手，时间就停。</strong>看清攻击，再侧移反击。<br>移动和开火都会推进时间。</figcaption>
               <p id="entryDemoStatus" class="entry-demo-note" role="status">实机画面 · 脚本操作 · 点击播放，无声音</p>
             </figure>
           </div>
@@ -210,7 +214,7 @@
             <details id="experienceSettings" class="comfort-settings">
               <summary>可选：帮助改进游戏</summary>
               <label class="comfort-setting"><input id="experienceConsent" type="checkbox" aria-describedby="experienceDescription experienceStatus">参与匿名试玩统计（默认关闭）</label>
-              <p id="experienceDescription" class="quick-entry-note">只发送开局、有效游玩满一分钟、结束阶段、重开、回访、入口准备耗时和自愿选择的反馈。不发送代号、得分、输入轨迹或自由文本，不接第三方跟踪器。使用独立随机标识，不关联排行榜。</p>
+              <p id="experienceDescription" class="quick-entry-note">只发送开局（含短局是否为同意后的首局）、有效游玩满一分钟、结束阶段、重开、回访、入口准备耗时和自愿选择的反馈。不发送代号、得分、输入轨迹或自由文本，不接第三方跟踪器。使用独立随机标识，不关联排行榜。</p>
               <p class="quick-entry-note">同意与标识保存在当前浏览器，30 天后需重新选择。可随时在这里关闭并丢弃未发送数据；已收到的数据不会因关闭立即删除。仅分析近 30 天，写入时清理过期事件。清除网站数据或换设备会成为新的匿名样本。</p>
               <p id="experienceStatus" class="quick-entry-note" role="status">匿名统计关闭，正常游玩不受影响。</p>
               <button id="experienceRetryBtn" type="button" hidden>重试匿名统计</button>
@@ -334,12 +338,22 @@
     <section id="gameOverMenu" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="gameOverTitle" tabindex="-1">
       <div class="panel compact">
         <h2 id="gameOverTitle">游戏结束</h2>
+        <div id="arcadeMedals" hidden></div>
         <p id="finalStats">等级 1 / 分数 0 / 最大连击 0</p>
         <p id="deathCause" class="death-cause" hidden></p>
         <p id="deathHint" class="death-hint" hidden></p>
         <p id="runGrowth" class="quick-entry-note" hidden></p>
         <p id="resultSaveStatus" class="quick-entry-note" role="status"></p>
         <button id="gameOverRestartBtn" class="primary">再来一局</button>
+        <div id="quickTrophies" hidden>
+          <span id="quickSeals"></span>
+          <button type="button" id="saveQuickCard">保存战报图</button>
+        </div>
+        <div id="quickExtras" hidden>
+          <button type="button" id="watchClip">回看高光</button>
+          <button type="button" id="shareRoll">复制同局挑战</button>
+          <input id="rollLink" type="text" class="challenge-share-link" readonly hidden aria-label="同局链接，可手动复制">
+        </div>
         <button id="gameOverCampaignBtn" type="button" hidden>开始完整战役 · 55 关</button>
         <button id="gameOverQuitBtn" type="button">返回菜单</button>
         <p id="resultKeepsake" class="keepsake-badge" data-keepsake="" hidden></p>
@@ -381,10 +395,21 @@
       </div>
     </section>
 
+    <section id="quickCinema" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="replayTitle" tabindex="-1">
+      <div class="panel compact">
+        <h2 id="replayTitle"></h2>
+        <canvas id="clipCanvas" width="400" height="300" aria-label="本局无声高光回放"></canvas>
+        <div>
+          <button type="button" id="replayClip">重播</button>
+          <button type="button" id="saveClip">保存视频</button>
+          <button type="button" id="closeClip" class="primary">返回战报</button>
+        </div>
+      </div>
+    </section>
     <section id="quickChoicePanel" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="quickChoiceTitle" tabindex="-1">
       <div class="panel quick-choice-panel">
-        <p class="eyebrow">可以松口气了</p>
-        <h2 id="quickChoiceTitle">选一个强化，继续冒险</h2>
+        <p class="eyebrow" id="nextRealm">波次完成</p>
+        <h2 id="quickChoiceTitle">选择下一波的强化</h2>
         <p id="quickChoiceStatus">免费三选一，所有选择都恢复 20 生命。</p>
         <div id="quickChoices" class="quick-choices"></div>
         <button id="quickChoiceQuitBtn" type="button">到这里，返回菜单</button>
@@ -393,7 +418,7 @@
 
     <section id="timeRelicChoicePanel" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="timeRelicChoiceTitle" tabindex="-1">
       <div class="panel quick-choice-panel time-relic-panel">
-        <p class="eyebrow">Boss 时间核已稳定</p>
+        <p class="eyebrow">时间核已稳定</p>
         <h2 id="timeRelicChoiceTitle">接入一枚时间遗物</h2>
         <p id="timeRelicChoiceStatus">最多接入 4 枚；本局生效，构筑码会完整记录。</p>
         <div id="timeRelicChoices" class="quick-choices"></div>

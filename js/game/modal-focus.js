@@ -9,6 +9,12 @@ export class ModalFocus {
     this.onKeyDown = (event) => {
       const top = this.stack.at(-1);
       if (!top) return;
+      // Holding fire across a transition must not scroll a dialog or activate a focused button.
+      if (event.code === 'Space' && (event.target === top.panel || (event.repeat && event.target?.tagName === 'BUTTON')
+        || (event.target === top.preferred && performance.now() < top.guardUntil))) {
+        event.preventDefault();
+        return;
+      }
       if (event.key === 'Escape' && top.dismiss) {
         event.preventDefault();
         event.stopPropagation();
@@ -27,14 +33,15 @@ export class ModalFocus {
     doc.addEventListener('keydown', this.onKeyDown);
   }
 
-  setVisible(panel, visible, preferred, dismiss) {
+  setVisible(panel, visible, preferred, dismiss, guardMs = 0) {
     if (!panel) return;
     panel.classList.toggle('hidden', !visible);
     const index = this.stack.findIndex((entry) => entry.panel === panel);
     if (visible && index >= 0) return;
     if (!visible && index < 0) return;
     if (visible) {
-      this.stack.push({ panel, preferred, dismiss, returnTo: this.doc.activeElement });
+      this.stack.push({ panel, preferred, dismiss, guardUntil: guardMs && performance.now() + guardMs,
+        returnTo: this.doc.activeElement });
       this.syncInert();
       this.focusInside();
       return;

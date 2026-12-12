@@ -8,6 +8,27 @@ const module = await import('../js/game/experience-client.js').catch(error => {
 const KEY = 'prism-era-experience-v1';
 const DAY = Date.parse('2026-09-08T12:00:00Z');
 
+test('only the first consented run can mark a quick-v2 start, even with an older open tab', async () => {
+  const { client, storage } = setup();
+  const other = setup({ storage }).client;
+  await client.setConsent(true);
+  await other.initialize();
+  client.startRun('quick', 0);
+  other.startRun('quick', 1);
+  client.endRun('death', 1, 2);
+  client.startRun('quick', 3);
+  const starts = c => c.pendingEvents.filter(e => e.type === 'run_start').map(e => e.data);
+  assert.deepEqual(starts(client).map(r => [r.ruleVersion, r.firstPlay]), [['quick-v2', true], ['quick-v2', false]]);
+  assert.deepEqual(starts(other).map(r => r.firstPlay), [false]);
+  const campaign = setup().client;
+  await campaign.setConsent(true);
+  campaign.startRun('normal', 0);
+  campaign.startRun('quick', 1);
+  const [ranked, quick] = starts(campaign);
+  assert.equal(Object.hasOwn(ranked, 'firstPlay'), false);
+  assert.equal(quick.firstPlay, false);
+});
+
 test('test visits send only a minimal exclusion marker, suppress gameplay and confirm delivery truthfully', async () => {
   const { client, requests } = setup();
   await client.setConsent(true); client.startRun('normal', 0); await client.flush();

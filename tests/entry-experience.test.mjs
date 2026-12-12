@@ -78,6 +78,7 @@ test('statically loaded entry artwork stays within 256 KiB before opting in to v
   const icon = html.match(/<link rel="icon"[^>]*href="([^"]+)"/)?.[1];
   const poster = html.match(/<video[^>]*poster="([^"]+)"/)?.[1];
   assert.ok(icon && poster, 'keep a real icon and a visible gameplay poster');
-  const bytes = [icon, poster].reduce((sum, path) => sum + readFileSync(new URL(`..${path}`, import.meta.url)).length, 0);
+  const images = [...html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)].map(m => m[1]);
+  const bytes = [icon, poster, ...images].reduce((sum, path) => sum + readFileSync(new URL(`..${path}`, import.meta.url)).length, 0);
   assert.ok(bytes <= 256 * 1024, `entry artwork is ${bytes} bytes; budget is 262144`);
 });

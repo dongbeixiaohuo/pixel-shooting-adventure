@@ -59,7 +59,12 @@ def main():
                         assert payload['version'] == 1 and 1 <= len(payload['events']) <= 16
                         for event in payload['events']:
                             assert set(event) == {'id', 'visitId', 'day', 'type', 'data'}
-                            assert set(event['data']) == EVENT_FIELDS[event['type']]
+                            fields = EVENT_FIELDS[event['type']]
+                            if event['type'] == 'run_start' and event['data']['mode'] == 'quick':
+                                assert event['data']['ruleVersion'] == 'quick-v2'
+                                assert isinstance(event['data']['firstPlay'], bool)
+                                fields = fields | {'firstPlay'}
+                            assert set(event['data']) == fields
                         assert 'cookie' not in request.headers and 'referer' not in request.headers
                         state['posts'].append(payload)
                         if state['fail']:
@@ -225,6 +230,7 @@ def main():
                     starts = [e for e in events if e['type'] == 'run_start']
                     restarts = [e for e in events if e['type'] == 'restart']
                     assert len(starts) == 2 and len(restarts) == 1
+                    assert [e['data']['firstPlay'] for e in starts] == [True, False]
                     assert restarts[0]['data'] == {'previousRunId':starts[0]['data']['runId'],'runId':starts[1]['data']['runId']}
                     assert [e['data']['outcome'] for e in events if e['type'] == 'run_end'] == ['victory' if victory else 'death', 'quit']
                     settings(page)

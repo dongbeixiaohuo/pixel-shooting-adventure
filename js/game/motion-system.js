@@ -62,6 +62,10 @@ export function updateProjectiles(projectiles, deltaMs, player, options = {}) {
       projectile.returnPhase = 'outbound';
     }
 
+    if (projectile.sweep) {
+      projectile.prevX = projectile.x;
+      projectile.prevY = projectile.y;
+    }
     projectile.x += projectile.vx * deltaMs / 1000;
     projectile.y += projectile.vy * deltaMs / 1000;
     updateVisualMotion(projectile, progress);

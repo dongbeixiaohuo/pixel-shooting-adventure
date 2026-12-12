@@ -1,26 +1,28 @@
 # 首屏与分享素材来源
 
-更新于 2026-09-08，本地优化分支；尚未发布。
+更新于 2026-12-12。[短局插画和生成提示词](quick-realms.md)另列。
 
 ## 实机演示
 
-- `assets/entry/time-control-demo.mp4`：800×600，H.264 / yuv420p，约 6.267 秒，397,597 字节，无音轨，faststart。
-- `assets/entry/time-control-demo.webm`：同一录制的 VP9 原片，约 6.265 秒，704,720 字节，无音轨。
-- `assets/entry/time-control-poster.png`：原片 1.8 秒位置的静止帧，196,245 字节。
-- `assets/entry/time-control-demo.vtt`：四个阶段的中文说明，与画面内的操作提示对应。
+| 文件 | 内容 | 字节 |
+| --- | --- | ---: |
+| `assets/entry/time-control-demo.mp4` | 800 × 600，6.4 秒，30 fps，H.264 / yuv420p，faststart，无音轨 | 920,115 |
+| `assets/entry/time-control-demo.webm` | 同一份 192 帧录制，VP9，无音轨 | 828,591 |
+| `assets/entry/time-control-poster.webp` | 第 109 号画面，裂时斩释放后 | 94,634 |
 
-这是实际 `GameEngine` 和 `Renderer` 的脚本操作录制，不是 AI 生成的视频，也不是真人游玩或整局时长。隔离样例指定玩家与首敌位置、首敌就绪状态；保留真实预警、攻击、世界时钟、投射物和碰撞。演示按实际时间推进约 30 次更新/秒，包含行动、停住观察、向侧面避开和边移动边开火。捕获脚本断言冻结时存在实际威胁、世界时间及威胁位置不变、全程未受伤、首敌由真实投射物击败。没有领取票据或写入档案/公网榜。
+`assets/entry/time-control-demo.vtt` 为四个阶段的中文说明。演示使用本项目的 GameEngine 和 Renderer，操作由脚本完成。隔离存档标记为已学过操作，脚本提前运行 431 帧，靠正常移动和攻击累积能量。画布逐帧录制，未直接指定敌人、血量、分数或充能值。脚本检查实际素材解码、停时期间的世界时间与攻击位置、满血、释放次数和得分变化。录制不领取票据或写入正式存档。
 
-重录只在本机 Vite 开发预览进行；捕获入口位于 `tests/browser-fixtures/`，不打包到公开站。当前原始证据是 `output/entry-demo/readback.json` 与 `source.webm`（本地生成产物，不提交）。命令在项目目录执行：
+重录时先在本机启动 Vite 开发服务器。运行环境需有 Chrome、项目依赖及 FFmpeg。FFmpeg 不在 PATH 中时，用环境变量 `FFMPEG` 指定可执行文件。录制页仅用于本地开发，输出图像和验收读数位于 `output/entry-demo/`。
 
 ```powershell
 node scripts/capture-entry-demo.mjs http://127.0.0.1:49511/
-ffmpeg -y -hide_banner -i output/entry-demo/source.webm -an -vf fps=30 -c:v libx264 -crf 23 -preset medium -pix_fmt yuv420p -movflags +faststart assets/entry/time-control-demo.mp4
-ffmpeg -y -hide_banner -i output/entry-demo/source.webm -ss 1.8 -frames:v 1 assets/entry/time-control-poster.png
-Copy-Item -LiteralPath output/entry-demo/source.webm -Destination assets/entry/time-control-demo.webm
+if ($LASTEXITCODE -ne 0) { throw 'Capture failed' }
+foreach ($name in 'time-control-demo.mp4','time-control-demo.webm','time-control-poster.webp') {
+  Copy-Item -LiteralPath "output/entry-demo/$name" -Destination "assets/entry/$name"
+}
 ```
 
-这些命令只替换本任务的演示文件。战斗规则更新后应重新检查录制断言、画面和字幕时点，不把旧片当成新规则证据。字体/浏览器调度会让重录时长略有差异；不是逐字节可重建的素材。
+更改战斗规则后应重新检查录制内容、断言与字幕时点，编码器和系统字体可能影响文件字节数。
 
 首页提供原生、可键盘操作的播放器：默认静音、不自动播放、不循环、`preload="none"`。进入游戏或切后台会暂停，回首页不自行恢复；失败时显示操作文字并允许直接开始。海报会加载；“不预载视频”不代表首页没有任何素材请求。
 
@@ -40,16 +42,18 @@ Copy-Item -LiteralPath output/entry-demo/source.webm -Destination assets/entry/t
 
 ## 入口交付预算与测量边界
 
-构建后运行 `npm run budget:entry`，超限或缺失依赖时返回失败；CI 在构建后执行同一检查。统计构建 HTML、全部输出 JS/CSS（含未在 HTML 列出的拆分块）、当前图标及视频海报；同一文件不同路径写法只计一次，大写 HTML 标签也不能漏过外部资源检查。内联图标计入图标/美术上限，但总量不与 HTML 重复计数。
+构建后运行 `npm run budget:entry`，超限或缺失依赖时返回失败；CI 在构建后执行同一检查。统计构建 HTML、全部输出 JS/CSS（含未在 HTML 列出的拆分块）、当前图标、首屏插画及视频海报；同一文件不同路径写法只计一次，大写 HTML 标签也不能漏过外部资源检查。内联图标计入图标/美术上限，但总量不与 HTML 重复计数。
 
 | 项目 | 原始体积上限 | gzip 估算上限 |
 |---|---:|---:|
 | HTML | 40 KiB | — |
-| 全部 JS | 550 KiB | 180 KiB |
+| 全部 JS（gzip 含敌人攻击配置） | 550 KiB | 180 KiB |
 | 全部 CSS | 64 KiB | 20 KiB |
 | 图标 | 4 KiB | — |
-| 图标＋海报 | 256 KiB | — |
+| 图标＋海报＋横幅 | 256 KiB | — |
 | 上述固定资源总和 | 1 MiB | 400 KiB |
+
+第三阶段将图鉴文案集中到 `js/core/field-guide.json`。生产构建在战役或生存开始时按需获取这份带哈希的静态资源，首页和轻松短局不请求它。加载失败时显示简短提示，再打开军械库会重试。原生源码和 Node 测试直接导入同一份数据。构建使用的内部属性名单在 `build/client-members.js`，修改时运行 `node --test tests/client-contracts.test.mjs` 并用生产构建复查旧存档、按钮操作及图鉴。
 
 这是本项目的交付上限，不是普适性能标准。gzip 使用 level 9 估算，图片保留原始字节；不代表生产 CDN 实际压缩。它不是全游戏素材包或整个首局的网络预算，不额外遍历 CSS 图片、角色、背景及音频依赖，后者仍须结合实际请求检查。
 

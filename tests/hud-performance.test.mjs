@@ -32,10 +32,10 @@ test('unchanged HUD snapshots make no repeated property writes', (t) => {
   const tracked = (values = {}) => new Proxy(values, { set(target, key, value) { writes += 1; target[key] = value; return true; } });
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const refs = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map((match) => [match[1], tracked({
-    style: tracked(), dataset: tracked(), classList: { toggle() {}, contains() { return false; } }, setAttribute() {}
+    id: match[1], style: tracked(), dataset: tracked(), classList: { toggle() {}, contains() { return false; } }, setAttribute() {}
   })]));
   const previous = globalThis.document;
-  globalThis.document = { getElementById: (id) => refs.get(id) ?? null, addEventListener() {} };
+  globalThis.document = { querySelectorAll: () => refs.values(), getElementById: (id) => refs.get(id) ?? null, addEventListener() {} };
   t.after(() => { globalThis.document = previous; });
   const ui = new UIController();
   const { engine } = makeQuickEngine();

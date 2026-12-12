@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import { sites } from './build/sites-vite-plugin.js';
+import { clientMembers } from './build/client-members.js';
 
 const hostingConfig = JSON.parse(readFileSync(new URL('./.openai/hosting.json', import.meta.url), 'utf8'));
 const PLACEHOLDER_DATABASE_ID = '00000000-0000-4000-8000-000000000000';
@@ -12,6 +13,17 @@ export default defineConfig(async () => {
   const { cloudflare } = await import('@cloudflare/vite-plugin');
 
   return {
+    environments: {
+      client: {
+        build: {
+          modulePreload: { polyfill: false },
+          rolldownOptions: {
+            treeshake: { manualPureFunctions: ['Object.freeze'] },
+            output: { minify: { mangleProps: { include: clientMembers } } }
+          }
+        }
+      }
+    },
     build: {
       rolldownOptions: {
         output: {

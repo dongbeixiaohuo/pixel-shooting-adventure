@@ -38,7 +38,7 @@ try {
   assert.deepEqual(await available.json(), { enabled: true, version: 1 });
   const original = batch([
     event('visit', { firstVisitDay: day, firstPlayDay: null, device: 'unknown', network: 'unknown', cache: 'unknown' }),
-    event('run_start', { runId, mode: 'quick', ruleVersion: 'quick-v1' }),
+    event('run_start', { runId, mode: 'quick', ruleVersion: 'quick-v2', firstPlay: true }),
     event('run_end', { runId, outcome: 'victory', stage: 4 })
   ]);
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -59,6 +59,8 @@ try {
   const rows = (await db.prepare('SELECT payload FROM experience_events').all()).results.map(row => JSON.parse(row.payload));
   report.syntheticSummary = summarizeExperience(rows, { asOfDay: day });
   assert.equal(report.syntheticSummary.shortCompletionRate.rate, 1);
+  assert.equal(report.syntheticSummary.firstQuick.victory.rate, 1);
+  assert.equal(report.syntheticSummary.firstQuick.nextDayStart.pending, 1);
   assert.equal(report.syntheticSummary.nextDayReturn.pending, 1);
 
   // Two capacity checks can race. The real D1 batch must commit one complete

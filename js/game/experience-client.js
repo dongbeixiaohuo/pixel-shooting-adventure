@@ -5,7 +5,7 @@ import { normalizeExperienceBatch } from '../shared/experience-metrics.js';
 export const EXPERIENCE_KEY = 'prism-era-experience-v1';
 const DAY_MS = 86400000;
 const MAX_QUEUE = 64;
-const RULES = Object.freeze({ quick: 'quick-v1', daily: DAILY_RULE_VERSION, normal: 'ranked-v2',
+const RULES = Object.freeze({ quick: 'quick-v2', daily: DAILY_RULE_VERSION, normal: 'ranked-v2',
   survival: 'ranked-v2', resumed: 'campaign-resume-v1' });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -152,11 +152,13 @@ export class ExperienceClient {
     if (!this.enabled || this.testVisit || !Object.hasOwn(RULES, mode)) return;
     if (this.run && !this.run.ended) this.endRun('quit', this.run.stage, timestamp);
     if (!this.enabled) return;
+    let firstPlay = false;
     if (!this.profile.firstPlayDay) {
       try {
         // Preserve an earlier first-play date written by another same-identity tab.
         const saved = this.readPreference();
         if (!saved?.consent || saved.participantId !== this.profile.participantId) { this.stop(); this.notify(); return; }
+        firstPlay = saved.firstPlayDay === null;
         this.profile.firstPlayDay = saved.firstPlayDay ?? utcDay(this.now());
         this.storage.setItem(EXPERIENCE_KEY, JSON.stringify(this.profile));
       } catch { this.stop('storage-error'); this.notify(); return; }
@@ -167,7 +169,7 @@ export class ExperienceClient {
     this.run = { id, mode, stage: 0, activeMs: 0, minuteSent: false, ended: false, feedbackId: null, feedbackSent: false };
     this.clock.reset();
     this.clock.sample(timestamp, true);
-    this.emit('run_start', { runId: id, mode, ruleVersion: RULES[mode] });
+    this.emit('run_start', { runId: id, mode, ruleVersion: RULES[mode], ...(mode === 'quick' && { firstPlay }) });
     if (this.previousEnd) this.emit('restart', { previousRunId: this.previousEnd, runId: id });
     this.previousEnd = null;
     this.notify();

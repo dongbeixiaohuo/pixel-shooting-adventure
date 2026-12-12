@@ -1,5 +1,6 @@
 """Local browser journeys using real keyboard input; not human playtest evidence."""
 import argparse
+import base64
 import json
 import math
 import time
@@ -9,13 +10,84 @@ from urllib.parse import urlencode, urlparse
 from playwright.sync_api import sync_playwright
 
 
+GUARDIANS = ['null_regent', 'solar_sniper_array', 'seventh_anchor']
+
+
+def check_rush_results(page, output, report, posts):
+    """Use the settled round and a second, fresh profile. Never write the host clipboard."""
+    assert page.locator('#arcadeMedals span').count() == 4
+    assert '时空主宰' in page.locator('#runGrowth').text_content()
+    definition = """() => {
+        const {formation, breaker: {rush: r}} = pixelShootingAdventure.quickRun;
+        return [formation, r.seed, r.room, r.pack, r.reward, r.goal];
+    }"""
+    roll = page.evaluate(definition)
+    assert all(isinstance(n, int) for n in roll), roll
+    before = page.evaluate("localStorage.getItem('prism-era-quick-play-v1')")
+    original = page.viewport_size
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.locator('#watchClip').press('Space')
+    page.locator('#quickCinema').wait_for(state='visible')
+    report['replayTitle'] = page.locator('#replayTitle').text_content()
+    assert report['replayTitle'] == '时空主宰' or report['replayTitle'].endswith('8 连破'), report['replayTitle']
+    page.wait_for_timeout(200)
+    page.screenshot(path=str(output / 'rush-replay.png'))
+    with page.expect_download(timeout=15000) as downloaded:
+        page.locator('#saveClip').press('Space')
+    video = downloaded.value
+    target = output / ('rush-highlight' + Path(video.suggested_filename).suffix)
+    video.save_as(target)
+    data = base64.b64encode(target.read_bytes()).decode('ascii')
+    # Verify a decoded frame, not just the presence of a container header.
+    size = page.evaluate("""src => new Promise((resolve, reject) => {
+        const v = document.createElement('video');
+        const timer = setTimeout(() => reject('No decoded highlight'), 5000);
+        v.onloadeddata = () => {clearTimeout(timer); resolve([v.videoWidth, v.videoHeight])};
+        v.onerror = () => reject('Unreadable highlight');
+        v.src = src;
+    })""", f'data:video/{target.suffix[1:]};base64,{data}')
+    assert size == [400, 300], size
+    report['clipBytes'] = target.stat().st_size
+    page.keyboard.press('Escape')
+    page.locator('#quickCinema').wait_for(state='hidden')
+    assert page.evaluate("document.activeElement.id") == 'watchClip'
+    page.evaluate("Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true})")
+    page.locator('#shareRoll').press('Space')
+    page.locator('#rollLink').wait_for(state='visible')
+    link = page.locator('#rollLink').input_value()
+    origin = urlparse(page.url)
+    assert link == origin._replace(query='', fragment='').geturl() + page.evaluate(
+        "r => '#rift1=' + r[0].toString(36) + '.' + r[1].toString(36)", roll)
+    assert before == page.evaluate("localStorage.getItem('prism-era-quick-play-v1')")
+    page.set_viewport_size(original)
+    friend = page.context.browser.new_context()
+    try:
+        friend.route('**/api/**', lambda r: r.fulfill(status=503, body='{}'))
+        guest = friend.new_page()
+        guest.on('pageerror', lambda error: report['errors'].append(str(error)))
+        guest.on('request', lambda request: posts.append(request.url) if request.method == 'POST' else None)
+        guest.goto(link, wait_until='networkidle')
+        assert guest.evaluate("pixelShootingAdventure.state") == 'menu'
+        guest.locator('#playRoll').press('Space')
+        guest.wait_for_function("pixelShootingAdventure.areGameplayControlsEnabled()")
+        assert guest.evaluate(definition) == roll
+        assert not guest.evaluate("pixelShootingAdventure.tutorial.active")
+        report['sameRoll'] = True
+    finally:
+        friend.close()
+        page.bring_to_front()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("url", nargs="?", default="http://127.0.0.1:49511/")
     parser.add_argument("--output", default="output/playwright/gameplay-flow")
     parser.add_argument("--daily", help="Exercise a dated daily result and real same-browser return instead of the tutorial journey")
+    parser.add_argument("--guardian", choices=GUARDIANS, help="Play a returning short run and check the second phase on canvas")
     parser.add_argument("--fail-daily-save", action="store_true", help="Inject Storage.setItem failure for daily records only")
     args = parser.parse_args()
+    if args.daily and args.guardian:
+        parser.error("--guardian requires a normal short run")
     if args.fail_daily_save and not args.daily:
         parser.error("--fail-daily-save requires --daily")
     if urlparse(args.url).hostname not in {"127.0.0.1", "localhost", "::1"}:
@@ -35,6 +107,12 @@ def main():
         context.route('**/api/**', lambda route: route.fulfill(status=503,
                       content_type='application/json', body='{"error":"QA isolated"}'))
         report["browserVersion"] = browser.version
+        if args.guardian:
+            # Seed just the visit history. No character stats, score, timers or attacks are injected.
+            progress = json.dumps({"tutorialComplete": True, "runs": GUARDIANS.index(args.guardian)})
+            context.add_init_script(f"localStorage.setItem('prism-era-quick-play-v1', '{progress}')")
+            report["guardian"] = args.guardian
+            report["signatureFrames"] = []
         if args.fail_daily_save:
             # Fault injection stays at the browser storage boundary; no game
             # score, health, result method, or update loop is replaced.
@@ -65,7 +143,8 @@ def main():
                 return {state:g.state, runStage:g.runStage, paused:g.paused, health:g.player.health, score:g.score,
                     boss:g.boss ? {x:g.boss.x,y:g.boss.y,health:g.boss.health} : null,
                     player:{x:g.player.x,y:g.player.y}, tutorial:structuredClone(g.tutorial),
-                    quick:g.quickRun ? {stage:g.quickRun.stage, awaitingChoice:g.quickRun.awaitingChoice} : null,
+                    quick:g.quickRun ? {stage:g.quickRun.stage, awaitingChoice:g.quickRun.awaitingChoice,
+                        choices:g.quickRun.choices, charge:g.quickRun.breaker?.charge, rest:g.quickRun.breaker?.rest} : null,
                     timeRelic:g.timeRelicChoiceOpen ? {draft:[...g.timeRelicDraft]} : null,
                     threats:g.enemies.map(e=>({x:e.x,y:e.y})).concat(g.boss?[{x:g.boss.x,y:g.boss.y}]:[]),
                     focus:document.activeElement.id, worldTime:g.worldTimeMs, activeMs:g.quickRun?.activeMs,
@@ -112,6 +191,28 @@ def main():
                 page.wait_for_function("() => pixelShootingAdventure.areGameplayControlsEnabled()")
                 assert state()['tutorial']['active'] is False
                 record('daily-fixed-start')
+            elif args.guardian:
+                page.locator('#startQuickBtn').press('Space')
+                page.wait_for_function("pixelShootingAdventure.areGameplayControlsEnabled() && document.activeElement.id==='gameCanvas'")
+                # A valid attack state alone won't catch a frame that stopped drawing at the ground texture.
+                # Copy a narrow strip so repeated readbacks don't change the actual arena's rendering mode.
+                page.evaluate("""() => {
+                    const canvas = document.getElementById('gameCanvas');
+                    const tile = document.createElement('canvas');
+                    tile.width = 280; tile.height = 24;
+                    const ctx = tile.getContext('2d', {willReadFrequently:true});
+                    window.readGuardianTitle = () => {
+                        const b = pixelShootingAdventure.boss;
+                        if (b?.phase !== 2 || b.attackState?.patternId !== b.signature) return null;
+                        ctx.drawImage(canvas,260,29,280,24,0,0,280,24);
+                        const data = ctx.getImageData(0,0,280,24).data;
+                        let pixels = 0;
+                        for(let i=0; i<data.length; i+=4)
+                            if(data[i]>168 && data[i+1]>151 && data[i+2]>100) pixels++;
+                        return {id:b.visualId,phase:b.attackState.phase,pixels};
+                    };
+                }""")
+                record('returning-start')
             else:
                 page.locator("#startQuickBtn").press("Space")
                 page.wait_for_function("() => pixelShootingAdventure.areGameplayControlsEnabled() && pixelShootingAdventure.tutorial?.step === 'move'")
@@ -149,6 +250,11 @@ def main():
                 current = state()
                 if current["quick"]["stage"] == 4 and current["boss"] is not None:
                     boss_seen = True
+                    if args.guardian:
+                        frame = page.evaluate("readGuardianTitle()")
+                        if frame:
+                            report["signatureFrames"].append(frame)
+                            assert frame['id'] == args.guardian and frame['pixels'] >= 60, frame
                 if current["state"] != "playing":
                     break
                 if current["timeRelic"]:
@@ -161,12 +267,18 @@ def main():
                     continue
                 if current["quick"]["awaitingChoice"]:
                     keys(set())
-                    check_dialog("quickChoicePanel")
+                    # A late shot or auto-repeat must not confirm a default upgrade.
+                    page.keyboard.down("Space")
+                    page.keyboard.down("Space")
+                    page.keyboard.up("Space")
+                    assert state()["quick"]["awaitingChoice"]
+                    check_dialog("quickChoicePanel", "quickChoicePanel")
                     stage = current["quick"]["stage"]
                     option = ["power", "pierce", "vitality"][stage - 1]
                     page.locator(f'[data-quick-upgrade="{option}"]').press("Space")
                     choices.append(option)
                     page.wait_for_function("() => pixelShootingAdventure.areGameplayControlsEnabled()")
+                    assert state()['quick']['choices'] == choices
                     record(f"upgrade-{stage}")
                     continue
                 x, y = current["player"]["x"], current["player"]["y"]
@@ -191,6 +303,8 @@ def main():
                     next_keys.add("ArrowRight" if dx > 0 else "ArrowLeft")
                 if abs(dy) > 0.25:
                     next_keys.add("ArrowDown" if dy > 0 else "ArrowUp")
+                if args.guardian and current['quick']['charge'] == 5 and current['quick']['rest'] < 180:
+                    next_keys.clear()
                 keys(next_keys)
                 page.wait_for_timeout(100)
             keys(set())
@@ -210,6 +324,10 @@ def main():
                 assert boss_seen, "the final Boss must appear during live play"
                 assert state()["runStage"] == "quick_victory", "an early death is not a full-run pass"
                 assert state()["boss"] is None, "the final Boss must have been defeated"
+                if args.guardian:
+                    phases = {f['phase'] for f in report['signatureFrames']}
+                    assert 'telegraph' in phases and phases.intersection({'release', 'recover'}), phases
+                    assert page.locator('#quickSeals [data-owned=true]').get_attribute('data-guardian') == args.guardian
             report["resultTitle"] = page.locator("#gameOverTitle").inner_text()
             report['keepsakeNotice'] = page.locator('#resultRewardNotice').text_content()
             if state()['runStage'] == 'quick_victory':
@@ -218,6 +336,10 @@ def main():
             else:
                 assert not report['keepsakeNotice'], 'an unfinished challenge must not unlock a victory badge'
             check_dialog("gameOverMenu", "gameOverRestartBtn")
+            if args.guardian:
+                check_rush_results(page, output, report, posts)
+            else:
+                assert page.locator('#quickExtras').is_hidden()
             if args.daily:
                 report['dailyScore'] = state()['score']
                 report['dailyOutcome'] = state()['runStage']

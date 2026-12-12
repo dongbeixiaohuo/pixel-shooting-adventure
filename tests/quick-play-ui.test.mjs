@@ -9,7 +9,7 @@ const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
 function mountUi(t) {
   const elements = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map((match) => [match[1], {
-    value: '', textContent: '', dataset: {}, style: {}, hidden: false, disabled: false,
+    id: match[1], value: '', textContent: '', dataset: {}, style: {}, hidden: false, disabled: false,
     handlers: new Map(),
     classList: { toggle() {}, contains() { return false; } },
     addEventListener(type, handler) { this.handlers.set(type, handler); },
@@ -18,7 +18,7 @@ function mountUi(t) {
     querySelectorAll() { return []; }
   }]));
   const previous = globalThis.document;
-  globalThis.document = { getElementById: (id) => elements.get(id) ?? null, addEventListener() {} };
+  globalThis.document = { querySelectorAll: () => elements.values(), getElementById: (id) => elements.get(id) ?? null, addEventListener() {} };
   t.after(() => { globalThis.document = previous; });
   return { ui: new UIController(), elements };
 }
@@ -40,6 +40,42 @@ test('short-run results name the current mode and offer a direct full campaign s
   assert.equal(engine.level, 1);
   ui.showGameOver(true, '战役结束', '结果', engine.getResultFeedback());
   assert.equal(elements.get('gameOverCampaignBtn').hidden, true);
+});
+
+test('local result previews the guardian actually encountered on the next run', t => {
+  const { ui, elements } = mountUi(t);
+  const { engine } = makeQuickEngine();
+  engine.quickProgress.tutorialComplete = true;
+  engine.start('quick');
+  for (let run = 0; run < 3; run++) {
+    engine.finishQuickRun(false);
+    ui.showGameOver(true, '本局结束', '再试', engine.getResultFeedback());
+    const html = elements.get('arcadeMedals').innerHTML;
+    assert.equal(elements.get('quickTrophies').hidden, false);
+    assert.equal(typeof elements.get('saveQuickCard').onclick, 'function');
+    engine.start('quick');
+    engine.quickRun.stage = 4;
+    engine.level = 5;
+    engine.spawnLevel();
+    assert.ok(html.includes(engine.boss.name));
+    assert.ok(html.includes('data-guardian="' + engine.boss.visualId + '"'));
+  }
+  ui.showGameOver(true, '结束', '结束', { mode: 'normal' });
+  assert.equal(elements.get('arcadeMedals').hidden, true);
+  assert.equal(elements.get('quickTrophies').hidden, true);
+  assert.equal(elements.get('saveQuickCard').onclick, null);
+});
+
+test('choice copy distinguishes keeping a fusion from unlocking it and escapes both text fields', t => {
+  const { ui, elements } = mountUi(t);
+  ui.showQuickChoice(true, [true, false].map((retained, i) => ({
+    id: i ? 'power' : 'vitality', title: '强化', tier: 2, description: '升级效果',
+    retained, fusion: { name: '<星>', detail: '格挡 & 反击' }
+  })), 3);
+  const html = elements.get('quickChoices').innerHTML;
+  assert.match(html, /保留 · &lt;星&gt;/);
+  assert.match(html, /激活 · &lt;星&gt;/);
+  assert.match(html, /格挡 &amp; 反击/);
 });
 
 test('anonymous feedback is optional, native, closed by default and after both main result actions', t => {

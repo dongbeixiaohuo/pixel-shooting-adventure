@@ -4,7 +4,7 @@ import { UIController } from '../../js/game/ui-controller.js';
 // separate DOM-contract tests in modal-focus.test.mjs and browser acceptance.
 export function createUiControllerFixture() {
   const previous = globalThis.document;
-  globalThis.document = { activeElement: null, getElementById: () => null, addEventListener() {} };
+  globalThis.document = { activeElement: null, querySelectorAll: () => [], getElementById: () => null, addEventListener() {} };
   try { return new UIController(); }
   finally { globalThis.document = previous; }
 }

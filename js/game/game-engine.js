@@ -1,5 +1,5 @@
 import { ComboTracker } from '../core/combo-tracker.js';
-import { CombatFeedback, advanceHitReactions, getStrikeStyle, impactDirection } from './combat-feedback.js';
+import { CombatFeedback, advanceHitReactions, bladeNotice, getStrikeStyle, impactDirection } from './combat-feedback.js';
 import { getActionTimeMs } from '../core/action-cost-table.js';
 import { AFTERGLOW_BASE_MS, advanceAfterglow, createAfterglowState } from './afterglow-system.js';
 import { advanceTimeRelics, createTimeRelicDraft, createTimeRelicState, getTimeRelicEffects, TIME_RELICS, TIME_RELIC_LIMIT } from './time-relic-system.js';
@@ -15,7 +15,7 @@ import { normalizeVisualSettings, VISUAL_SETTING_KEYS } from './visual-settings.
 import { describeDeath } from './death-feedback.js';
 import { RANKING_RULE_VERSION, LEGACY_RULE_VERSION, getWeeklyChallenge, calculateWeeklyRankScore, matchesLeaderboardSelection, normalizeLeaderboardSelection, sortLeaderboardEntries, trimLeaderboardArchive } from '../shared/leaderboard-rules.js';
 import { advanceCharacterVisual, advanceDeathVisuals, createCharacterVisual, createDeathVisual, setCharacterVisualState } from './character-visual-system.js';
-import { updateBoss as updateBossBehavior, updateEnemies as updateEnemyBehaviors } from './enemy-ai-system.js';
+import { updateLiveBoss as updateBossBehavior, updateLiveEnemies as updateEnemyBehaviors } from './enemy-ai-system.js';
 import { buildEncounter, getThemeForLevel } from './encounter-system.js';
 import { getHostileAttackProfile } from './hostile-attack-data.js';
 import { HostileAttackDirector } from './hostile-attack-system.js';
@@ -35,7 +35,11 @@ import { AudioFeedback } from './audio-system.js';
 import { getMusicKeyForScene } from './music-data.js';
 import { WeaponEffectSystem } from './weapon-effect-system.js';
 import { WeaponTriggerSystem } from './weapon-trigger-system.js';
-import { applyQuickUpgrade, buildQuickEncounter, createQuickRun, getQuickStageProgress, QUICK_STAGE_LEVELS, QUICK_UPGRADES, readQuickProgress, saveQuickProgress } from './quick-run-system.js';
+import { applyQuickUpgrade, buildQuickEncounter, createQuickRun, getQuickStageProgress, QUICK_GUARDIANS, QUICK_STAGE_LEVELS, QUICK_UPGRADES, readQuickProgress, saveQuickProgress } from './quick-run-system.js';
+import { advanceTimebreak, empowerBlade, gainShards, PATH_NAMES, SHARDS, shortRunOptions, timebreakView } from './timebreak.js';
+import { fireSparks, fusionOf } from './quick-synergy.js';
+import { loadFieldGuide } from '../core/field-guide.js';
+import { castRush, createRush, enterRushRoom, perfectRush, reportRush, rollRandom, rushKill, tickRush, parseRoll } from './quick-rush.js';
 import { getQuickAttackProfile } from './quick-attack-data.js';
 import { createChallengeRandom, normalizeDailyChallenge } from './daily-challenge.js';
 import { getDailyRecord, loadDailyRecords, saveDailyResult } from './daily-records.js';
@@ -207,6 +211,10 @@ export class GameEngine {
   }
 
   syncTestModes() {
+    if (this.testModes.tainted && this.quickRun?.breaker?.rush) {
+      this.quickRun.breaker.rush = null;
+      for (const enemy of this.enemies) enemy.crowned = false;
+    }
     if (this.player) {
       if (this.testModes.crown !== Boolean(this.player.crownEquipped)) {
         this.cancelAttack();
@@ -304,19 +312,32 @@ export class GameEngine {
       this.input.releaseVirtualControls?.();
     }
 
-    if (this.areGameplayControlsEnabled()) {
+    const playing = this.areGameplayControlsEnabled();
+    if (playing) {
       const acted = this.update(deltaMs);
       if (this.experience?.enabled && acted) {
         this.experience.markFirstInput(this.nowMonotonic());
       }
     } else if (this.state === 'gameover') {
       advanceDeathVisuals(this.deathVisuals, deltaMs);
+      const meter = this.quickRun?.breaker;
+      if (meter?.finishMs > 0) {
+        meter.finishMs -= deltaMs;
+        if (meter.rush) tickRush(this, meter.rush, deltaMs, 0, 0);
+        this.particles.update(deltaMs);
+        this.updateScreenImpact(deltaMs);
+        if (meter.echo && (meter.echo.left -= deltaMs) <= 0) meter.echo = null;
+      }
     }
     this.syncQuickPlayTime(timestamp);
 
     const snapshot = this.getSnapshot({ armoryCacheMs: 250 });
     this.mobileControls?.updateState(snapshot.controls);
     this.renderer.render(snapshot);
+    const rush = this.quickRun?.breaker?.rush;
+    if (rush && (playing || (this.state === 'gameover' && this.quickRun.breaker.finishMs > 0))) {
+      this.ui.captureHighlight?.(this.canvas, deltaMs, rush.highlight, this.timeState.tone === 'flowing' || this.state === 'gameover');
+    }
     this.ui.updateHud(snapshot);
     this.ui.updateArmory?.(snapshot.armory);
     this.ui.updateDiagnostics(snapshot, this.fps);
@@ -408,6 +429,7 @@ export class GameEngine {
     this.mobileControls?.releaseAll();
     this.currentPlayerName = sanitizePlayerName(playerName);
     this.resetRun(mode, { ...options, dailyChallenge: challenge });
+    if (mode !== 'quick') loadFieldGuide();
     if (checkpoint) restoreCampaignCheckpoint(this, checkpoint);
     if (options.importedBuild) this.applyImportedBuild(options.importedBuild);
     this.syncTestModes();
@@ -563,6 +585,18 @@ export class GameEngine {
   chooseQuickUpgrade(id) {
     if (this.state !== 'playing' || this.paused || !this.quickRun?.awaitingChoice) return false;
     if (!applyQuickUpgrade(id, this.progression, this.player)) return false;
+    const meter = this.quickRun.breaker;
+    if (meter) {
+      const relic = this.quickRun.bonuses?.[QUICK_UPGRADES.findIndex(option => option.id === id)];
+      if (relic) this.equipTimeRelic(relic.id);
+      this.quickRun.bonuses = null;
+      meter[id]++;
+      meter.loadout = Object.keys(PATH_NAMES).filter(key => meter[key])
+        .map(key => PATH_NAMES[key] + 'ⅠⅡⅢ'[meter[key] - 1]).join(' · ');
+      if (id === 'power') meter.shots = 0;
+      if (id === 'vitality') this.progression.shieldCharges = this.player.shieldCharges =
+        (this.player.shieldCharges ?? 0) + meter.vitality;
+    }
     this.quickRun.choices.push(id);
     this.quickRun.awaitingChoice = false;
     this.quickRun.stage += 1;
@@ -574,6 +608,11 @@ export class GameEngine {
     this.player.x = 96;
     this.player.y = 290;
     this.player.invulnerableMs = 650;
+    if (meter) {
+      meter.echo = null;
+      this.deathVisuals.length = 0;
+      this.particles.clear();
+    }
     this.spawnLevel();
     this.audio?.playUpgrade?.();
     this.ui.focusGameplay?.();
@@ -585,6 +624,11 @@ export class GameEngine {
     this.cancelAttack();
     this.clearCrownScene();
     this.runStage = victory ? 'quick_victory' : 'quick_failed';
+    const meter = this.quickRun.breaker;
+    if (meter) {
+      meter.finishMs = 1100;
+      meter.record = this.quickProgress.runs > 0 && this.score > this.quickProgress.bestScore;
+    }
     this.state = 'gameover';
     this.quickRun.awaitingChoice = false;
     this.syncQuickPlayTime();
@@ -592,9 +636,9 @@ export class GameEngine {
     this.ui.updateTutorial?.(null);
     this.recordRunResult();
     this.syncMusic({ fadeMs: 520 });
-    if (victory) this.audio?.playClear?.(true);
-    const seconds = Math.floor(this.quickRun.activeMs / 1000);
-    const duration = `${Math.floor(seconds / 60)}分${seconds % 60}秒`;
+    const feedback = this.getResultFeedback(victory);
+    const seconds = feedback.arcade?.seconds ?? Math.floor(this.quickRun.activeMs / 1000);
+    const duration = meter?.rush ? seconds + ' 秒' : `${Math.floor(seconds / 60)}分${seconds % 60}秒`;
     const challenge = this.quickRun.challenge;
     const dailyBest = this.dailyResult?.best;
     const storageNote = this.testModes?.tainted ? '测试局 · 本局成绩与成长不保存' : challenge ? this.dailyResult?.saved
@@ -603,11 +647,15 @@ export class GameEngine {
       : this.quickSaveFailed ? '本机保存失败，本次成绩仅在当前页面保留' : `本机最佳 ${this.quickProgress.bestScore}`;
     const result = victory ? '短局通关' : `短局止步 ${this.quickRun.stage}/4`;
     const label = challenge ? `每日挑战 ${challenge.day} · ${challenge.ruleVersion} · ${result}` : result;
-    this.ui.showGameOver(true, `${label} · 分数 ${this.score} · 游玩 ${duration} · 最大连击 ${this.combo.maxCombo} · ${storageNote}。短局不上公网榜。`, victory ? '漂亮！时间掌握在你手里' : '歇一口气，再来一局', this.getResultFeedback(victory));
+    const score = feedback.arcade ? '' : ` · 分数 ${this.score}`;
+    this.ui.showGameOver(true, `${label}${score} · 游玩 ${duration} · 最大连击 ${this.combo.maxCombo} · ${storageNote}。短局不上公网榜。`,
+      victory ? '漂亮！时间掌握在你手里' : '歇一口气，再来一局', feedback);
   }
 
   getResultFeedback(victory = false) {
-    const choices = (this.quickRun?.choices ?? []).map((id) => QUICK_UPGRADES.find((choice) => choice.id === id)?.title).filter(Boolean);
+    const meter = this.quickRun?.breaker;
+    const choices = (this.quickRun?.choices ?? []).map((id) => meter?.[id]
+      ? PATH_NAMES[id] : QUICK_UPGRADES.find((choice) => choice.id === id)?.title).filter(Boolean);
     const weapon = this.getWeaponDisplay();
     const growth = this.quickRun
       ? choices.length ? `本局成长：${choices.join(' → ')}` : '本局尚未选择强化'
@@ -624,6 +672,13 @@ export class GameEngine {
       keepsake: keepsakes.selected,
       rewardNotice: rewards.length ? `新纪念：${rewards.join('、')} · 仅外观，无属性加成。${keepsakes.saved ? '已存本机，可在菜单佩戴。' : '尚未保存，仅本页有效；可在菜单重试。'}` : '',
       checkpointLevel,
+      arcade: meter && !this.testModes?.tainted ? { casts: meter.casts, hits: meter.hits, victory,
+        rush: reportRush(this.quickRun, victory),
+        build: fusionOf(meter)?.name ?? meter.loadout ?? '回旋双刃', path: choices.join(' → '),
+        guardian: meter.finale?.name ?? this.boss?.name, stage: this.quickRun.stage,
+        seals: [...this.quickProgress.seals], newSeal: meter.newSeal,
+        combo: this.combo.maxCombo, seconds: (meter.rush ? Math.ceil : Math.floor)(this.quickRun.activeMs / 1000),
+        score: this.score, record: meter.record && !this.quickSaveFailed, next: this.quickProgress.runs } : null,
       challenge: this.quickRun?.challenge ? { ...this.quickRun.challenge } : null };
   }
 
@@ -778,19 +833,23 @@ export class GameEngine {
     return true;
   }
 
-  chooseTimeRelic(relicId) {
-    if (!this.timeRelicChoiceOpen || !this.timeRelicDraft.includes(relicId)
-      || this.timeRelicIds.includes(relicId) || this.timeRelicIds.length >= TIME_RELIC_LIMIT) return false;
+  equipTimeRelic(relicId) {
     this.timeRelicIds.push(relicId);
-    this.timeRelicDraft = [];
-    this.timeRelicChoiceOpen = false;
     if (relicId === 'afterglow_cell') {
       this.afterglow.remainingMs = Math.min(AFTERGLOW_BASE_MS + 240, this.afterglow.remainingMs + 240);
     }
+  }
+
+  chooseTimeRelic(relicId) {
+    if (!this.timeRelicChoiceOpen || !this.timeRelicDraft.includes(relicId)
+      || this.timeRelicIds.includes(relicId) || this.timeRelicIds.length >= TIME_RELIC_LIMIT) return false;
+    this.equipTimeRelic(relicId);
+    this.timeRelicDraft = [];
+    this.timeRelicChoiceOpen = false;
     this.ui.showTimeRelicChoice?.(false);
     this.setMessage(`时间遗物已接入：${TIME_RELICS.find((relic) => relic.id === relicId).name}`, 1800);
     if (this.quickRun?.awaitingChoice) {
-      this.ui.showQuickChoice?.(true, QUICK_UPGRADES, this.quickRun.stage);
+      this.showQuickUpgrades();
     } else {
       this.input.releaseAll?.();
       this.ui.focusGameplay?.();
@@ -825,6 +884,7 @@ export class GameEngine {
     }
 
     this.cancelAttack();
+    loadFieldGuide();
     this.armoryOpen = true;
     this.ui.updateArmory?.(this.getArmoryState());
     this.ui.showArmory?.(true);
@@ -845,13 +905,18 @@ export class GameEngine {
     this.campaignCheckpoint = null;
     this.campaignSave = mode === 'normal' && options.campaignSave
       ? { expectedRaw: options.campaignSave.expectedRaw, completed: false, error: null } : null;
+    const roll = mode === 'quick' && !options.dailyChallenge && !options.tutorial && parseRoll(options.roll);
     this.quickRun = mode === 'quick' ? createQuickRun(options.dailyChallenge, {
-      combatPacing: this.quickProgress?.tutorialComplete === true && !options.tutorial
+      formation: roll?.formation ?? this.quickProgress?.runs ?? 0,
+      combatPacing: Boolean(roll) || this.quickProgress?.tutorialComplete === true && !options.tutorial
     }) : null;
+    if (this.quickRun?.combatPacing && !this.testModes.tainted) {
+      this.quickRun.breaker.rush = createRush(roll?.seed ?? Math.floor(this.random() * 1e9));
+    }
     this.playClock?.reset();
     this.dailyResult = null;
     this.resultKeepsakeIds = [];
-    this.tutorial = createTutorial(mode === 'quick' && !this.quickRun.challenge && (options.tutorial || !this.quickProgress?.tutorialComplete));
+    this.tutorial = createTutorial(mode === 'quick' && !roll && !this.quickRun.challenge && (options.tutorial || !this.quickProgress?.tutorialComplete));
     this.level = 1;
     this.score = 0;
     this.worldTimeMs = 0;
@@ -1077,7 +1142,9 @@ export class GameEngine {
     this.updatePlayerPose(deltaMs, movementDistance);
 
     const previousTimeTone = this.timeState?.tone;
+    const rush = this.quickRun?.breaker?.rush;
     this.timeState = this.time.update(deltaMs, {
+      pace: rush?.slow > 0 ? 0.32 : 1,
       movementDistance,
       sprinting: this.input.isAnyDown(['ShiftLeft', 'ShiftRight']),
       actionActive: this.attackTimeActive
@@ -1094,6 +1161,20 @@ export class GameEngine {
     this.recalculateThreat();
 
     const worldDeltaMs = this.timeState.worldDeltaMs;
+    const meter = this.quickRun?.breaker;
+    if (meter && !this.tutorial?.active && !this.testModes?.crown) {
+      const stopped = worldDeltaMs === 0 && !this.input.wantsShoot() && !this.input.isMoving();
+      const cuts = advanceTimebreak(meter, deltaMs, stopped, acted, this.player, this.enemies, this.boss);
+      if (cuts) {
+        this.pushPlayerProjectiles(cuts);
+        if (rush) castRush(this, rush, cuts);
+        if (meter.vitality > 1) this.player.invulnerableMs = Math.max(this.player.invulnerableMs, meter.vitality * 400);
+        fireSparks(this, 'mirror');
+        this.triggerScreenImpact(5, 135, '#67ecfa');
+        this.audio?.playTimebreak?.();
+      }
+      if (worldDeltaMs > 0 && meter.vitality && meter.power) fireSparks(this, 'sun');
+    }
     const perfectDodgeCount = this.perfectDodges - this.lastRelicPerfectDodges;
     this.lastRelicPerfectDodges = this.perfectDodges;
     const relicEvents = advanceTimeRelics(this.timeRelicState, {
@@ -1112,14 +1193,15 @@ export class GameEngine {
     const afterglow = advanceAfterglow(this.afterglow, {
       worldDeltaMs,
       realDeltaMs: deltaMs,
-      hasPlayerProjectiles: this.playerProjectiles.length > 0,
+      hasPlayerProjectiles: this.playerProjectiles.length > 0 || Boolean(rush?.queue.length || rush?.treasure),
       capacityBonusMs: relicEffects.afterglowCapacityBonusMs + this.supplyAfterglowBonusMs,
       rechargeMultiplier: relicEffects.afterglowRechargeMultiplier
     });
     this.afterglowCapacityMs = afterglow.capacityMs;
     this.afterglowActive = afterglow.afterglowActive;
     this.handleTimeRelicEvents(relicEvents);
-    const playerProjectileDeltaMs = afterglow.projectileDeltaMs;
+    const playerProjectileDeltaMs = rush?.slow && worldDeltaMs > 0 ? deltaMs : afterglow.projectileDeltaMs;
+    if (rush) tickRush(this, rush, deltaMs, worldDeltaMs, playerProjectileDeltaMs);
     if (this.testModes?.crown) this.crownSystem.update(playerProjectileDeltaMs, {
       player: this.player, targets: this.getCombatTargets(), projectiles: this.playerProjectiles,
       onCue: (kind, index) => this.crownAssets?.play?.(this.audio, kind, index)
@@ -1155,6 +1237,7 @@ export class GameEngine {
       onCurseExpire: (enemy) => this.handleCurseExpire(enemy)
     });
     this.cleanupDefeatedByStatus();
+    const oldPhase = this.boss?.phase;
     updateBossBehavior({
       boss: this.boss,
       enemies: this.enemies,
@@ -1170,6 +1253,10 @@ export class GameEngine {
       onStatusTick: (boss, kind) => this.handleStatusTick(boss, kind),
       onCurseExpire: (boss) => this.handleCurseExpire(boss)
     });
+    if (this.boss?.trial != null && oldPhase === 1 && this.boss.phase === 2 && this.boss.health > 0) {
+      this.audio?.playAccent?.('awaken', 800, [185, 330, 247][this.boss.trial], 0.48, 0.08);
+      this.particles.shatter(this.boss.x + 36, this.boss.y + 36, this.boss.color, 20);
+    }
     if (this.boss?.health <= 0) {
       this.defeatBoss();
     }
@@ -1252,7 +1339,10 @@ export class GameEngine {
       this.particles.text(target.x, target.y, `-${Math.round(event.damage)}`, '#72f1d0');
       if (target.health > 0) continue;
       if (target === this.boss) this.defeatBoss();
-      else this.defeatEnemy(target);
+      else {
+        this.enemies.splice(this.enemies.indexOf(target), 1);
+        this.defeatEnemy(target);
+      }
     }
   }
 
@@ -1446,7 +1536,7 @@ export class GameEngine {
 
     if (command.pressed && this.activeWeaponId === 'basic_knife' && requestBladeRecall(this.playerProjectiles) > 0) {
       this.audio?.playWeaponSpecial?.('basic_knife');
-      this.particles.text(this.player.x, this.player.y - 24, '回旋召回 · 返程强化', '#9cf7ff');
+      bladeNotice(this, this.player.x, this.player.y - 24, '回旋召回 · 返程强化', '#9cf7ff');
     }
 
     this.player.pose = 'shoot';
@@ -1522,6 +1612,8 @@ export class GameEngine {
         // does not grant the combat knife's stacking damage bonus.
         projectile.parriesProjectiles = true;
         projectile.parryDamageCap = 0;
+        if (this.quickRun.breaker) empowerBlade(this.quickRun.breaker, projectile);
+        if (projectile.flare && projectile.chainJumps) fireSparks(this, 'twin');
       }
       this.pushPlayerProjectiles([projectile]);
     }
@@ -1942,7 +2034,14 @@ export class GameEngine {
     }
     this.syncMusic({ fadeMs: this.boss ? 460 : 680 });
     if (this.boss) this.audio?.playBossEnter?.();
-    if (this.quickRun) this.setMessage(getQuickStageProgress(this.quickRun).hint, 2600);
+    if (this.quickRun) this.setMessage(this.quickRun.breaker
+      ? '集满五格，松手停时，再行动释放裂时斩。'
+      : getQuickStageProgress(this.quickRun).hint, 2600);
+    if (this.quickRun?.breaker && this.quickRun.pack === 0) {
+      const fusion = fusionOf(this.quickRun.breaker);
+      if (fusion) this.setMessage(fusion.name + '　' + fusion.detail, 2600);
+    }
+    if (this.quickRun?.breaker?.rush) enterRushRoom(this, this.quickRun.breaker.rush);
 
     if (this.level === 1) {
       this.dropGem(210, this.player.y + 2, 'weapon', { weaponId: this.activeWeaponId });
@@ -1953,6 +2052,7 @@ export class GameEngine {
 
   handleCollisions() {
     this.handlePlayerProjectiles();
+    if (this.quickRun?.breaker?.finale) return;
     this.handleEnemyDamage();
     this.handleGemCollection();
   }
@@ -2048,10 +2148,14 @@ export class GameEngine {
       }
     });
     if (parry.parriedCount > 0) {
+      const rush = this.quickRun?.breaker?.rush;
+      if (rush) rush.parries += parry.parriedCount;
+      fireSparks(this, 'mirror');
+      this.chargeTimebreak(parry.parriedCount);
       const x = this.player.x + this.player.width / 2;
       const y = this.player.y + this.player.height / 2;
       this.particles?.shockwave?.(x, y, '#f7fbff', { radius: 72, lifeMs: 220, width: 3 });
-      this.particles?.text?.(x, y - 22, `折射反击 x${parry.parriedCount}`, '#fff2a8');
+      bladeNotice(this, x, y - 22, `折射反击 x${parry.parriedCount}`, '#fff2a8');
       this.audio?.playWeaponSpecial?.('combat_knife');
       this.triggerScreenImpact?.(3, 100, '#f7fbff');
     }
@@ -2065,11 +2169,21 @@ export class GameEngine {
       onBossDefeated: () => this.defeatBoss(),
       onDamageText: (target, damage, projectile) => {
         setHostileVisualState(target, 'hurt');
+        if (projectile?.timebreak) return;
         (this.combatFeedback ??= new CombatFeedback()).damageText(this.particles, target, damage, projectile);
       },
       onImpactEffect: (effect) => this.renderImpactEffect(effect),
       onHostileAttachmentDestroyed: (entity) => this.hostileAttackDirector.onEntityRemoved(entity),
       onWeaponHit: ({ projectile, target, damage }) => {
+        const meter = this.quickRun?.breaker;
+        if (meter && target === this.boss && target.shieldActive && (projectile.timebreak || projectile.countered)) {
+          target.shieldActive = false;
+          this.particles.shatter(target.x + target.width / 2, target.y + target.height / 2, '#ffd574', 18);
+          this.particles.text(target.x, target.y - 16, '破盾', '#ffe697');
+        }
+        if (meter && !projectile.timebreak && !projectile.spark && target === this.boss && ++meter.bossHits % 2 === 0) {
+          this.chargeTimebreak();
+        }
         if (projectile.cooldownRefundMs) {
           this.nullstormHitStreak = (this.nullstormHitStreak ?? 0) + 1;
           if (this.nullstormHitStreak >= 3) {
@@ -2111,6 +2225,14 @@ export class GameEngine {
     const target = effect.target;
     if (!target) {
       return;
+    }
+    // Show a single wheel at the actual blast origin, even against a lone boss.
+    if (effect.projectile?.flare) {
+      if (effect.kind === 'blast') return;
+      if (effect.kind === 'weapon_hit') this.weaponEffects.emit({
+        kind: 'flare', x: target.x + target.width / 2, y: target.y + target.height / 2,
+        radius: effect.projectile.blastRadius, timeDomain: 'real', lifeMs: 280
+      });
     }
     const strike = (this.combatFeedback ??= new CombatFeedback()).impact(effect, this.weaponEffects,
       this.fireClockMs ?? 0);
@@ -2164,7 +2286,7 @@ export class GameEngine {
     } : {
       weapon_hit: { color: effect.projectile?.color ?? '#f7fbff', count: 3, radius: 16 },
       slow: { color: '#b56cff', count: 3, radius: 30 },
-      chain: { color: '#ffd95a', count: 4, radius: 44 },
+      chain: { color: this.quickRun?.breaker ? '#bb86ff' : '#ffd95a', count: 4, radius: 44 },
       lightning_mark: { color: '#fff2a8', count: 5, radius: 52 },
       pull: { color: '#f7fbff', count: 4, radius: 52 },
       blast: { color: '#f05c8a', count: 5, radius: 64 },
@@ -2262,6 +2384,7 @@ export class GameEngine {
       nowMs: this.worldTimeMs,
       onHostileRemoved: (entity) => this.hostileAttackDirector.onEntityRemoved(entity),
       onDamage: (_player, damageOutcome, source) => {
+        if (this.quickRun?.breaker) this.quickRun.breaker.hits++;
         const x = this.player.x + this.player.width / 2;
         const y = this.player.y + this.player.height / 2;
         this.particles.burst(x, y, '#ff3d5a', 16);
@@ -2276,16 +2399,19 @@ export class GameEngine {
         }
       },
       onShielded: () => {
+        fireSparks(this, 'mirror');
         this.particles.burst(this.player.x, this.player.y, '#5ee7ff', 18);
         this.setMessage('护盾抵消伤害。', 1200);
         this.audio?.playShieldHit?.();
       },
       onPerfectDodge: ({ player, projectile }) => {
+        perfectRush(this.quickRun?.breaker?.rush);
+        this.chargeTimebreak(SHARDS);
         this.perfectDodges += 1;
         const x = player.x + player.width / 2;
         const y = player.y + player.height / 2;
         this.particles.burst(x, y, '#f7fbff', 18, { size: 2, lifeMs: 360 });
-        this.particles.text(projectile.x, projectile.y, '完美闪避', '#f7fbff');
+        if (!this.quickRun?.breaker) this.particles.text(projectile.x, projectile.y, '完美闪避', '#f7fbff');
         this.setMessage('完美闪避：反杀窗口开启，下一轮刀光更狠。', 1100);
         this.audio?.playPerfectDodge?.();
       },
@@ -2367,7 +2493,19 @@ export class GameEngine {
     }
   }
 
+  chargeTimebreak(count) {
+    if (gainShards(this.quickRun?.breaker, count)) this.audio?.playAccent?.('rift:ready', 300, 1250, 0.14, 0.045);
+  }
+
+  showQuickUpgrades() {
+    const run = this.quickRun;
+    this.ui.showQuickChoice?.(true, shortRunOptions(QUICK_UPGRADES, run.breaker, run.bonuses), run.stage);
+  }
+
   defeatEnemy(enemy, projectile = null) {
+    if (this.quickRun?.breaker?.rush) rushKill(this, this.quickRun.breaker.rush, enemy, projectile);
+    if (!projectile?.timebreak) this.chargeTimebreak();
+    else this.score += 15;
     this.hostileAttackDirector?.onSourceDefeated?.({
       source: enemy,
       projectiles: this.enemyProjectiles,
@@ -2402,7 +2540,9 @@ export class GameEngine {
 
     const comboReward = this.combo.recordKill(this.worldTimeMs);
     this.recordBuildHighlight(enemy, projectile);
-    if (comboReward) {
+    if (comboReward && this.quickRun?.breaker) {
+      this.score += this.combo.count;
+    } else if (comboReward) {
       this.addGems(comboReward);
       this.particles.text(enemy.x, enemy.y - 12, `${this.combo.count}连击奖励`, '#ffffff');
     }
@@ -2503,6 +2643,10 @@ export class GameEngine {
 
   defeatBoss() {
     const boss = this.boss;
+    if (this.quickRun?.breaker) {
+      this.quickRun.breaker.finale = { x: boss.x + boss.width / 2, y: boss.y + boss.height / 2,
+        name: boss.name, color: boss.color, seal: QUICK_GUARDIANS[boss.trial]?.visualId };
+    }
     this.hostileAttackDirector?.onSourceDefeated?.({
       source: boss,
       projectiles: this.enemyProjectiles,
@@ -2531,6 +2675,7 @@ export class GameEngine {
       this.pendingTimeRelicReward = true;
     }
     this.boss = null;
+    if (boss.trial != null) return this.setMessage(`${boss.name} 已击败`, 3600);
     this.setMessage(boss.hiddenTrial
       ? `${boss.name}：这一次，下一步不再由镜像决定。`
       : `${boss.name}：${getBossDeathLine(this.level, boss.name)}`, 3600);
@@ -2777,9 +2922,14 @@ export class GameEngine {
         this.audio?.playClear?.(false);
         if (this.quickRun.stage === 1 && !this.quickRun.relicRewarded) {
           this.quickRun.relicRewarded = true;
-          this.openTimeRelicDraft();
+          if (this.quickRun.combatPacing) {
+            const rush = this.quickRun.breaker?.rush;
+            this.quickRun.bonuses = createTimeRelicDraft(this.timeRelicIds, rush ? rollRandom(rush, 1, 'relic') : this.random)
+              .map(id => TIME_RELICS.find(relic => relic.id === id));
+            this.showQuickUpgrades();
+          } else this.openTimeRelicDraft();
         } else {
-          this.ui.showQuickChoice?.(true, QUICK_UPGRADES, this.quickRun.stage);
+          this.showQuickUpgrades();
         }
       }
       return;
@@ -3546,7 +3696,15 @@ export class GameEngine {
       }
       this.quickProgress.bestScore = Math.max(this.quickProgress.bestScore, this.score);
       this.quickProgress.runs += 1;
-      if (this.runStage === 'quick_victory') this.quickProgress.completions += 1;
+      if (this.runStage === 'quick_victory') {
+        this.quickProgress.completions += 1;
+        const meter = this.quickRun.breaker;
+        const seal = meter?.finale?.seal;
+        if (seal && !this.quickProgress.seals.includes(seal)) {
+          this.quickProgress.seals.push(seal);
+          meter.newSeal = true;
+        }
+      }
       this.saveQuickProgress();
       this.refreshKeepsakes(undefined, true);
       return { mode: 'quick', score: this.score, outcome: this.runStage };
@@ -3844,6 +4002,7 @@ export class GameEngine {
       state: this.state,
       runStage: this.runStage,
       quickRun: this.quickRun ? { stage: this.quickRun.stage, totalStages: 4, score: this.score,
+        breaker: this.tutorial?.active || this.testModes?.crown ? null : timebreakView(this.quickRun.breaker),
         challenge: this.quickRun.challenge ? { ...this.quickRun.challenge } : null, ...getQuickStageProgress(this.quickRun) } : null,
       leaderboardRunStatus: this.quickRun ? null : this.leaderboardRunStatus,
       leaderboardResult: this.leaderboardResult ? {

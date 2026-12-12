@@ -223,6 +223,13 @@ export class AudioFeedback {
     return this.playAccent('counter:release', 220, 960, 0.12, 0.045);
   }
 
+  playTimebreak() {
+    this.assetPlayer?.duckMusic?.(0.3, 380);
+    this.playAccent('rift:bass', 180, 92, 0.24, 0.075);
+    this.playAccent('rift:glass', 180, 1470, 0.17, 0.025);
+    this.playCounterRelease();
+  }
+
   playTimeTransition(tone) {
     if (tone !== 'frozen' && tone !== 'flowing') return false;
     return this.playAccent('time:transition', 180, tone === 'frozen' ? 620 : 260, 0.09, 0.04);

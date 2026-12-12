@@ -184,9 +184,9 @@ test('quick victory uses a calm completion track rather than defeat music', () =
 test('corrupt local short-run counters are ignored without touching campaign storage', () => {
   const progress = readQuickProgress({ getItem(key) {
     assert.equal(key, QUICK_PROGRESS_KEY);
-    return '{"bestScore":-50,"runs":1e99,"completions":"8","tutorialComplete":"true"}';
+    return '{"bestScore":-50,"runs":1e99,"completions":"8","tutorialComplete":"true","seals":["bad",3]}';
   } });
-  assert.deepEqual(progress, { bestScore: 0, runs: 0, completions: 0, tutorialComplete: false });
+  assert.deepEqual(progress, { bestScore: 0, runs: 0, completions: 0, tutorialComplete: false, seals: [] });
 });
 
 for (const initialSeed of [1299, 42, 2026]) test(`an actual input-driven quick playthrough reaches the Boss result without forced kills (seed ${initialSeed})`, (t) => {

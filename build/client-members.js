@@ -1,0 +1,120 @@
+// Only internal client methods and transient drawing/input state. Keep API, storage, DOM,
+// packed attack data and scripted browser controls on their original names.
+const members = `
+  setMusic setMusicEnabled setMusicPaused playShot playWeaponImpact playWeaponSpecial
+  playChargeThreshold playBurstLayer playImpact playHostileCue playHighlight playReveal playClear
+  playUpgradeReady playUpgrade playForgeReady playForge playEvolve playDenied playShieldHit
+  playPlayerHit playPerfectDodge playBossEnter playEnemyKill playCounterRelease playTimebreak
+  playTimeTransition playAccent playEvent playAsset playCue ensureManifest fetchResource ensureCue
+  isCueNeeded discardObsoleteMusicLoads pumpCueQueue duckMusic syncMusic applyMusicLevel fadeOutMusic
+  getMusicTargetGain rampMusicGain createMixGraph damageText syncPreference markFirstInput rateLimited
+  queueFlush excludeTestVisit advanceProjectile syncTestModes reloadNormalProgress
+  saveProfilePreference syncQuickPlayTime previewBuildShare startImportedBuild applyImportedBuild
+  refreshCampaignSave retryCampaignSave activateAudio resumeCampaignCheckpoint getDailyBest
+  updateTutorial refreshKeepsakes selectKeepsake openTimeRelicDraft equipTimeRelic closeArmory
+  openArmory resetRun createPlayer handleGlobalInput getHostileTimeState handleTimeRelicEvents
+  applyTimeRelicBlast updateTimers getMobileControlState updatePlayerPose recalculateThreat
+  getResonanceModifiers processAttackInput handleAttackCommand cancelAttack releaseAttack
+  handleStatusTick handleCurseExpire emitCorrosiveMist useWeaponSkill fireFinalCrown clearCrownScene
+  applyPlayerProjectileUpgrades applyCounterWindow handleCollisions handleSceneAnchor
+  handleSupplyAltars handleSingularityAbsorption handlePlayerProjectiles flushWeaponTriggers
+  triggerScreenImpact updateScreenImpact queuePlayerDeathVisual handleGemCollection chargeTimebreak
+  showQuickUpgrades defeatEnemy recordBuildHighlight getBuildHighlightCandidate defeatBoss dropGem
+  addGems getPersistentProfile persistCollectionProfile queueWeaponReveal recordRelicSignal
+  getWeaponGemDropId getLevelMessage unlockMemoryFragment completeCampaign advanceHiddenTrial
+  completeHiddenTrial finishFinale grantPermanentReward getFinaleView performWeaponMastery
+  refreshUpgradeOptions syncActiveWeaponProgression syncPlayerProgression getUpgradeSuccessFeedback
+  getNearestTarget cleanupDefeatedByStatus getTheme getChapter getWeaponDisplay getUpgradeReadiness
+  getArmoryState recordRunResult retryLocalResultSave confirmLeaderboardSubmission
+  retryLeaderboardSubmission beginLeaderboardRun submitLeaderboardEntry setLeaderboardBoard
+  getLeaderboardSelection setLeaderboardSelection getLocalBoardEntries showLocalLeaderboard
+  getRunPersonalBest getLongTermState investWeaponResonance getLeaderboardEntries getSavedLeaderboard
+  getLeaderboardBuildLabel observePlayerStop safeUpdateSource updateSource finishCast recordSourceHit
+  onEntityRemoved onSourceDefeated drawEdgeIndicator isAnyDown setAssistedFire
+  consumeAttackCancellation releaseAll cancelAll wantsShoot endFrame syncState updateJoystick
+  resetJoystick setVisible syncInert focusInside drawScreenImpact drawBackground drawFocusField
+  drawPlayer drawTelegraphs drawProjectiles drawPlayerProjectile drawEnemyProjectile
+  drawHostileEdgeIndicators drawEnemies drawBoss drawDeathVisuals drawSceneAnchor drawGems
+  drawWeaponGemLabel drawParticles cancelActivation beginRun cacheRefs showMenu pauseMenuMedia
+  showStartConsolePanel focusGameplay showTestConsole updateTestConsole updateCampaignSave showGameOver
+  updateKeepsakes updateExperience showQuickChoice showTimeRelicChoice updateQuickBest showFinale
+  updateMusicEnabled updateVisualSettings updateDailyChallenge resetDailyShare shareDailyChallenge
+  updateControlSettings showUpgrade updateUpgradeReadiness showArmory requestStart getPlayerName
+  updateStartGate updateStartLeaderboard updateLongTermChallenges copyBuildCode setUpgradeFeedback
+  showDiagnostics updateResultSave updateLootReveal updateUpgradeOptions selectUpgradeSection
+  renderUpgradeOptions requestUpgrade confirmWeaponMastery updateMarkup updateArmory updateDiagnostics
+  removeWhere incrementTarget getTarget setTarget incrementAttackTarget makeEvent lastAt contextFactory
+  lastPlayedAt fetchFn activeVoices loadPromise manifestRetryAt cueRetryAt cueQueue activeLoads
+  musicPaused imageFactory warningSink lastHits damageNumbers dailySaveFailed visualSettingsSaveFailed
+  controlSettingsSaveFailed nowMonotonic playClock pageVisible frameTimestamp lastForgeReady
+  emitWeaponReleaseEffect nullstormHitStreak armoryStateCache armoryStateCacheAt resultSequence
+  nextCastId nextEntityId loggedProfileErrors detachedCasts waitingFullScreenBoss
+  yieldAfterBossFullScreen majorAttackPauseMs tagEvents groundAtlas orientationTarget canCaptureKey
+  virtualKeys pressedThisFrame releasedThisFrame shootPointers mouseDown virtualMovement
+  assistedFireDown assistedFireCancelled attackCancelled boundHandlers visibilityHandler
+  orientationHandler joystickPointerId buttonPointers maxParticles particleCursor warningOverlayLayout
+  playerWeaponAtlas backgroundGradients focusGradient reducedEffects weaponArt lootArt
+  dismissedLootKeys visibleLootKey modalFocus modalDismiss markupCache dailyShareSequence
+  buildCodeCopySequence resultFormId publicNameDraft previewedBuildCode upgradeSection upgradeView
+  pendingMastery upgradeAttempt testCodeComposing experienceView textElements modeObserver maxEffects
+  targetMarks attackMarks lastHostileAttackOrdinal lastRelicPerfectDodges
+  lastMovementDistance dodgeMovementWindow dodgeMovementDistance lastScreenImpactAt
+  leaderboardLoadSequence resultKeepsakeIds combatFeedback trailVisual beamThickness beamLifeMs
+  targetOnly beamTargets beamOrigins sourceSnapshot visualOffsetX visualOffsetY trailMaxSegments
+  warningOcclusions projectileDeltaMs orbitLifeMs targetPoint chargeRatio
+  axisGeometry homingStepRemainingMs homingStepAngularVelocity phaseTransitionMs
+  messagePriorityMs firstUsePatternIds nextLevelDelayMs lockedTargets deathVisuals
+  splitChildrenPending hostileSpeedBuffMs wallGapCenter liveTags attackTimeActive
+  curseSourceWeaponId toxicDripCooldownMs zoneAttachmentHitLedger parriedProjectileCount
+  initialRawSnapshot trackedRawSnapshot reservedChildSlots familyMemorySampleMs lastFrozenPosition
+  remainingMs projectileSpeed screenImpact campaignSave leaderboardMeta pendingLeaderboardSubmission
+  sharedLeaderboard campaignCheckpoint leaderboardSource savedCampaign summonFireCooldownMs
+  pendingActionTimeMs presentationMode roomTransitionMs homingStrength
+  leaderboardRun armoryOpen countered lifeRatio quickSaveFailed spearTracks
+  lastWorldDeltaMs leaderboardBoard branchColor branchName pullStrength pendingTimeRelicReward
+  shootCooldownMs curseMs homingRange evolutions timeRelicState runRecorded evolutionState
+  masteryState farDamageMultiplier importedBuildActive evolutionPath windupMs pullRadius
+  summonedBoltSlowMs diagnosticsVisible refreshLeaderboard forgeQuote intensity
+  dailyResult moveMsPerPixel summonOrbitRadius returnDamageMultiplier trackingTarget cooldownRefundMs
+  shockwave ecosystemRole windowMs chainRadius stopHistory sceneAnchor dualWieldMs
+  previousEnd summonedBoltReturns crownOriginalWeapon attackHeatMs supplyChoice
+  burstOffsetsMs previousPlayer availableCodes firstGuide hitReaction lastActionPulseMs quickFodder
+  saveQuickProgress summonedBoltSpeed skillCooldownReductionMs stillnessGraceMs executeThreshold
+  baseAttackDamage previousWeaponId lastKillAt stationaryMs unlockHint beamLength forgeReady
+  parriedCount loadCrownAssets openTestConsole lastRenderedZonePulse farDamageStart finishMs
+  summonAngle titleMs stillMs finisherDamageScale dotMs streak lastFireAt afterglowRestoreMs
+  bonuses roomWave familyTelegraphs sprintScale maxPressure lootReveals secondaryWeapon
+  dualWieldActive checkpointLevel crowned shatter afterglowRechargeMultiplier readyMs zonePulseLimit
+  lockMs riftPullRadius artLabel totalPacks sourceHint submitTestCode crownEquipped importedBuild
+  afterglowCapacityBonusMs relicRewarded walkScale lastScale wallIndex loadout dueAtMs shotBaseline
+  poseMs artKey currentValue enemyHealthMultiplier enemyDamageMultiplier frozenMs baseType
+  replaceLock surge returnLabel stopClip masteryName resumeSavedCampaign telegraphs timeDomain
+  riftSlowMultiplier starLifeMs lastImpact trialStage skillReady retryLevel confirmReplacement
+  floater baseActionPulseMs parries replaceCheckpoint newSeal exportDiagnostics getBuildShareCode
+  fieldDamageScale moveFrame expectedHitCount riftPullStrength canInvest captureHighlight
+  levelDrop upgradeReadiness bulletSizeBonus actionsReleased mechanic mirrorAt
+  retryKeepsakes pickupPreview isFinalMeteor evolutionName includeArmory armoryCacheMs
+  unlockedCount finisherType cannonDamage draftCharges currentLevel maxSegments renderLayer
+  dangerAlpha movePenalty buttonLabel driftSpeed riftSlowMs starDamage testOrigin arcade
+  recordKill levelLabel lootReveal triggered maxShards canSubmit laneY sunAt bossHits
+  originX originY advice fusion killBloom expiredReason familyMechanic summonCooldownMs
+  persistentType attackCadenceScale pierceLeft structureShift safeRadians hostileSpeedBuff
+  zonePulseCount consumeOnHit hitCooldownMs reservationCost attackCadenceMs enemyColor
+  returnPhase maxLifeMs visualScale familyAccent thresholdIndex godFeedbackMs hitIntervalMs
+  terminalEvent familySecondary sourceDamage behaviorType ambientCount healCooldownMs startedByPress
+  expireNotified arenaInfluence ambientOffsetY ambientOffsetX motionPhase backgroundA backgroundB
+  storedShots actionTargets hasHostileAttackProfile hiddenProjectile attackSource nextPlayerHitMs
+  deferRemovalOnDeplete shieldDamageReduction rawSnapshot parryDamageCap hitTimes recalling
+  routedTargets parriesProjectiles autoReleaseDelayMs capacityMs scanOffset familyMemory splitDone
+  allocateEntityId rings startRadius parryBaseDamage lastZonePulseAt environmentRule enemyAggression
+  releaseAtMs nextSceneLevel resizeObserver hitAllTargets isFinalReleaseProjectile zoneNodeIndex
+  splitChildren perfectDodged onCurseExpire shortName bounced onStatusTick absorbRadius
+  shouldUpdate sourceHeight releaseIndex projectileDamageScale trailTag timeWarp awakenAt
+  sourceWidth returnDamageApplied plannedEntityCount startAgeMs fullCharge godMode hostileEntityCap
+  targetResolution parryable parryDamageBonus arcRadius arcHeight bossArena splitGeneration
+  baseCooldownMs wallAgeAtSpawn bossDeathLines arcWidth activeTimeRule pulseIntensity stagePatterns
+  targetEntity plannedCount shotOriginX shotOriginY familyCycle stackOffset maxChargeMs
+  baseDamage startLine trailType baseSize hostLost anchored onCue lesson
+`.trim().split(/\s+/);
+
+export const clientMembers = new RegExp('^(?:' + members.join('|') + ')$');
