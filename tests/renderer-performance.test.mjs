@@ -289,9 +289,21 @@ test('renderer hostile integration treats missing snapshot arrays as empty colle
     ['enemies', []],
     ['deaths', []],
     ['projectiles', []],
-    ['particles', [], [], []],
+    ['particles', [], [], [], false],
     ['edges', []]
   ]);
+});
+
+test('only text under the short-run guardian bar is repositioned, without moving the effect', () => {
+  const calls = [];
+  const renderer = Object.create(Renderer.prototype);
+  renderer.ctx = { fillText(value, x, y) { calls.push([value, x, y]); } };
+  const label = { x: 415, y: 27, value: '折射反击', lifeMs: 420, maxLifeMs: 900 };
+  renderer.drawParticles([], [label, { ...label, x: 52 }, { ...label, y: 300 }], [], true);
+  renderer.drawParticles([], [label]);
+  assert.deepEqual(calls.filter((_, i) => i % 2 === 1).map(c => c.slice(1)),
+    [[415, 66], [52, 27], [415, 300], [415, 27]]);
+  assert.equal(label.y, 27);
 });
 
 test('renderer draws hostile edge indicators after enemy and boss world entities', () => {

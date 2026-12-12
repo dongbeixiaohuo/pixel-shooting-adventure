@@ -11,19 +11,27 @@ export function drawGroundSurface(ctx, atlas, active, visualKind) {
       : /axis|gravity|pull/.test(visualKind) ? 2 : 3;
   let patterns = patternCache.get(atlas);
   if (!patterns) patternCache.set(atlas, patterns = []);
-  if (!patterns[column]) {
-    const tile = ctx.canvas?.ownerDocument?.createElement('canvas');
-    if (!tile) return;
-    tile.width = tile.height = TILE;
-    tile.getContext('2d').drawImage(atlas, column * TILE, 0, TILE, TILE, 0, 0, TILE, TILE);
-    patterns[column] = ctx.createPattern(tile, 'repeat');
-  }
-  if (!patterns[column]) return;
+  if (patterns[column] === null) return;
   ctx.save();
-  ctx.fillStyle = patterns[column];
-  ctx.globalAlpha = active ? 0.87 : 0.48;
-  ctx.fill('evenodd');
-  ctx.restore();
+  try {
+    if (!patterns[column]) {
+      const tile = ctx.canvas?.ownerDocument?.createElement('canvas');
+      if (!tile) return;
+      tile.width = tile.height = TILE;
+      // Only the tiny, long-lived pattern source needs a CPU copy. Keep the arena accelerated.
+      tile.getContext('2d', { willReadFrequently: true }).drawImage(atlas, column * TILE, 0, TILE, TILE, 0, 0, TILE, TILE);
+      patterns[column] = ctx.createPattern(tile, 'repeat');
+    }
+    if (!patterns[column]) return;
+    ctx.fillStyle = patterns[column];
+    ctx.globalAlpha = active ? 0.87 : 0.48;
+    ctx.fill('evenodd');
+  } catch {
+    // A lost texture must not interrupt the outline or leak a save into the actor layer.
+    patterns[column] = null;
+  } finally {
+    ctx.restore();
+  }
 }
 
 export function drawGroundLine(ctx, shape, atlas, visualKind, active, progress = 1, reducedEffects) {

@@ -234,11 +234,11 @@ test('a late build-code clipboard result cannot overwrite a newer leaderboard st
 
 function createHudFixture(t) {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  const refs = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map((match) => [match[1], fakeElement()]));
+  const refs = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map((match) => [match[1], fakeElement({ id: match[1] })]));
   const previous = globalThis.document;
   globalThis.document = {
     activeElement: null,
-    getElementById: (id) => refs.get(id) ?? null,
+    querySelectorAll: () => refs.values(), getElementById: (id) => refs.get(id) ?? null,
     addEventListener() {}
   };
   t.after(() => { globalThis.document = previous; });

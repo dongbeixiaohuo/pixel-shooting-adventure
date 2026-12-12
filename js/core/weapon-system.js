@@ -1,120 +1,94 @@
 import { clamp, normalize, rotate } from './math.js';
 import { ATTACK_SIGNATURE_ORDER, getWeaponEffectProfile } from './weapon-effect-profiles.js';
+import { guideText } from './field-guide.js';
 
-function weapon(id, name, rarity, branchName, branchColor, unlockHint, lore,
+function weapon(id, name, rarity, branchName, branchColor,
   baseDamage, baseCooldownMs, baseProjectileSpeed, baseSize, color, catalyst, evolutions, options = {}) {
   return {
-    id, name, rarity, branchName, branchColor, unlockHint, lore,
+    id, name, rarity, branchName, branchColor,
+    get unlockHint() { return guideText(id)?.[0] ?? '图鉴资料暂未载入'; },
+    get lore() { return guideText(id)?.[1] ?? this.unlockHint; },
     baseDamage, baseCooldownMs, baseProjectileSpeed, baseSize, color, ...options, catalyst,
-    evolutions: evolutions.map(([id, name, path, color, summary]) => ({ id, name, path, color, summary }))
+    evolutions: evolutions.map(([id, name, path, color]) =>
+      ({ id, name, path, color, get summary() { return guideText(id) ?? name; } }))
   };
 }
 
 export const WEAPONS = Object.fromEntries([
   weapon('basic_knife', '回旋双刃', 'common', '生命系', '#5ee7ff',
-    '初始武器。重复武器棱核会转化为奥术晶核。',
-    '按住稳定连射；再次点按召回空中刃，返程伤害提高并能再次命中。',
     5, 200, 800, 4, '#f7d84a', 'attack_core', [
-      ['wind_blade_array', '绿焰刀阵', 'tempo', '#96fff0', '高射速刀阵，适合持续压制。'],
-      ['vital_razor_bloom', '生息刃花', 'burst', '#7dff9b', '击杀后扩散刃花，适合连击清屏。']
+      ['wind_blade_array', '绿焰刀阵', 'tempo', '#96fff0'],
+      ['vital_razor_bloom', '生息刃花', 'burst', '#7dff9b']
     ]),
   weapon('combat_knife', '棱镜战斗刃', 'uncommon', '奥术系', '#ffcd54',
-    '精英或第 5 关 Boss 有概率掉落。',
-    '前方弧斩会切碎敌弹；每折射一枚弹体，本次近战伤害都会提高。',
     7.68, 180, 1000, 5, '#d9e2f1', 'speed_core', [
-      ['silver_tempest', '棱镜风暴', 'tempo', '#f3f7ff', '双重宽弧高速清弹，覆盖更广但单刃威力降低。'],
-      ['mirror_executioner', '镜刑刃', 'crit', '#ffd95a', '弧面收窄，每枚折射敌弹提供更高处决增幅。']
+      ['silver_tempest', '棱镜风暴', 'tempo', '#f3f7ff'],
+      ['mirror_executioner', '镜刑刃', 'crit', '#ffd95a']
     ]),
   weapon('pierce_lance', '炎阳断刃', 'rare', '炎阳系', '#ff8a5c',
-    '第 10 关 Boss 或炎阳主题精英掉落。',
-    '把热量压进一条线，专门撕开盾卫和高血量目标。',
     12, 320, 900, 5, '#ff8a5c', 'precision_core', [
-      ['void_lance', '裂空长枪', 'pierce', '#ff5caa', '穿透层数提升，适合直线清场。'],
-      ['sunfall_javelin', '坠日标枪', 'burst', '#ffb84a', '首个命中目标爆裂，适合破盾。']
+      ['void_lance', '裂空长枪', 'pierce', '#ff5caa'],
+      ['sunfall_javelin', '坠日标枪', 'burst', '#ffb84a']
     ], { pierce: 3 }),
   weapon('orbit_blade', '回声轮刃', 'rare', '回声系', '#8d7cff',
-    '回声复制体、时间扭曲者和第 15 关 Boss 概率掉落。',
-    '投出后回旋归来，适合边退边把敌人拉进同一条轨迹。',
     13.91, 420, 500, 7, '#67ff7a', 'magnet_core', [
-      ['permanent_orbit', '永续回声环', 'control', '#42ffac', '回旋时间更长，适合区域封锁。'],
-      ['echo_saw_crown', '回声锯冠', 'pierce', '#b56cff', '回程造成更高伤害，适合贴边反杀。']
+      ['permanent_orbit', '永续回声环', 'control', '#42ffac'],
+      ['echo_saw_crown', '回声锯冠', 'pierce', '#b56cff']
     ], { returns: true }),
   weapon('scatter_fang', '裂齿散射枪', 'uncommon', '裂齿系', '#ff6f5c',
-    '普通敌群和连击奖励中低概率掉落。',
-    '用宽角度弹幕换取贴脸爆发，清理小怪时反馈最直接。',
     4.6, 260, 760, 4, '#ff6f5c', 'attack_core', [
-      ['bloodspark_fan', '血火扇面', 'burst', '#ff3d5a', '提高散射数量，适合近距清屏。'],
-      ['shatter_maw', '碎星颚', 'crit', '#ffd166', '命中低血量敌人时造成处决。']
+      ['bloodspark_fan', '血火扇面', 'burst', '#ff3d5a'],
+      ['shatter_maw', '碎星颚', 'crit', '#ffd166']
     ], { pattern: 'wide_spread' }),
   weapon('pulse_rifle', '脉冲步枪', 'rare', '脉冲系', '#49a7ff',
-    '狙击手、时间扭曲者或第 10 关后精英掉落。',
-    '稳定高速的中距离武器，适合在移动窗口中精确收割。',
     9, 176, 1120, 4, '#49a7ff', 'precision_core', [
-      ['phase_rifle', '相位步枪', 'tempo', '#5ee7ff', '降低射击行动成本，适合高速循环。'],
-      ['deadeye_pulse', '死眼脉冲', 'crit', '#f7fbff', '远距命中提升伤害，适合点杀精英。']
+      ['phase_rifle', '相位步枪', 'tempo', '#5ee7ff'],
+      ['deadeye_pulse', '死眼脉冲', 'crit', '#f7fbff']
     ]),
   weapon('void_repeater', '虚空连发器', 'epic', '虚空系', '#b56cff',
-    '隐藏裂隙、时间扭曲者和 Boss 掉落池。',
-    '连续射击会拉开空间裂缝，让敌人在碎裂前先被拖慢。',
     6, 110, 980, 4, '#b56cff', 'magnet_core', [
-      ['event_horizon_repeater', '视界连发器', 'control', '#8d7cff', '命中会短暂牵引敌人。'],
-      ['nullstorm_chain', '零点链暴', 'tempo', '#d9e2f1', '连续命中会缩短下一轮冷却。']
+      ['event_horizon_repeater', '视界连发器', 'control', '#8d7cff'],
+      ['nullstorm_chain', '零点链暴', 'tempo', '#d9e2f1']
     ], { slowMs: 900, slowMultiplier: 0.45 }),
   weapon('thunder_bow', '雷相弓', 'epic', '雷相系', '#ffd95a',
-    '高连击奖励和第 15 关后 Boss 掉落。',
-    '每次蓄势都像把下一秒拧紧，适合等预警出现后精准反击。',
     15, 360, 1280, 5, '#ffd95a', 'precision_core', [
-      ['stormverdict_bow', '雷裁弓', 'crit', '#fff2a8', '反杀窗口首箭必定重击。'],
-      ['chainlight_arc', '链光弧', 'control', '#5ee7ff', '命中后向邻近目标跳转电弧。']
+      ['stormverdict_bow', '雷裁弓', 'crit', '#fff2a8'],
+      ['chainlight_arc', '链光弧', 'control', '#5ee7ff']
     ], { pierce: 2, chainJumps: 1, chainRadius: 72 }),
   weapon('chrono_cannon', '逆秒重炮', 'legendary', '逆秒系', '#f05c8a',
-    '稀有遗物累计 3 个后进入隐藏掉落池。',
-    '开火会让屏幕像停顿一拍，随后把压缩的时间一次轰出去。',
     28, 720, 700, 9, '#f05c8a', 'attack_core', [
-      ['doomsday_second', '末秒炮', 'burst', '#ff3d5a', '重炮命中后产生大范围碎裂。'],
-      ['rewind_mortar', '回溯迫击', 'control', '#ffb84a', '炮弹回卷并二次命中。']
+      ['doomsday_second', '末秒炮', 'burst', '#ff3d5a'],
+      ['rewind_mortar', '回溯迫击', 'control', '#ffb84a']
     ], { pierce: 4, blastRadius: 42 }),
   weapon('singularity_lotus', '奇点莲', 'mythic', '奇点系', '#f7fbff',
-    '隐藏通道和 Boss 武器池极低概率出现。',
-    '花瓣汇成静滞奇点，吸收敌弹强化最终坍缩，并把敌人拖向中心。',
     18, 480, 860, 7, '#f7fbff', 'magnet_core', [
-      ['whitehole_lotus', '白洞莲', 'control', '#ffffff', '花瓣回旋时排斥敌弹。'],
-      ['blackstar_blossom', '黑星绽放', 'burst', '#b56cff', '坍缩点结束时产生高伤爆发。']
+      ['whitehole_lotus', '白洞莲', 'control', '#ffffff'],
+      ['blackstar_blossom', '黑星绽放', 'burst', '#b56cff']
     ], { pierce: 2, returns: true, pullRadius: 90, pullStrength: 18 }),
   weapon('starfall_staff', '星陨法杖', 'rare', '星术系', '#9cf7ff',
-    '奥术系武器棱核、支援敌人和第 10 关后精英概率掉落。',
-    '法杖会把附近敌人的时间残影标成星点，魔弹会自己修正轨迹追过去。',
     10, 260, 720, 6, '#9cf7ff', 'precision_core', [
-      ['meteor_covenant', '陨星契约', 'burst', '#ffb84a', '魔弹坠落时带爆裂火花，适合点燃密集敌群。'],
-      ['astral_guidance', '星轨导引', 'control', '#f7fbff', '追踪更稳定，适合边走位边收割。']
+      ['meteor_covenant', '陨星契约', 'burst', '#ffb84a'],
+      ['astral_guidance', '星轨导引', 'control', '#f7fbff']
     ], { weaponClass: 'magic', damageType: 'magic', homingStrength: 4.2, homingRange: 260 }),
   weapon('prism_beam', '时缝长矛', 'epic', '棱光系', '#f7fbff',
-    '隐藏通道开启后，Boss 武器池和高连击奖励中概率出现。',
-    '前两次攻击记录瞄准轨迹，第三次让三条时缝同步齐射。',
     4.352, 410, 0, 6, '#f7fbff', 'precision_core', [
-      ['white_prism_line', '白棱裁线', 'pierce', '#ffffff', '光束穿透层数提升，适合直线清场。'],
-      ['spectrum_saw', '虹谱锯光', 'tempo', '#96fff0', '更高频率切割，但单次伤害降低。']
+      ['white_prism_line', '白棱裁线', 'pierce', '#ffffff'],
+      ['spectrum_saw', '虹谱锯光', 'tempo', '#96fff0']
     ], { weaponClass: 'beam', damageType: 'magic', pierce: 5, beamLength: 680, beamThickness: 16, beamLifeMs: 180 }),
   weapon('rune_codex', '符文法典', 'rare', '符文系', '#7dff9b',
-    '支援敌人、时间污染关卡和第 15 关后 Boss 掉落。',
-    '翻页时会把一个符文阵钉在地上，敌人踏进去会被持续灼写。',
     7, 520, 0, 8, '#7dff9b', 'magnet_core', [
-      ['verdant_seal', '苍翠封印', 'control', '#42ffac', '法阵范围和控制能力提升，适合封路。'],
-      ['ember_scripture', '余烬经文', 'burst', '#ff8a5c', '法阵爆发更高，适合定点清屏。']
+      ['verdant_seal', '苍翠封印', 'control', '#42ffac'],
+      ['ember_scripture', '余烬经文', 'burst', '#ff8a5c']
     ], { weaponClass: 'zone', damageType: 'magic', zoneRadius: 58, zoneDurationMs: 1800, zoneTickMs: 420 }),
   weapon('spirit_bell', '灵契魔铃', 'legendary', '灵契系', '#d9e2f1',
-    '隐藏通道、遗物奖励和第 20 关后 Boss 武器池低概率出现。',
-    '铃声会召出绕身灵体，它们会自动寻找目标补枪。',
     8, 620, 640, 8, '#d9e2f1', 'magnet_core', [
-      ['choir_of_echoes', '回声圣咏', 'tempo', '#f3f7ff', '灵体开火频率提升，适合稳定补伤。'],
-      ['warden_chime', '守望钟灵', 'control', '#8d7cff', '灵体弹带控制和回旋倾向。']
+      ['choir_of_echoes', '回声圣咏', 'tempo', '#f3f7ff'],
+      ['warden_chime', '守望钟灵', 'control', '#8d7cff']
     ], { weaponClass: 'summon', damageType: 'magic', summonCount: 2, summonOrbitRadius: 42, summonFireCooldownMs: 520 }),
   weapon('corrosive_hex', '腐蚀咒瓶', 'epic', '咒蚀系', '#a8ff5a',
-    '隐藏裂隙、危险敌人和稀有遗物奖励中概率出现。',
-    '咒瓶命中后不会立刻结束，它会让后续伤害咬得更深。',
     6, 340, 760, 6, '#a8ff5a', 'attack_core', [
-      ['plague_star', '瘟星咒核', 'burst', '#d4ff4a', '咒蚀爆发更高，适合厚血目标。'],
-      ['green_malediction', '翠绿恶言', 'control', '#7dff9b', '诅咒持续更久，适合叠后续伤害。']
+      ['plague_star', '瘟星咒核', 'burst', '#d4ff4a'],
+      ['green_malediction', '翠绿恶言', 'control', '#7dff9b']
     ], { weaponClass: 'curse', damageType: 'magic', dotMs: 1600, dotDps: 8, curseMs: 1700, damageTakenMultiplier: 1.28 })
 ].map((entry) => [entry.id, entry]));
 

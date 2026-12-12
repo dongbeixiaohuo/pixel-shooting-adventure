@@ -7,7 +7,7 @@ export const SIGNATURE_WEAPON_IDS = Object.freeze({
 export function requestBladeRecall(projectiles) {
   let count = 0;
   for (const projectile of projectiles) {
-    if (projectile.weaponId !== SIGNATURE_WEAPON_IDS.recall || projectile.removed
+    if (projectile.weaponId !== SIGNATURE_WEAPON_IDS.recall || projectile.removed || projectile.spark
       || projectile.recalling || (projectile.ageMs ?? 0) < 90) continue;
     projectile.recalling = true;
     projectile.returnPhase = 'inbound';

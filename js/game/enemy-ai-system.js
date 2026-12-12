@@ -10,7 +10,12 @@ import {
 } from './telegraph-system.js';
 import { WORLD } from './world-data.js';
 
+// Standalone encounters can run family abilities without the attack director.
 export function updateEnemies(options) {
+  updateLiveEnemies(options, updateBossEcosystemMinion);
+}
+
+export function updateLiveEnemies(options, legacyFamilyAttack) {
   const {
     enemies,
     player,
@@ -130,15 +135,13 @@ export function updateEnemies(options) {
       enemy.y += toPlayer.y * speed * aggression * deltaMs / 1000;
     }
 
-    updateBossEcosystemMinion({
-      enemy,
-      player,
-      threat,
-      deltaMs,
-      enemyProjectiles,
-      timeState,
-      usesProfile
-    });
+    if (enemy.familyMechanic) {
+      updateFamilyPositionRule(enemy, deltaMs);
+      sampleFamilyMemory(enemy, player, deltaMs);
+      if (!usesProfile && enemy.familyAbilityEnabled) {
+        legacyFamilyAttack?.({ enemy, player, threat, deltaMs, enemyProjectiles, timeState });
+      }
+    }
 
     enemy.x = clamp(enemy.x, -80, WORLD.width + 360);
     enemy.y = clamp(enemy.y, 28, WORLD.height - enemy.height - 28);
@@ -167,8 +170,8 @@ function applyStatusEffects(enemy, deltaMs, callbacks = {}) {
   }
 }
 
-export function updateBoss(options) {
-  const { boss, enemies, enemyProjectiles, player, threat, deltaMs, worldTimeMs, level, theme } = options;
+function advanceBossBody(options) {
+  const { boss, player, deltaMs, worldTimeMs } = options;
   if (!boss) return;
 
   const playerCenter = getEntityCenter(player);
@@ -184,6 +187,20 @@ export function updateBoss(options) {
   });
   updateBossPose(boss, deltaMs, worldTimeMs);
   boss.activeTimeRule = boss.timeRule ?? boss.archetype ?? 'phase_barrage';
+}
+
+// The live director owns every authored encounter. Endless play after level 55
+// still spawns a generic theme boss, which needs its own shots and summons.
+export function updateLiveBoss(options) {
+  advanceBossBody(options);
+  if (options.boss && !options.hasHostileAttackProfile(options.boss)) updateGenericBoss(options);
+}
+
+// Standalone simulations can also run the pre-director attack scripts.
+export function updateBoss(options) {
+  const { boss, enemies, enemyProjectiles, player, threat, deltaMs, level, theme } = options;
+  if (!boss) return;
+  advanceBossBody(options);
   if (options.hasHostileAttackProfile?.(boss)) return;
 
   if (['pressure_vines', 'solar_sniper_lines', 'entropy_overload'].includes(boss.timeRule) || boss.archetype === 'rhythm_gatekeeper') {
@@ -238,7 +255,8 @@ function updateBossPose(boss, deltaMs, worldTimeMs) {
   boss.y = clamp(boss.y, 72, WORLD.height - boss.height - 42);
 
   const healthRatio = boss.health / boss.maxHealth;
-  const nextPhase = healthRatio < 0.34 ? 3 : healthRatio < 0.67 ? 2 : 1;
+  const nextPhase = boss.awakenAt ? (healthRatio < boss.awakenAt ? 2 : 1)
+    : healthRatio < 0.34 ? 3 : healthRatio < 0.67 ? 2 : 1;
   if (nextPhase !== boss.phase) {
     boss.phase = nextPhase;
     setHostileVisualState(boss, 'phase');
@@ -366,13 +384,9 @@ const FAMILY_ATTACK_RULES = Object.freeze({
   null_regent: Object.freeze({ chargeMs: 620, cooldownMs: 3100, speed: 305, mode: 'null', count: 7 })
 });
 
-function updateBossEcosystemMinion({ enemy, player, threat, deltaMs, enemyProjectiles, timeState, usesProfile }) {
+function updateBossEcosystemMinion({ enemy, player, threat, deltaMs, enemyProjectiles, timeState }) {
   const rule = FAMILY_ATTACK_RULES[enemy.familyMechanic];
   if (!rule) return;
-
-  updateFamilyPositionRule(enemy, deltaMs);
-  sampleFamilyMemory(enemy, player, deltaMs);
-  if (usesProfile || !enemy.familyAbilityEnabled) return;
 
   const aggression = threat.modifiers.enemyAggression;
   if (enemy.familyTelegraphs.length > 0) {

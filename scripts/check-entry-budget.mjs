@@ -40,7 +40,7 @@ export async function auditEntryBudget(directory) {
   }
   await add('html', '/index.html');
   const html = await readFile(resolve(root, 'index.html'), 'utf8');
-  for (const [tag, name] of html.matchAll(/<(script|link|video)\b[^>]*>/gi)) {
+  for (const [tag, name] of html.matchAll(/<(script|link|video|img)\b[^>]*>/gi)) {
     const tagName = name.toLowerCase();
     const attrs = Object.fromEntries([...tag.matchAll(/\b([\w-]+)\s*=\s*["']([^"']*)["']/g)].map(m => [m[1].toLowerCase(), m[2]]));
     if (tagName === 'script' && attrs.src) await add('js', attrs.src);
@@ -52,9 +52,10 @@ export async function auditEntryBudget(directory) {
       if (rel === 'icon') await add('icon', attrs.href);
     }
     if (tagName === 'video' && attrs.poster) await add('poster', attrs.poster);
+    if (tagName === 'img' && attrs.src) await add('image', attrs.src);
   }
   // Include every emitted client JS/CSS file: moving code into split chunks
-  // must not silently bypass the budget. Art here is only the entry icon/poster.
+  // must not silently bypass the budget. Count the banner as well as the poster.
   async function scan(path) {
     for (const entry of await readdir(path, { withFileTypes: true })) {
       const file = resolve(path, entry.name);
@@ -74,7 +75,7 @@ export async function auditEntryBudget(directory) {
     gzipEstimateBytes: external.reduce((n, r) => n + r.gzipBytes, 0) };
   const measured = { 'html.raw': sum(['html']), 'js.raw': sum(['js']), 'js.gzip': sum(['js', 'data'], 'gzipBytes'),
     'css.raw': sum(['css']), 'css.gzip': sum(['css'], 'gzipBytes'), 'icon.raw': sum(['icon']),
-    'art.raw': sum(['icon', 'poster']), 'total.raw': totals.rawBytes, 'total.gzipEstimate': totals.gzipEstimateBytes };
+    'art.raw': sum(['icon', 'poster', 'image']), 'total.raw': totals.rawBytes, 'total.gzipEstimate': totals.gzipEstimateBytes };
   const violations = Object.entries(ENTRY_BUDGETS).flatMap(([metric, limit]) => measured[metric] > limit
     ? [{ metric, bytes: measured[metric], limit }] : []);
   return { ok: violations.length === 0, budgets: ENTRY_BUDGETS, measured, totals, resources, violations };

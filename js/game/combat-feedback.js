@@ -62,8 +62,11 @@ export class CombatFeedback {
 
   damageText(particles, target, damage, projectile = {}) {
     const previous = this.damageNumbers.get(target);
-    if (projectile.weaponId === 'scatter_fang' && projectile.attackId
-      && previous?.id === projectile.attackId && previous.floater?.lifeMs > 650) {
+    // A short-run volley can hit with the blade and several satellites at once.
+    // Space successive totals by at least one line of floater travel.
+    if ((projectile.sweep && previous?.floater?.lifeMs > 500)
+      || (projectile.weaponId === 'scatter_fang' && projectile.attackId
+        && previous?.id === projectile.attackId && previous.floater?.lifeMs > 650)) {
       previous.damage += damage;
       previous.floater.value = `-${Math.max(1, Math.round(previous.damage))}`;
       return;
@@ -141,7 +144,14 @@ function drawBladeContact(ctx, style, radius, life) {
   ctx.stroke();
 }
 
-export function drawCounterReady(ctx, player) {
+// Quick runs can recall, deflect and dodge several shots in the same frame.
+// Keep just the counter window by the player and let instructions take HUD priority.
+export function bladeNotice(game, x, y, text, color) {
+  if (!game.quickRun?.breaker) game.particles?.text?.(x, y, text, color);
+  else if (!game.messagePriorityMs) game.setMessage(text, 800);
+}
+
+export function drawCounterReady(ctx, player, quick = false) {
   if (!(player.counterWindowMs > 0)) return;
   const ratio = Math.min(1, player.counterWindowMs / 900);
   const x = player.x + player.width / 2;
@@ -151,8 +161,11 @@ export function drawCounterReady(ctx, player) {
   ctx.beginPath();
   ctx.arc(x, y, 26, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio);
   ctx.stroke();
-  ctx.fillStyle = '#071018'; ctx.fillRect(x - 29, y - 44, 58, 17);
+  const half = quick ? 52 : 29;
+  const cx = quick ? Math.max(half, Math.min(x, (ctx.canvas?.width ?? 800) - half)) : x;
+  const cy = quick && y < 100 ? y + 46 : y - 32;
+  ctx.fillStyle = '#071018'; ctx.fillRect(cx - half, cy - 12, half * 2, 17);
   ctx.fillStyle = '#fff4ba'; ctx.font = 'bold 11px monospace'; ctx.textAlign = 'center';
-  ctx.fillText('反击就绪', x, y - 32);
+  ctx.fillText(quick ? '完美闪避 · 可反击' : '反击就绪', cx, cy);
   ctx.restore();
 }

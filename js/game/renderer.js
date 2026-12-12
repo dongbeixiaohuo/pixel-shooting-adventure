@@ -10,6 +10,9 @@ import { resolvePlayerWeaponFrame } from './weapon-presentation-data.js';
 import { drawLootPickup } from './loot-renderer.js';
 import { drawSupplyAltars } from './chapter-scene-renderer.js';
 import { drawSignatureWeaponState } from './signature-weapon-renderer.js';
+import { drawHunterLight, drawTimebreak, drawAwakening, drawShatteredCore } from './timebreak-renderer.js';
+import { drawCrown, drawRush, drawRushImpacts, drawRushSky } from './quick-rush-renderer.js';
+import { guardianSignatureActive } from './quick-run-system.js';
 
 const REDUCED_EFFECT_ENTITY_THRESHOLD = 48;
 
@@ -42,8 +45,7 @@ export class Renderer {
         contact: createImage('assets/sprites/weapon-contact.png')
       };
     }
-    let ready = this.battlefieldBackgrounds.isReady(state.level);
-    this.battlefieldBackgrounds.preload(state.nextSceneLevel ?? state.level + 1);
+    let ready = this.battlefieldBackgrounds.prepare?.(state) ?? this.battlefieldBackgrounds.isReady(state.level);
     ready = this.characterSprites.isReady({ kind: 'player', id: 'hunter',
       weaponId: state.player?.weaponId }) && ready;
     for (const enemy of state.enemies ?? []) {
@@ -94,7 +96,11 @@ export class Renderer {
     ctx.save();
     ctx.translate(offsetX, offsetY);
     this.drawBackground(state);
+    const rush = state.quickRun?.breaker?.rush;
+    const calm = this.reducedEffects || state.presentation?.reduceBackgroundMotion;
+    if (rush) drawRushSky(ctx, state, rush, calm);
     this.drawFocusField(state);
+    if (rush) drawRushImpacts(this, rush, state.player, calm);
     drawWeaponEffects(ctx, weaponEffects, 'ground', weaponOptions);
     this.drawTelegraphs(state);
     if (state.tutorial?.projectile) this.drawEnemyProjectile(state.tutorial.projectile);
@@ -102,7 +108,7 @@ export class Renderer {
     if (state.sceneAnchor?.active) this.drawSceneAnchor(state.sceneAnchor, state.worldTimeMs);
     drawSupplyAltars(ctx, state.supplyAltars, state.worldTimeMs, this.reducedEffects);
     this.drawProjectiles(enemyProjectiles);
-    this.drawEnemies(enemies);
+    this.drawEnemies(enemies, rush?.hunt);
     const casualQuick = Boolean(state.quickRun && !state.quickRun.challenge);
     if (state.boss) this.drawBoss(state.boss, casualQuick);
     this.drawDeathVisuals(deathVisuals);
@@ -111,11 +117,18 @@ export class Renderer {
     drawSignatureWeaponState(ctx, state.spearTracks, playerProjectiles, this.reducedEffects);
     drawWeaponEffects(ctx, weaponEffects, 'combat', weaponOptions);
     state.crown?.assets?.draw?.(ctx, state, 'wings');
-    this.drawPlayer(state.player);
-    drawCounterReady(ctx, state.player);
+    if (!state.player.hidden && !state.crown) drawHunterLight(ctx, state, this.reducedEffects);
+    this.drawPlayer(state.player, casualQuick);
+    const meter = state.quickRun?.breaker;
+    if (meter && !state.player.hidden) drawTimebreak(ctx, state.player, meter, this.reducedEffects);
+    drawCounterReady(ctx, state.player, meter);
     state.crown?.assets?.draw?.(ctx, state, 'combat');
     drawWeaponEffects(ctx, weaponEffects, 'player', weaponOptions);
-    this.drawParticles(particles, floaters, rings);
+    this.drawParticles(particles, floaters, rings, state.boss?.trial != null);
+    if (rush && !state.player.hidden) drawRush(this, rush, state.player, calm, state.boss);
+    if (meter?.finale && !this.reducedEffects && !state.presentation?.reduceBackgroundMotion) {
+      drawShatteredCore(ctx, meter.finale);
+    }
     this.drawHostileEdgeIndicators(enemyProjectiles);
     ctx.restore();
     if (!state.presentation?.reduceFlashes) this.drawScreenImpact(state.impact);
@@ -188,8 +201,10 @@ export class Renderer {
       ctx.restore();
     }
 
-    if (state.threat.visuals.dangerAlpha > 0.12) {
-      const danger = clamp(state.threat.visuals.dangerAlpha, 0, 1);
+    const danger = state.quickRun && !state.quickRun.challenge
+      ? 1 - state.player.health / state.player.maxHealth * 2.5
+      : clamp(state.threat.visuals.dangerAlpha, 0, 1);
+    if (danger > 0.12) {
       const inset = 5 + danger * 6;
       ctx.save();
       ctx.globalAlpha = 0.18 + danger * 0.24;
@@ -217,12 +232,14 @@ export class Renderer {
     ctx.stroke();
 
     const cinematic = Boolean(state.presentation?.cinematic);
-    const gradientKey = `${x}:${y}:${width}:${height}:${cinematic}`;
+    const stopped = frozen && state.quickRun && !state.quickRun.challenge && !state.presentation?.reduceFlashes;
+    const gradientKey = `${x}:${y}:${width}:${height}:${cinematic}:${!!stopped}`;
     let vignette = this.focusGradient?.key === gradientKey ? this.focusGradient.value : null;
     if (!vignette) {
       vignette = ctx.createRadialGradient(x, y, 80, x, y, Math.max(width, height) * 0.72);
       vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
-      vignette.addColorStop(1, cinematic ? 'rgba(0, 0, 0, 0.42)' : 'rgba(0, 0, 0, 0.22)');
+      if (stopped) vignette.addColorStop(0.55, '#0951934a');
+      vignette.addColorStop(1, stopped ? '#0b165bba' : cinematic ? 'rgba(0, 0, 0, 0.42)' : 'rgba(0, 0, 0, 0.22)');
       this.focusGradient = { key: gradientKey, value: vignette };
     }
     ctx.fillStyle = vignette;
@@ -230,13 +247,15 @@ export class Renderer {
     ctx.restore();
   }
 
-  drawPlayer(player) {
+  drawPlayer(player, casualQuick = false) {
     if (player.hidden) return;
 
     const { ctx } = this;
     const authored = this.characterSprites.draw(ctx, player, {
       kind: 'player',
       id: 'hunter',
+      scale: casualQuick ? 1.28 : 1,
+      offsetY: casualQuick ? 12 : 0,
       weaponId: player.weaponId
     });
     const sprite = getPlayerSprite(player.pose ?? 'idle');
@@ -247,13 +266,6 @@ export class Renderer {
     ctx.save();
     ctx.translate(player.x + player.width / 2, player.y + player.height / 2);
     ctx.scale(player.facingX < 0 ? -1 : 1, 1);
-    ctx.globalAlpha = 0.48;
-    ctx.strokeStyle = '#f7fbff';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, 0, visualSize * 0.48, -Math.PI * 0.12, Math.PI * 1.18);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
     ctx.shadowBlur = 24;
     ctx.shadowColor = player.color;
     if (!authored) {
@@ -413,7 +425,7 @@ export class Renderer {
     }
   }
 
-  drawEnemies(enemies) {
+  drawEnemies(enemies, hunt) {
     const { ctx } = this;
     for (const enemy of enemies) {
       const sprite = getEnemySprite(enemy.behaviorType ?? enemy.type);
@@ -456,13 +468,15 @@ export class Renderer {
         ctx.stroke();
       }
       const measuredBarWidth = Math.max(enemy.width, Math.round(layout.width * 0.72));
+      if (hunt && enemy.crowned) drawCrown(ctx, Math.max(Math.round(layout.top) - 13, 19 - enemy.y - enemy.height / 2), hunt / 4100);
       const healthBarWidth = measuredBarWidth + measuredBarWidth % 2;
-      drawHealthBar(
+      if (!enemy.quickFodder || enemy.health < enemy.maxHealth) drawHealthBar(
         ctx,
         -healthBarWidth / 2,
         Math.round(layout.top) - 8,
         healthBarWidth,
-        enemy.health / enemy.maxHealth
+        enemy.health / enemy.maxHealth,
+        enemy.quickFodder === false ? '#ffb959' : '#69f3b4'
       );
       ctx.restore();
     }
@@ -472,9 +486,14 @@ export class Renderer {
     const { ctx } = this;
     const sprite = getBossSprite(boss.archetype);
     const hitOffset = hitRenderOffset(boss, this.reducedEffects);
+    const guardian = boss.trial != null;
+    if (guardian && boss.phase === 2) drawAwakening(ctx, boss, this.reducedEffects);
+    if (guardian && boss.shieldActive) drawCrownGuard(ctx, boss, this.reducedEffects);
     if (casualQuick && boss.attackProfileId === 'quick_boss') drawNeedleCrown(ctx, boss);
     const authored = this.characterSprites.draw(ctx, { ...boss, x: boss.x + hitOffset.x, y: boss.y + hitOffset.y }, {
       kind: 'boss',
+      scale: guardian ? 0.96 : casualQuick ? 1.22 : 1,
+      offsetY: guardian ? 16 : 0,
       id: boss.visualId ?? boss.archetype
     });
 
@@ -489,7 +508,17 @@ export class Renderer {
       ctx.restore();
     }
 
-    drawHealthBar(ctx, 170, 22, 460, boss.health / boss.maxHealth, '#ff3d5a');
+    drawHealthBar(ctx, 170, 22, 460, boss.health / boss.maxHealth,
+      guardian && boss.shieldActive ? '#ffd56e' : guardian && boss.phase === 2 ? boss.color : '#ff586c');
+    if (guardian) {
+      ctx.save();
+      ctx.fillStyle = '#fff1ba';
+      ctx.fillRect(169 + 460 * boss.awakenAt, 19, 2, 10);
+      ctx.font = 'bold 15px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText((boss.phase === 2 ? 'Ⅱ  ' : 'Ⅰ  ') + (guardianSignatureActive(boss) ? boss.moveName : boss.name), 400, 47);
+      ctx.restore();
+    }
   }
 
   drawDeathVisuals(visuals) {
@@ -578,7 +607,7 @@ export class Renderer {
     ctx.restore();
   }
 
-  drawParticles(particles, floaters, rings = []) {
+  drawParticles(particles, floaters, rings = [], guardian = false) {
     const { ctx } = this;
     for (const ring of rings) {
       const progress = 1 - clamp(ring.lifeMs / ring.maxLifeMs, 0, 1);
@@ -603,10 +632,13 @@ export class Renderer {
     ctx.font = '700 14px "Courier New", monospace';
     ctx.textAlign = 'center';
     for (const floater of floaters) {
-      const alpha = clamp(floater.lifeMs / floater.maxLifeMs, 0, 1);
+      const y = guardian && floater.x > 110 && floater.x < 690 ? Math.max(66, floater.y) : floater.y;
+      const alpha = clamp(1.6 * floater.lifeMs / floater.maxLifeMs, 0, 1);
       ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#07121e';
+      ctx.fillText(floater.value, floater.x + 1, y + 2);
       ctx.fillStyle = floater.color;
-      ctx.fillText(floater.value, floater.x, floater.y);
+      ctx.fillText(floater.value, floater.x, y);
     }
     ctx.globalAlpha = 1;
   }
@@ -646,6 +678,33 @@ function drawTriangle(ctx, size) {
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
+}
+
+function drawCrownGuard(ctx, boss, reduced) {
+  ctx.save();
+  ctx.translate(boss.x + boss.width / 2, boss.y + boss.height / 2);
+  if (!reduced) ctx.rotate(boss.rotation * 0.58);
+  for (let i = 0; i < 6; i++) {
+    ctx.rotate(Math.PI / 3);
+    ctx.fillStyle = '#d578224d';
+    ctx.beginPath();
+    ctx.moveTo(-28, -58);
+    ctx.lineTo(0, -70);
+    ctx.lineTo(28, -58);
+    ctx.lineTo(0, -44);
+    ctx.fill();
+    ctx.strokeStyle = '#ffd474';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-22, -61);
+    ctx.lineTo(0, -70);
+    ctx.lineTo(22, -61);
+    ctx.stroke();
+    ctx.fillStyle = '#fff4ab';
+    ctx.fillRect(-2, -73, 4, 10);
+    ctx.fillRect(-5, -70, 10, 4);
+  }
+  ctx.restore();
 }
 
 function drawNeedleCrown(ctx, boss) {

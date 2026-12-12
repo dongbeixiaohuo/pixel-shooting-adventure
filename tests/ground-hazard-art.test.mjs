@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { PNG } from 'pngjs';
 import { drawGroundLine, drawGroundSurface } from '../js/game/ground-hazard-art.js';
+import { HostileProjectileRenderer } from '../js/game/hostile-projectile-renderer.js';
 
 const atlas = { naturalWidth: 176 };
 const line = { x1: 12, y1: 36, x2: 192, y2: 36, width: 10 };
@@ -56,6 +57,40 @@ test('area material fills the supplied compound path and uses cached themed tile
   const fills = calls.filter(([method]) => method === 'fill');
   assert.equal(fills.length, 5);
   assert.ok(fills.every(([, rule]) => rule === 'evenodd'));
+});
+
+test('a broken memory tide texture leaves the outline, actor layer and other materials intact', () => {
+  for (const method of ['getContext', 'createPattern', 'fill']) {
+    const { ctx, calls } = probe();
+    let depth = 0, failures = 0;
+    const fail = () => { failures++; throw new Error('texture unavailable'); };
+    ctx.save = () => { depth++; };
+    ctx.restore = () => { depth--; };
+    ctx.closePath = () => {};
+    ctx.canvas.ownerDocument.createElement = () => ({
+      getContext(type, options) {
+        calls.push(['tile', type, options]);
+        if (method === 'getContext') return fail();
+        return { drawImage() {} };
+      }
+    });
+    if (method === 'createPattern') ctx.createPattern = fail;
+    if (method === 'fill') ctx.fill = rule => { if (rule === 'evenodd') fail(); };
+    const renderer = new HostileProjectileRenderer(ctx);
+    renderer.groundAtlas = { naturalWidth: 176 };
+    const cue = { kind: 'area', visualKind: 'regent_memory_floor', counterKind: 'reposition',
+      shapes: [{ type: 'rect', x: 0, y: 301, width: 800, height: 100 }] };
+    for (let frame = 0; frame < 2; frame++) {
+      assert.equal(renderer.drawTelegraph(cue), true, method);
+      assert.equal(depth, 0);
+    }
+    assert.equal(failures, 1);
+    assert.equal(calls.filter(([m]) => m === 'stroke').length, 4);
+    assert.deepEqual(calls.find(([m]) => m === 'tile'), ['tile', '2d', { willReadFrequently: true }]);
+    const other = probe();
+    drawGroundSurface(other.ctx, renderer.groundAtlas, true, 'growth_ring');
+    assert.ok(other.calls.some(([m]) => m === 'fill'));
+  }
 });
 
 test('ground atlas includes four textured materials and taller active thorns', () => {

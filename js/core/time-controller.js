@@ -49,7 +49,7 @@ export class TimeController {
 
     this.lastMovementDistance = roundTo(movementDistance, 3);
     this.lastActionPulseMs = roundTo(actionPulseMs, 2);
-    this.lastWorldDeltaMs = roundTo(Math.max(movementTimeMs, activeActionTimeMs, actionPulseMs), 2);
+    this.lastWorldDeltaMs = roundTo(Math.max(movementTimeMs, activeActionTimeMs, actionPulseMs) * (input.pace ?? 1), 2);
     this.lastScale = deltaMs > 0 ? roundTo(this.lastWorldDeltaMs / deltaMs, 3) : 0;
     this.worldTimeMs = roundTo(this.worldTimeMs + this.lastWorldDeltaMs, 2);
     return this.getState();

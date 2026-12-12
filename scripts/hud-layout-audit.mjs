@@ -104,6 +104,12 @@ try {
             })) }));
           }
           assert.deepEqual(layout.issues, [], `${rotationName}: rotation must retain non-overlapping status, controls and battlefield`);
+          if (layout.viewport.width > layout.viewport.height) {
+            const hud = layout.cues.find(c => c.label === 'hud');
+            const pause = layout.cues.find(c => c.label === 'Escape');
+            assert.ok(hud && pause && pause.y - hud.bottom >= 4,
+              `${rotationName}: leave clearance between HUD and controls for different font metrics`);
+          }
         }
       }
       if (viewport.width === 390 && mode === 'normal') {

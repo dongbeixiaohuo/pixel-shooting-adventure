@@ -16,6 +16,71 @@ const batch = (events) => ({ version: 1, participantId: P, events });
 const rows = (events, participantId = P) => events.map((event) => ({ participantId, event }));
 const bad = (fn) => assert.throws(fn, (error) => error?.statusCode === 400);
 
+const firstStart = (overrides = {}) => event('run_start', {
+  runId: R, mode: 'quick', ruleVersion: 'quick-v2', firstPlay: true, ...overrides
+});
+
+test('only quick-v2 requires a boolean first-play marker, without expanding older payloads', () => {
+  const v1 = event('run_start', { runId: R, mode: 'quick', ruleVersion: 'quick-v1' });
+  for (const start of [v1, firstStart(), firstStart({ firstPlay: false })]) {
+    assert.deepEqual(normalizeExperienceBatch(batch([start]), { now }).events[0], start);
+  }
+  for (const data of [{ firstPlay: 1 }, { firstPlay: 'true' }, { firstPlay: null }, { score: 500 },
+    { firstPlay: undefined }, { ruleVersion: 'quick-v1' }, { mode: 'daily', ruleVersion: 'daily-v2' }]) {
+    bad(() => normalizeExperienceBatch(batch([firstStart(data)]), { now }));
+  }
+  const old = summarizeExperience(rows([visit(), v1]), { asOfDay: day });
+  assert.equal(old.partitions[0].starts, 1);
+  assert.equal(old.firstQuick.starts, 0);
+  assert.equal(old.firstQuick.victory.rate, null);
+});
+
+test('first quick separates victory, death, quit and unclosed sessions, counting only linked short replays', () => {
+  const end = (outcome, stage) => event('run_end', { runId: R, outcome, stage });
+  const restart = () => event('restart', { previousRunId: R, runId: R2 });
+  const participant = (...records) => rows([visit({ firstPlayDay: null }), firstStart(), ...records], id());
+  const data = [
+    ...participant(end('victory', 4), firstStart({ runId: R2, firstPlay: false }), restart(), restart()),
+    ...participant(end('death', 2), event('run_start', { runId: R2, mode: 'normal', ruleVersion: 'ranked-v2' }), restart()),
+    ...participant(end('quit', 1)), ...participant(),
+    ...participant(end('victory', 4), event('test_visit', {}))
+  ];
+  const summary = summarizeExperience([...data, ...data].reverse(), { asOfDay: '2026-09-09' });
+  assert.deepEqual(summary.firstQuick, { starts: 4, wins: 1, deaths: 1, deathsByStage: [0, 0, 1, 0, 0],
+    quits: 1, unfinished: 1, excluded: 0, settled: { numerator: 2, denominator: 4, rate: 0.5 },
+    victory: { numerator: 1, denominator: 4, rate: 0.25 }, playAgain: { numerator: 1, denominator: 2, rate: 0.5 },
+    nextDayStart: { numerator: 0, denominator: 4, rate: 0, pending: 0 } });
+});
+
+test('next-day play waits for the complete UTC day and requires a new run, independent of mode', () => {
+  const tomorrow = '2026-09-08';
+  const sample = (...records) => rows([visit({ firstPlayDay: null }), firstStart(), ...records], id());
+  const data = [
+    ...sample(event('run_start', { runId: R2, mode: 'normal', ruleVersion: 'ranked-v2' }, {day: tomorrow})),
+    ...sample(event('active_day', {runId: R}, {day: tomorrow})),
+    ...sample({ ...visit(), visitId: id(), day: tomorrow })
+  ];
+  const report = asOfDay => summarizeExperience(data, { asOfDay }).firstQuick.nextDayStart;
+  assert.deepEqual(report(tomorrow), { numerator: 0, denominator: 0, rate: null, pending: 3 });
+  assert.deepEqual(report('2026-09-09'), { numerator: 1, denominator: 3, rate: 1/3, pending: 0 });
+});
+
+test('ambiguous claims and invalid settlements are excluded without inventing a first run', () => {
+  const fresh = () => visit({ firstPlayDay: null });
+  const win = stage => event('run_end', {runId: R, outcome: 'victory', stage});
+  const data = [
+    ...rows([fresh(), firstStart(), firstStart({runId: R2})], id()),
+    ...rows([visit(), firstStart()], id()),
+    ...rows([fresh(), firstStart(), win(1)], id()),
+    ...rows([fresh(), firstStart(), win(4), event('run_end', {runId: R, outcome: 'death', stage: 1})], id()),
+    ...rows([fresh(), firstStart(), event('run_end', {runId: R, outcome: 'death', stage: 7})], id())
+  ];
+  const summary = summarizeExperience(data, {asOfDay: day});
+  assert.equal(summary.firstQuick.excluded, 5);
+  assert.equal(summary.firstQuick.starts, 0);
+  bad(() => summarizeExperience(rows([fresh(), firstStart(), firstStart({ firstPlay: false })]), { asOfDay: day }));
+});
+
 test('queued daily metrics retain their version across a challenge rules update', () => {
   for (const ruleVersion of ['daily-v1', 'daily-v2']) {
     const record = event('run_start', { runId: R, mode: 'daily', ruleVersion });
