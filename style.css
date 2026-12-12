@@ -2327,7 +2327,9 @@ button:focus-visible, summary:focus-visible, #gameCanvas:focus-visible { outline
   #gameShell .tutorial-panel p { line-height: 1.3; }
   #gameShell .tutorial-panel button { width: 100%; }
   #gameShell .message-line { font-size: 12px; }
-  #gameShell[data-mobile-controls="true"] .hud { gap: 4px; padding: 6px; }
+  #gameShell[data-mobile-controls="true"] .hud { gap: 3px; padding: 4px 6px; }
+  /* Share one row with the numeric health value above the landscape controls. */
+  #gameShell[data-mobile-controls="true"] .health-track { flex: 1 1 40px; }
   #gameShell[data-mobile-controls="true"] .gems { gap: 4px 2px; justify-content: space-between; }
   #gameShell[data-mobile-controls="true"] .gems span { gap: 2px; }
   #gameShell[data-mobile-controls="true"] .gems .gem { width: 12px; height: 12px; }
