@@ -27,8 +27,11 @@ export class LandscapeScene {
       const frame = gameRect(layer.getBoundingClientRect(), turned);
       this.active = frame.width > 0 && frame.height > 0;
       this.image = null;
-      if (!this.active) return false;
       const box = gameRect(this.arena.getBoundingClientRect(), turned);
+      // Compensate for downsampling on phones without changing world coordinates.
+      this.boost = this.active && box.width && globalThis.matchMedia?.('(any-pointer: coarse)').matches
+        ? Math.min(1, Math.max(0, 790 / box.width - 1)) : 0;
+      if (!this.active) return false;
       // Bound memory on very wide displays, independent of device pixel ratio.
       layer.width = Math.min(2048, Math.round(frame.width * 2));
       layer.height = Math.round(layer.width * frame.height / frame.width);
