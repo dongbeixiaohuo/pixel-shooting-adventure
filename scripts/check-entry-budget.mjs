@@ -6,9 +6,11 @@ import { gzipSync } from 'node:zlib';
 // Project delivery budgets, not universal performance targets. Text gzip sizes
 // are estimates; actual compression and first-input timing require browser data.
 export const ENTRY_BUDGETS = Object.freeze({
-  'html.raw': 40 * 1024, 'js.raw': 550 * 1024, 'js.gzip': 180 * 1024,
-  'css.raw': 64 * 1024, 'css.gzip': 20 * 1024, 'icon.raw': 4 * 1024,
-  'art.raw': 256 * 1024, 'total.raw': 1024 * 1024, 'total.gzipEstimate': 400 * 1024
+  // Redistribute the per-type allowance for the landscape HUD. Keep both
+  // aggregate caps, the JS+CSS raw allowance and the combined transfer allowance.
+  'html.raw': 40 * 1024, 'js.raw': 536 * 1024, 'js.gzip': 182 * 1024,
+  'css.raw': 78 * 1024, 'css.gzip': 20 * 1024, 'icon.raw': 4 * 1024,
+  'art.raw': 254 * 1024, 'total.raw': 1024 * 1024, 'total.gzipEstimate': 400 * 1024
 });
 
 export async function auditEntryBudget(directory) {

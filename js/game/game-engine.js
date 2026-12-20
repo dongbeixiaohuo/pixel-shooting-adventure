@@ -705,7 +705,10 @@ export class GameEngine {
     if (this.paused) this.crownAssets?.stop?.(this.audio);
     if (this.paused) this.hostileAttackDirector.observePlayerStop({ active: false });
     this.syncQuickPlayTime();
-    if (this.paused) this.cancelAttack();
+    if (this.paused) {
+      this.mobileControls?.releaseAll();
+      this.cancelAttack();
+    }
     this.audio?.setMusicPaused?.(this.paused);
     this.ui.showPause(this.paused);
     if (!this.paused) this.ui.focusGameplay?.();
@@ -857,8 +860,8 @@ export class GameEngine {
     return true;
   }
 
-  openUpgrade() {
-    if (this.mode === 'quick' || this.state !== 'playing' || this.paused || this.armoryOpen) {
+  openUpgrade(fromPause = false) {
+    if (this.mode === 'quick' || this.state !== 'playing' || (this.paused && !fromPause) || this.armoryOpen) {
       return;
     }
 
@@ -878,8 +881,8 @@ export class GameEngine {
     this.setMessage(this.presentationMode ? '传播模式：隐藏资源噪音，保留战斗高光。' : '传播模式关闭。', 1200);
   }
 
-  openArmory() {
-    if (this.mode === 'quick' || this.state !== 'playing' || this.paused || this.upgradeOpen) {
+  openArmory(fromPause = false) {
+    if (this.mode === 'quick' || this.state !== 'playing' || (this.paused && !fromPause) || this.upgradeOpen) {
       return;
     }
 
@@ -1373,9 +1376,8 @@ export class GameEngine {
   getMobileControlState() {
     const availableCodes = ['Escape', 'Space'];
     if (this.mode !== 'quick') {
-      // These abilities already exist from the start; do not invent new progression gates.
-      availableCodes.push('KeyE', 'KeyR', 'KeyI');
-      if (this.unlockedWeapons.length > 1) availableCodes.push('KeyQ');
+      availableCodes.push('KeyR', 'KeyI');
+      if (this.unlockedWeapons.length > 1) availableCodes.push('KeyE', 'KeyQ');
       const readiness = this.getUpgradeReadiness();
       if (readiness.draftCharges > 0 || readiness.forgeReady) availableCodes.push('KeyU');
     }
@@ -4079,6 +4081,7 @@ export class GameEngine {
       audio: {
         musicEnabled: this.musicEnabled
       },
+      paused: this.paused,
       controls: this.getMobileControlState(),
       lootReveal: this.lootReveals.at(-1) ?? null,
       hiddenTrial: this.hiddenTrialRun ? { ...this.hiddenTrialRun } : null,
