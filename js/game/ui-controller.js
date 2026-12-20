@@ -19,7 +19,7 @@ export class UIController {
     this.visibleLootKey = null;
     this.cacheRefs();
     this.touchScreen = globalThis.matchMedia?.('(any-pointer: coarse)');
-    this.wideScreen = globalThis.matchMedia?.('(orientation: landscape) and (min-width: 540px) and (max-height: 560px)');
+    this.wideScreen = globalThis.matchMedia?.('(orientation: landscape) and (min-width: 480px) and (max-height: 560px)');
     this.modalFocus = new ModalFocus(this.refs.gameShell, this.refs.gameCanvas);
     this.modalDismiss = {};
     this.markupCache = new WeakMap();
@@ -38,7 +38,22 @@ export class UIController {
     for (const el of document.querySelectorAll('[id]')) this.refs[el.id] = el;
   }
 
+  get wideTouch() {
+    return this.turned || (this.touchScreen?.matches && this.wideScreen?.matches);
+  }
+
   bind(actions) {
+    // Phone rotation can be locked by the OS or the in-app browser.
+    const buttons = this.touchScreen && this.refs.gameShell.querySelectorAll('.turn-screen');
+    if (buttons?.length) {
+      const turn = enabled => {
+        this.turned = enabled;
+        document.body.toggleAttribute('data-turned', enabled);
+        for (const button of buttons) button.textContent = enabled ? '恢复竖屏' : '切换横屏';
+      };
+      for (const button of buttons) button.addEventListener('click', () => turn(!this.turned));
+      globalThis.matchMedia('(orientation: landscape)').addEventListener('change', () => turn(false));
+    }
     this.modalDismiss = {
       testConsole: actions.closeTestConsole,
       pauseMenu: actions.resume, upgradePanel: actions.closeUpgrade, armoryPanel: actions.closeArmory,
@@ -494,7 +509,7 @@ export class UIController {
     if (!this.refs.tutorialPanel) return;
     this.refs.tutorialPanel.classList.toggle('hidden', !tutorial);
     if (!tutorial) return;
-    const shortHint = this.touchScreen?.matches && this.wideScreen?.matches
+    const shortHint = this.wideTouch
       ? { move: '① 拖动左侧摇杆移动', freeze: '② 松开摇杆和发射，时间静止', shoot: '③ 按住发射，时间流动',
           dodge: tutorial.projectile || tutorial.telegraph ? '④ 上下移动，避开练习弹' : '④ 松手停时，准备躲避' }[tutorial.step] : '';
     setText(this.refs.tutorialHint, shortHint || tutorial.hint);
@@ -846,7 +861,7 @@ export class UIController {
     setText(this.refs.threatValue, `${snapshot.threat.label} ${snapshot.threat.score.toFixed(1)}`);
     setValue(this.refs.threatFill.style, 'width', `${snapshot.threat.score * 10}%`);
 
-    const wideTouch = this.touchScreen?.matches && this.wideScreen?.matches;
+    const wideTouch = this.wideTouch;
     const message = this.touchScreen?.matches ? snapshot.message?.replace('按 U', '点暂停菜单') : snapshot.message;
     setText(this.refs.timeBadge, wideTouch && snapshot.time.tone === 'flowing' ? '时间流动' : snapshot.time.label);
     setValue(this.refs.timeBadge.dataset, 'state', snapshot.time.tone);

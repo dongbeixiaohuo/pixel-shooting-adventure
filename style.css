@@ -241,13 +241,6 @@ button:disabled {
 }
 
 @media (any-pointer: coarse) and (orientation: portrait) {
-  .game-shell[data-mobile-controls="true"] .combat-header {
-    left: 12px;
-    right: max(76px, calc(env(safe-area-inset-right) + 68px));
-    width: auto;
-    transform: none;
-  }
-
   #gameShell[data-mobile-controls="true"] .battle-guidance {
     gap: 4px 8px;
   }
@@ -264,20 +257,9 @@ button:disabled {
   .game-shell[data-mobile-controls="true"]:not([data-mode="quick"]) .mobile-utility-controls {
     top: max(8px, env(safe-area-inset-top));
   }
-
-  .game-shell[data-mobile-controls="true"] .message-line {
-    right: 12px;
-    bottom: max(170px, calc(env(safe-area-inset-bottom) + 160px));
-    left: 12px;
-    width: auto;
-  }
 }
 
 @media (any-pointer: coarse) and (orientation: landscape) {
-  .game-shell[data-mobile-controls="true"] .combat-header {
-    width: min(680px, calc(100vw - 164px));
-  }
-
   .game-shell[data-mobile-controls="true"] .hud {
     width: min(520px, calc(100vw - 300px));
     display: grid;
@@ -300,15 +282,6 @@ button:disabled {
   .game-shell[data-mobile-controls="true"] .time-badge {
     min-width: 130px;
     padding: 7px 14px;
-  }
-
-  .game-shell[data-mobile-controls="true"] .message-line {
-    right: auto;
-    bottom: 8px;
-    left: 50%;
-    width: min(300px, calc(100vw - 340px));
-    transform: translateX(-50%);
-    text-align: center;
   }
 
   .mobile-utility-controls {

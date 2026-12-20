@@ -126,7 +126,7 @@ def main():
                 cannon_seen = True
             if current['choice']:
                 page.keyboard.up('Space')
-                page.locator('#quickChoices button').first.click()
+                page.locator('#timeRelicChoices button:visible, #quickChoices button:visible').first.click()
                 page.locator('#gameCanvas').focus()
                 page.keyboard.down('Space')
             if current['state'] == 'gameover':
@@ -180,6 +180,7 @@ def main():
         mp.locator('#startQuickBtn').click()
         mp.locator('#skipTutorialBtn').click()
         mp.locator('[data-input-code="Escape"]').click()
+        mp.locator('#pauseAdjustBtn').click()
         mp.locator('#pauseTestCodeBtn').click()
         mp.locator('#testCodeInput').fill('IDDQD')
         mp.locator('#testCodeSubmit').click()
@@ -190,6 +191,8 @@ def main():
         mp.screenshot(path=str(output / 'console-mobile.png'))
         assert mp.evaluate('document.documentElement.scrollWidth <= innerWidth')
         mp.locator('#closeTestConsole').click()
+        if not mp.locator('#pauseOptions').is_visible():
+            mp.locator('#pauseAdjustBtn').click()
         mp.locator('#pauseMenu summary').filter(has_text='画面舒适度').click()
         mp.locator('#pauseReduceFlashes').check()
         mp.locator('#pauseReduceShake').check()

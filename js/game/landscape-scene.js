@@ -1,3 +1,9 @@
+// Convert screen boxes to the game's axes. Only relative positions are used.
+export function gameRect(box, turned) {
+  if (!turned) return box;
+  return { left: box.top, top: -box.left - box.width, width: box.height, height: box.width };
+}
+
 // Extend the scenery, never the simulation. The middle slice is also drawn
 // into the normal 800 × 600 canvas so captures still include the background.
 export class LandscapeScene {
@@ -17,16 +23,17 @@ export class LandscapeScene {
     const layer = this.layer;
     if (this.dirty) {
       this.dirty = false;
-      const frame = layer.getBoundingClientRect();
+      const turned = layer.ownerDocument.body.hasAttribute('data-turned');
+      const frame = gameRect(layer.getBoundingClientRect(), turned);
       this.active = frame.width > 0 && frame.height > 0;
       this.image = null;
       if (!this.active) return false;
-      const box = this.arena.getBoundingClientRect();
+      const box = gameRect(this.arena.getBoundingClientRect(), turned);
       // Bound memory on very wide displays, independent of device pixel ratio.
       layer.width = Math.min(2048, Math.round(frame.width * 2));
       layer.height = Math.round(layer.width * frame.height / frame.width);
       const scale = layer.width / frame.width;
-      this.slice = [(box.x - frame.x) * scale, (box.y - frame.y) * scale, box.width * scale, box.height * scale];
+      this.slice = [(box.left - frame.left) * scale, (box.top - frame.top) * scale, box.width * scale, box.height * scale];
     }
     if (!this.active) return false;
     if (this.image !== image || sx !== this.sx || sy !== this.sy) {
