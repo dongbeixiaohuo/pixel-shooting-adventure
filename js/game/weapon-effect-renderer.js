@@ -91,7 +91,7 @@ const QUICK_SPINE = [[-4,-5],[-5,-10],[0,-17],[-1,-11],[4,-3]];
 
 function drawRecallBlade(ctx, projectile, options = {}) {
   withProjectileTransform(ctx, projectile, () => {
-    const size = Math.max(17, (projectile.width ?? 8) * 4.3) * (projectile.visualScale ?? 1);
+    const size = Math.max(17, (projectile.width ?? 8) * 4.3) * (projectile.visualScale ?? 1) * (1 + (options.boost || 0) * 0.36);
     const returning = projectile.recalling === true;
     ctx.rotate((projectile.ageMs ?? 0) / (returning ? -65 : 95));
     if (options.reducedEffects && flightFrame(ctx, projectile, options, size * 2)) return;
@@ -234,7 +234,7 @@ function flightFrame(ctx, projectile, options, size) {
 
 function drawFlyingSprite(ctx, projectile, options = {}) {
   const size = clamp(16 + Math.max(projectile.width ?? 8, projectile.height ?? 8) * 1.8, 20, 60)
-    * (projectile.visualScale ?? 1);
+    * (projectile.visualScale ?? 1) * (1 + (options.boost || 0) * 0.36);
   withProjectileTransform(ctx, projectile, () => {
     if (projectile.returns) ctx.rotate((projectile.ageMs ?? 0) / 85 * (projectile.returnPhase === 'inbound' ? -1 : 1));
     if (projectile.evolutionId) {

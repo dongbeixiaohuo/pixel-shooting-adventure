@@ -3,7 +3,7 @@ import { WEAPON_ORDER } from '../core/weapon-system.js';
 const GEM_ROWS = { normal: 0, ultimate: 1, advanced: 2, shield: 3, relic: 4 };
 const SETTLE_MS = 360;
 
-export function drawLootPickup(ctx, gem, art, reduced) {
+export function drawLootPickup(ctx, gem, art, reduced, scale = 1) {
   const weapon = gem.type === 'weapon';
   const phase = gem.rotation ?? 0;
   const centerX = Math.round(gem.x + gem.width / 2);
@@ -11,7 +11,7 @@ export function drawLootPickup(ctx, gem, art, reduced) {
   const progress = Math.min(1, (gem.ageMs ?? SETTLE_MS) / SETTLE_MS);
   const hop = 4 * progress * (1 - progress) * (weapon ? 10 : 7);
   const lift = reduced ? 0 : Math.round(hop + Math.sin(phase) * 1.5);
-  const size = weapon ? 40 : gem.width + 12;
+  const size = Math.round((weapon ? 40 : gem.width + 12) * scale);
   const left = centerX - Math.floor(size / 2);
   const top = centerY - Math.floor(size / 2) - 2 - lift;
 

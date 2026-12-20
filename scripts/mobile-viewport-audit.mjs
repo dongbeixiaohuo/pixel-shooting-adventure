@@ -245,7 +245,7 @@ async function checkLandscape(page) {
   await gameReady();
   assert.ok(await page.evaluate(() => !pixelShootingAdventure.input.getShootSignal().down));
   const checks = [];
-  for (const [width, height, inset] of [[852, 300, 0], [852, 393, 49], [667, 320, 0], [568, 320, 0]]) {
+  for (const [width, height, inset] of [[852, 300, 0], [852, 393, 49], [672, 393, 0], [667, 320, 0], [568, 320, 0]]) {
     await page.setViewportSize({ width, height });
     await page.evaluate(async inset => {
       const style = document.getElementById('gameShell').style;
@@ -262,6 +262,13 @@ async function checkLandscape(page) {
       const action = layout.cues.find(c => c.label === label);
       assert.ok(action && action.x >= inset - 1 && action.right <= width - inset + 1
         && Math.min(action.width, action.height) >= 48, `${label} must be visible, reachable and at least 48px`);
+    }
+    if (width === 672) {
+      // Visible area of a 393px phone turned with browser chrome still present.
+      const stick = layout.cues.find(c => c.label === 'mobile-stick');
+      assert.ok(stick.width >= 90 && stick.width <= 100, 'keep the visible stick compact');
+      assert.ok(layout.battlefield.width >= 448 && layout.battlefield.height >= 336,
+        'reserve enough screen space for combat');
     }
     checks.push({ width, height, inset, battlefield: layout.battlefield });
   }
