@@ -132,7 +132,7 @@ export class HostileProjectileRenderer {
       } else if (entity?.primitive === 'attachment') {
         drawn = drawAttachment(ctx, entity, visual);
       } else {
-        drawn = drawProjectileGlyph(ctx, entity, visual);
+        drawn = drawProjectileGlyph(ctx, entity, visual, options?.boost);
       }
 
       if (drawn) drawBossAccent(ctx, entity, visual);
@@ -717,7 +717,7 @@ const GLYPH_SHAPES = {
   charge: [[1, -0.5], [1, 0.5], [-0.8, 0.8], [-0.8, -0.8]]
 };
 
-function drawProjectileGlyph(ctx, entity, visual) {
+function drawProjectileGlyph(ctx, entity, visual, boost = 0) {
   const rect = readEntityRect(entity);
   if (!rect) return false;
   const centerX = rect.x + rect.width / 2;
@@ -732,6 +732,15 @@ function drawProjectileGlyph(ctx, entity, visual) {
   const primitive = entity.primitive;
   traceGlyph(ctx, primitive === 'homing' && entity.homingMs === 0
     ? GLYPH_SHAPES.aimed : (GLYPH_SHAPES[primitive] ?? GLYPH_SHAPES.aimed), centerX, centerY, radius, ux, uy);
+  // Let only a translucent rim extend beyond the collision silhouette.
+  if (boost) {
+    ctx.lineJoin = 'round';
+    ctx.globalAlpha = 0.3;
+    ctx.lineWidth = lineWidth + 7 * boost;
+    ctx.strokeStyle = visual.stroke;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
   ctx.lineWidth = lineWidth;
   strokeLayered(ctx, visual, true);
 

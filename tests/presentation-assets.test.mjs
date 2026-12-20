@@ -190,6 +190,40 @@ test('renderer sends slice enemies and boss to authored atlas renderer', () => {
   ]);
 });
 
+test('phone scaling enlarges actors and loot without changing simulation bounds', () => {
+  const calls = [];
+  const subjects = [];
+  const renderer = new Renderer({ width: 800, height: 600, getContext: () => makeContext(calls) });
+  const fieldWidth = 452;
+  renderer.landscape.boost = 790 / fieldWidth - 1;
+  renderer.characterSprites.draw = (_ctx, _entity, subject) => {
+    subjects.push(subject);
+    return true;
+  };
+  const player = Object.freeze(makePlayer('basic_knife'));
+  const enemy = Object.freeze(makeEnemy('charger'));
+  renderer.drawPlayer(player);
+  renderer.drawEnemies([enemy]);
+  renderer.drawBoss(Object.freeze(makeBoss('forest_guardian')));
+  renderer.drawDeathVisuals([{ ...enemy, kind: 'enemy', id: enemy.type }]);
+  const [hunter, charger, boss, dying] = subjects;
+  assert.ok(hunter.scale > 1.7 && hunter.scale < 1.8);
+  assert.ok(charger.scale > 1.4 && charger.scale < hunter.scale);
+  assert.ok(boss.scale > 1.1 && boss.scale < 1.25);
+  assert.equal(dying.scale, charger.scale);
+  assert.equal(dying.offsetY, charger.offsetY);
+
+  calls.length = 0;
+  renderer.lootArt = { weapons: { complete: true, naturalWidth: 40 } };
+  renderer.drawGems([Object.freeze({
+    type: 'weapon', weaponId: 'combat_knife', x: 220, y: 420, width: 22, height: 22
+  })], null);
+  const iconSize = calls.find(c => c.name === 'drawImage').args.at(-1) * fieldWidth / 800;
+  const labelSize = calls.find(c => c.name === 'scale').args[0] * 12 * fieldWidth / 800;
+  assert.ok(iconSize >= 32 && iconSize <= 38);
+  assert.ok(labelSize >= 12 && labelSize <= 14);
+});
+
 test('enemy health bars clear the enlarged authored silhouette', () => {
   const calls = [];
   const renderer = new Renderer({

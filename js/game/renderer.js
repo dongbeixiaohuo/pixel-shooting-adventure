@@ -86,7 +86,6 @@ export class Renderer {
       + enemies.length
       + gemsOnMap.length
     ) >= REDUCED_EFFECT_ENTITY_THRESHOLD;
-    const weaponOptions = { art: this.weaponArt, reducedEffects: this.reducedEffects };
     const impactRatio = state.impact?.remainingMs > 0
       ? clamp(state.impact.remainingMs / Math.max(1, state.impact.durationMs), 0, 1)
       : 0;
@@ -98,6 +97,7 @@ export class Renderer {
     ctx.save();
     ctx.translate(offsetX, offsetY);
     this.drawBackground(state);
+    const weaponOptions = { art: this.weaponArt, reducedEffects: this.reducedEffects, boost: this.boost };
     const rush = state.quickRun?.breaker?.rush;
     const calm = this.reducedEffects || state.presentation?.reduceBackgroundMotion;
     if (rush) drawRushSky(ctx, state, rush, calm);
@@ -254,17 +254,36 @@ export class Renderer {
     ctx.restore();
   }
 
+  get boost() {
+    return this.landscape?.boost || 0;
+  }
+
+  // Scale only the render descriptor. Keep the feet near the actual contact
+  // point and use the same sizing for the live sprite and its death animation.
+  sizeActor(subject) {
+    const boost = this.boost;
+    if (!boost) return subject;
+    if (subject.kind === 'player') {
+      subject.scale = Math.max(1 + boost, subject.scale ?? 1);
+      subject.offsetY = Math.round(18 * subject.scale - 12);
+    } else {
+      subject.scale = (subject.scale ?? 1) * (1 + boost * (subject.kind === 'boss' ? 0.22 : 0.65));
+      subject.offsetY = (subject.offsetY ?? 0) + Math.round(boost * 12);
+    }
+    return subject;
+  }
+
   drawPlayer(player, casualQuick = false) {
     if (player.hidden) return;
 
     const { ctx } = this;
-    const authored = this.characterSprites.draw(ctx, player, {
+    const authored = this.characterSprites.draw(ctx, player, this.sizeActor({
       kind: 'player',
       id: 'hunter',
       scale: casualQuick ? 1.28 : 1,
       offsetY: casualQuick ? 12 : 0,
       weaponId: player.weaponId
-    });
+    }));
     const sprite = getPlayerSprite(player.pose ?? 'idle');
     const visualSize = (Math.max(player.width, player.height) + 8) * (player.visualScale ?? 1);
     const frame = resolvePlayerWeaponFrame(player.weaponId, player.pose, player.moveFrame);
@@ -308,7 +327,7 @@ export class Renderer {
       ctx.strokeStyle = '#5ee7ff';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(0, 0, 20, 0, Math.PI * 2);
+      ctx.arc(0, 0, 20 * (1 + this.boost), 0, Math.PI * 2);
       ctx.stroke();
     }
 
@@ -386,12 +405,12 @@ export class Renderer {
   drawEnemyProjectile(projectile) {
     if (projectile.hostileAttack === true) {
       return this.hostileProjectileRenderer.drawAttack(projectile, {
-        reducedEffects: this.reducedEffects
+        boost: this.boost, reducedEffects: this.reducedEffects
       });
     }
 
     const { ctx } = this;
-    const radius = Math.max(projectile.width, projectile.height) / 2 + 4;
+    const radius = Math.max(projectile.width, projectile.height) / 2 + 4 + this.boost * 3;
     const angle = Math.atan2(projectile.vy, projectile.vx);
     const coreColor = projectile.timeWarp ? '#ffd166' : '#ff2d4f';
     const accentColor = projectile.timeWarp ? '#5ee7ff' : '#ffb84a';
@@ -436,15 +455,15 @@ export class Renderer {
     const { ctx } = this;
     for (const enemy of enemies) {
       const sprite = getEnemySprite(enemy.behaviorType ?? enemy.type);
-      const subject = {
+      const subject = this.sizeActor({
         kind: 'enemy',
         id: enemy.visualId ?? enemy.type,
-        ...(enemy.visualScale ? { scale: enemy.visualScale } : {})
-      };
+        scale: enemy.visualScale
+      });
       const metrics = this.characterSprites.measure(subject);
       const hitOffset = hitRenderOffset(enemy, this.reducedEffects);
       const authored = this.characterSprites.draw(ctx, { ...enemy, x: enemy.x + hitOffset.x, y: enemy.y + hitOffset.y }, subject);
-      const layout = resolveCharacterLayout(enemy, metrics);
+      const layout = resolveCharacterLayout(enemy, metrics, subject.offsetY);
 
       ctx.save();
       ctx.translate(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2);
@@ -480,7 +499,7 @@ export class Renderer {
       if (!enemy.quickFodder || enemy.health < enemy.maxHealth) drawHealthBar(
         ctx,
         -healthBarWidth / 2,
-        Math.round(layout.top) - 8,
+        Math.round(layout.top + this.boost * layout.height * 0.16) - 8,
         healthBarWidth,
         enemy.health / enemy.maxHealth,
         enemy.quickFodder === false ? '#ffb959' : '#69f3b4'
@@ -497,12 +516,12 @@ export class Renderer {
     if (guardian && boss.phase === 2) drawAwakening(ctx, boss, this.reducedEffects);
     if (guardian && boss.shieldActive) drawCrownGuard(ctx, boss, this.reducedEffects);
     if (casualQuick && boss.attackProfileId === 'quick_boss') drawNeedleCrown(ctx, boss);
-    const authored = this.characterSprites.draw(ctx, { ...boss, x: boss.x + hitOffset.x, y: boss.y + hitOffset.y }, {
+    const authored = this.characterSprites.draw(ctx, { ...boss, x: boss.x + hitOffset.x, y: boss.y + hitOffset.y }, this.sizeActor({
       kind: 'boss',
       scale: guardian ? 0.96 : casualQuick ? 1.22 : 1,
       offsetY: guardian ? 16 : 0,
       id: boss.visualId ?? boss.archetype
-    });
+    }));
 
     if (!authored) {
       ctx.save();
@@ -538,12 +557,12 @@ export class Renderer {
 
   drawDeathVisuals(visuals) {
     for (const visual of visuals) {
-      this.characterSprites.draw(this.ctx, visual, {
+      this.characterSprites.draw(this.ctx, visual, this.sizeActor({
         kind: visual.kind,
         id: visual.id,
         weaponId: visual.weaponId,
         ...(visual.scale ? { scale: visual.scale } : {})
-      });
+      }));
     }
   }
 
@@ -576,7 +595,7 @@ export class Renderer {
     if (!gems.length) return;
     this.ctx.save();
     for (const gem of gems) {
-      drawLootPickup(this.ctx, gem, this.lootArt, this.reducedEffects);
+      drawLootPickup(this.ctx, gem, this.lootArt, this.reducedEffects, 1 + this.boost * 0.76);
       if (gem.type === 'weapon') {
         this.drawWeaponGemLabel(gem, player);
       }
@@ -599,13 +618,15 @@ export class Renderer {
     const showDetail = preview.tone === 'danger' || !player || distance(gem, player) < 160;
 
     ctx.save();
+    const zoom = this.boost ? 1.08 * (1 + this.boost) : 1;
+    if (zoom !== 1) ctx.scale(zoom, zoom);
     ctx.font = '12px Consolas, monospace';
     const width = Math.ceil(Math.max(ctx.measureText(name).width, showDetail ? ctx.measureText(detail).width : 0) + 14);
     const height = showDetail ? 33 : 19;
-    const left = Math.round(clamp(centerX - width / 2, 4, this.width - width - 4));
-    const below = gem.y + gem.height + 7;
-    const desiredTop = below + height <= this.height - 4 ? below : gem.y - height - 14;
-    const top = Math.round(clamp(desiredTop, 4, this.height - height - 4));
+    const left = Math.round(clamp(centerX / zoom - width / 2, 4, this.width / zoom - width - 4));
+    const below = (gem.y + gem.height) / zoom + 7;
+    const desiredTop = below + height <= this.height / zoom - 4 ? below : gem.y / zoom - height - 14;
+    const top = Math.round(clamp(desiredTop, 4, this.height / zoom - height - 4));
 
     ctx.globalAlpha = showDetail ? 0.9 : 0.76;
     ctx.fillStyle = '#050a12';
@@ -644,7 +665,7 @@ export class Renderer {
     }
     ctx.globalAlpha = 1;
 
-    ctx.font = '700 14px "Courier New", monospace';
+    ctx.font = `700 ${Math.round(14 + 10 * this.boost)}px "Courier New", monospace`;
     ctx.textAlign = 'center';
     for (const floater of floaters) {
       const y = guardian && floater.x > 110 && floater.x < 690 ? Math.max(66, floater.y) : floater.y;
@@ -753,13 +774,13 @@ function drawHealthBar(ctx, x, y, width, ratio, color = '#00ff88') {
   ctx.restore();
 }
 
-function resolveCharacterLayout(entity, metrics) {
+function resolveCharacterLayout(entity, metrics, offsetY = 0) {
   if (!metrics) {
     const size = Math.max(entity.width, entity.height) + 8;
     return { width: size, height: size, top: -size / 2, centerY: 0 };
   }
 
-  const top = entity.height / 2 - metrics.anchorY;
+  const top = entity.height / 2 - metrics.anchorY + offsetY;
   return {
     width: metrics.drawWidth,
     height: metrics.drawHeight,
