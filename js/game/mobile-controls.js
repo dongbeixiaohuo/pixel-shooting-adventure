@@ -84,13 +84,16 @@ export class MobileControls {
       if (button.hidden !== hidden) button.hidden = hidden;
       if (button.disabled !== (!enabled || hidden)) button.disabled = !enabled || hidden;
       if (button.dataset.inputCode === 'KeyR') {
+        const seconds = Math.ceil((state.skillCooldownMs ?? 0) / 1000);
+        setCompactLabel(button, state.skillReady === false ? `${seconds}s` : '技能');
         const label = state.skillReady === false
-          ? `技能 ${Math.ceil((state.skillCooldownMs ?? 0) / 1000)}s`
+          ? `技能 ${seconds}s`
           : '技能 就绪';
         if (button.textContent !== label) button.textContent = label;
       }
       if (button.dataset.inputCode === 'KeyE') {
         const active = state.dualWieldActive === true;
+        setCompactLabel(button, active ? `${Math.ceil(state.dualWieldMs / 1000)}s` : '双持');
         const label = active ? `双持 ${Math.ceil((state.dualWieldMs ?? 0) / 1000)}s` : '双持';
         if (button.textContent !== label) button.textContent = label;
         const pressed = String(active);
@@ -164,6 +167,10 @@ export function normalizeJoystickVector(clientX, clientY, rect, deadZone = 0.12)
     x: rawX / magnitude * scaledMagnitude,
     y: rawY / magnitude * scaledMagnitude
   };
+}
+
+function setCompactLabel(button, label) {
+  if (button.dataset.short !== label) button.dataset.short = label;
 }
 
 function getPointerId(event) {

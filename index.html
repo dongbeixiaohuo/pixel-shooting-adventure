@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <link rel="preload" as="fetch" href="./js/game/hostile-attack-profiles.json" crossorigin>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>棱镜纪元：时骸猎手</title>
   <meta name="description" content="移动与开火推进时间，停下观察再反击。无需注册，三波敌人、免费强化和一个 Boss，随时轻松来一局。">
   <meta name="theme-color" content="#061017">
@@ -23,11 +23,13 @@
   <meta name="twitter:image:alt" content="青绿棱镜沙漏，品牌概念插画。">
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/entry/favicon-32.png">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="js/game/landscape.css">
 </head>
 <body>
   <main id="gameShell" class="game-shell" aria-label="棱镜纪元：时骸猎手">
     <div class="battlefield-viewport">
       <canvas id="gameCanvas" width="800" height="600" data-shoot-surface="true" tabindex="0" aria-label="战场：方向键或 WASD 移动，空格开火，Esc 暂停"></canvas>
+      <canvas id="landscapeScene" aria-hidden="true" width="1" height="1"></canvas>
     </div>
 
     <div class="combat-header" role="region" aria-label="战斗状态与提示" tabindex="0">
@@ -91,11 +93,14 @@
 
     </div>
 
+    <div id="edgeCues" aria-hidden="true">
+      <span id="edgeStage"></span><span id="edgeAlert"></span><span id="edgeEvent"></span>
+    </div>
     <p id="messageLine" class="message-line">选择模式开始。</p>
 
     <section id="mobileControls" class="mobile-controls" aria-label="移动端战斗控制">
       <div class="mobile-utility-controls">
-        <button class="mobile-control-button mobile-utility-button" type="button" data-input-code="Escape" aria-label="暂停游戏">暂停</button>
+        <button class="mobile-control-button mobile-utility-button" type="button" id="touchPause" data-input-code="Escape" aria-label="暂停游戏">暂停</button>
         <button class="mobile-control-button mobile-utility-button" type="button" data-input-code="KeyU" aria-label="打开升级">升级</button>
         <button class="mobile-control-button mobile-utility-button" type="button" data-input-code="KeyI" aria-label="打开武器图鉴">图鉴</button>
       </div>
@@ -128,7 +133,7 @@
               <button id="startNormalBtn" class="campaign-start" type="button">开始完整战役 <span>55 关冒险 · 关口自动保存</span></button>
             </div>
             <button id="playRoll" type="button" hidden>接受同局挑战 · 同守关者、奇遇和遗物</button>
-            <p class="quick-entry-note">短局仅记本机 · 免费强化 · 不参与公网排名</p>
+            <p class="quick-entry-note"><span class="rotate-tip">横过手机，双手操作更方便</span>短局仅记本机 · 免费强化 · 不参与公网排名</p>
             <p id="quickBest" class="quick-best">本机最佳 — · 还没有短局记录</p>
             <figure class="entry-demo">
               <video id="entryDemo" controls muted playsinline preload="none" poster="/assets/entry/time-control-poster.webp" width="800" height="600" tabindex="0" aria-label="观看时间控制实机演示" aria-describedby="entryDemoDescription">
@@ -294,26 +299,40 @@
       <div class="panel compact">
         <h2>游戏暂停</h2>
         <button id="resumeBtn" class="primary">继续</button>
-        <button id="pauseTestCodeBtn" type="button">测试口令（F8）</button>
+        <div class="pause-tools">
+          <button id="pauseUpgradeBtn" type="button">升级</button>
+          <button id="pauseArmoryBtn" type="button">武器图鉴</button>
+          <button id="pauseAdjustBtn" type="button" aria-expanded="false" aria-controls="pauseOptions">操作设置</button>
+        </div>
+        <div id="pauseDetails">
+          <strong id="pauseStage"></strong>
+          <span id="pauseGear"></span>
+          <span id="pauseResources"></span>
+          <span id="pauseRelics"></span>
+          <small id="pauseHint"></small>
+        </div>
         <p id="pauseCampaignSaveStatus" class="quick-entry-note" role="status" hidden></p>
         <button id="retryCampaignSaveBtn" type="button" hidden>重试保存关口</button>
-        <label class="music-setting" for="pauseMusicToggle">
-          <span>背景音乐</span>
-          <input id="pauseMusicToggle" type="checkbox" checked>
-        </label>
-        <button id="toggleCinematicBtn" type="button">开启录屏净屏（Shift+C）</button>
-        <details class="comfort-settings">
-          <summary>手机操作</summary>
-          <label class="music-setting" for="pauseOneHandToggle"><span>单手辅助射击</span><input id="pauseOneHandToggle" type="checkbox" aria-describedby="pauseControlSettingsStatus"></label>
-          <p id="pauseControlSettingsStatus" class="quick-entry-note" role="status"></p>
-        </details>
-        <details class="comfort-settings">
-          <summary>画面舒适度</summary>
-          <label class="music-setting"><span>关闭镜头震动</span><input id="pauseReduceShake" type="checkbox"></label>
-          <label class="music-setting"><span>减少闪光（关闭全屏受击闪光）</span><input id="pauseReduceFlashes" type="checkbox"></label>
-          <label class="music-setting"><span>关闭背景动效</span><input id="pauseReduceBackgroundMotion" type="checkbox"></label>
-          <p id="pauseVisualSettingsStatus" class="quick-entry-note" role="status"></p>
-        </details>
+        <div id="pauseOptions">
+          <button id="pauseTestCodeBtn" type="button">测试口令（F8）</button>
+          <label class="music-setting" for="pauseMusicToggle">
+            <span>背景音乐</span>
+            <input id="pauseMusicToggle" type="checkbox" checked>
+          </label>
+          <button id="toggleCinematicBtn" type="button">开启录屏净屏（Shift+C）</button>
+          <details class="comfort-settings">
+            <summary>手机操作</summary>
+            <label class="music-setting" for="pauseOneHandToggle"><span>单手辅助射击</span><input id="pauseOneHandToggle" type="checkbox" aria-describedby="pauseControlSettingsStatus"></label>
+            <p id="pauseControlSettingsStatus" class="quick-entry-note" role="status"></p>
+          </details>
+          <details class="comfort-settings">
+            <summary>画面舒适度</summary>
+            <label class="music-setting"><span>关闭镜头震动</span><input id="pauseReduceShake" type="checkbox"></label>
+            <label class="music-setting"><span>减少闪光（关闭全屏受击闪光）</span><input id="pauseReduceFlashes" type="checkbox"></label>
+            <label class="music-setting"><span>关闭背景动效</span><input id="pauseReduceBackgroundMotion" type="checkbox"></label>
+            <p id="pauseVisualSettingsStatus" class="quick-entry-note" role="status"></p>
+          </details>
+        </div>
         <button id="restartBtn">重新开始</button>
         <button id="quitBtn">返回菜单</button>
       </div>

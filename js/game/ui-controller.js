@@ -18,6 +18,8 @@ export class UIController {
     this.dismissedLootKeys = new Set();
     this.visibleLootKey = null;
     this.cacheRefs();
+    this.touchScreen = globalThis.matchMedia?.('(any-pointer: coarse)');
+    this.wideScreen = globalThis.matchMedia?.('(orientation: landscape) and (min-width: 540px) and (max-height: 560px)');
     this.modalFocus = new ModalFocus(this.refs.gameShell, this.refs.gameCanvas);
     this.modalDismiss = {};
     this.markupCache = new WeakMap();
@@ -134,6 +136,13 @@ export class UIController {
     this.refs.retryCampaignSaveBtn?.addEventListener('click', actions.retryCampaignSave);
     this.refs.menuRetryCampaignSaveBtn?.addEventListener('click', actions.retryCampaignSave);
     document.getElementById('resumeBtn').addEventListener('click', actions.resume);
+    this.refs.pauseUpgradeBtn?.addEventListener('click', actions.pauseUpgrade);
+    this.refs.pauseArmoryBtn?.addEventListener('click', actions.pauseArmory);
+    this.refs.pauseAdjustBtn?.addEventListener('click', () => {
+      const expanded = this.refs.pauseAdjustBtn.getAttribute('aria-expanded') === 'true';
+      this.refs.pauseAdjustBtn.setAttribute('aria-expanded', String(!expanded));
+      setText(this.refs.pauseAdjustBtn, expanded ? '操作设置' : '本局详情');
+    });
     document.getElementById('restartBtn').addEventListener('click', actions.restart);
     document.getElementById('quitBtn').addEventListener('click', actions.quit);
     document.getElementById('gameOverRestartBtn').addEventListener('click', actions.restart);
@@ -277,6 +286,11 @@ export class UIController {
   }
 
   showPause(visible) {
+    if (visible && this.refs.pauseAdjustBtn) {
+      this.refs.pauseAdjustBtn.setAttribute('aria-expanded', 'false');
+      setText(this.refs.pauseAdjustBtn, '操作设置');
+      setValue(this.refs.pauseMenu.firstElementChild, 'scrollTop', 0);
+    }
     this.modalFocus.setVisible(this.refs.pauseMenu, visible, this.refs.resumeBtn, this.modalDismiss.pauseMenu);
   }
 
@@ -479,7 +493,11 @@ export class UIController {
   updateTutorial(tutorial) {
     if (!this.refs.tutorialPanel) return;
     this.refs.tutorialPanel.classList.toggle('hidden', !tutorial);
-    if (tutorial && this.refs.tutorialHint.textContent !== tutorial.hint) this.refs.tutorialHint.textContent = tutorial.hint;
+    if (!tutorial) return;
+    const shortHint = this.touchScreen?.matches && this.wideScreen?.matches
+      ? { move: '① 拖动左侧摇杆移动', freeze: '② 松开摇杆和发射，时间静止', shoot: '③ 按住发射，时间流动',
+          dodge: tutorial.projectile || tutorial.telegraph ? '④ 上下移动，避开练习弹' : '④ 松手停时，准备躲避' }[tutorial.step] : '';
+    setText(this.refs.tutorialHint, shortHint || tutorial.hint);
   }
 
   updateQuickBest(progress, failed = false) {
@@ -603,6 +621,11 @@ export class UIController {
         ? 'draft'
         : forgeReady ? 'forge' : 'idle';
     setValue(this.refs.openUpgradeBtn.dataset, 'ready', ready);
+    if (this.refs.touchPause && this.refs.touchPause.dataset.ready !== ready) {
+      this.refs.touchPause.dataset.ready = ready;
+      this.refs.touchPause.setAttribute('aria-label', ready === 'idle' ? '暂停游戏' : '暂停游戏，有可用强化');
+    }
+    setText(this.refs.pauseUpgradeBtn, ready === 'idle' ? '升级' : forgeReady ? '武器可升' : '强化 ×' + draftCharges);
     setText(this.refs.upgradeReadyCount, `强化 ${draftCharges}`);
     setValue(this.refs.weaponUpgradeReady, 'hidden', !forgeReady);
     setValue(this.refs.upgradeReadyCount, 'hidden', draftCharges <= 0);
@@ -823,7 +846,9 @@ export class UIController {
     setText(this.refs.threatValue, `${snapshot.threat.label} ${snapshot.threat.score.toFixed(1)}`);
     setValue(this.refs.threatFill.style, 'width', `${snapshot.threat.score * 10}%`);
 
-    setText(this.refs.timeBadge, snapshot.time.label);
+    const wideTouch = this.touchScreen?.matches && this.wideScreen?.matches;
+    const message = this.touchScreen?.matches ? snapshot.message?.replace('按 U', '点暂停菜单') : snapshot.message;
+    setText(this.refs.timeBadge, wideTouch && snapshot.time.tone === 'flowing' ? '时间流动' : snapshot.time.label);
     setValue(this.refs.timeBadge.dataset, 'state', snapshot.time.tone);
     setValue(this.refs.timeBadge.dataset, 'pressure', snapshot.time.pressure > 0 ? 'active' : 'idle');
     const afterglow = snapshot.afterglow ?? { remainingMs: 0, capacityMs: 1 };
@@ -848,14 +873,60 @@ export class UIController {
     } else if (rift && !snapshot.messagePriorityMs) {
       setText(this.refs.messageLine, rift.casts ? `裂时斩 × ${rift.casts}　斩杀额外 +15 分` : '击破或格挡蓄能，完美闪避直接蓄满。');
     } else if (snapshot.messagePriorityMs > 0) {
-      setText(this.refs.messageLine, snapshot.message);
+      setText(this.refs.messageLine, message);
     } else if (snapshot.time.pressure > 0) {
       setText(this.refs.messageLine, `静止压力 ${snapshot.time.pressure.toFixed(1)}：移动会清除压力；继续停驻会提高威胁。`);
     } else {
-      setText(this.refs.messageLine, snapshot.message);
+      setText(this.refs.messageLine, message);
     }
 
+    if (this.touchScreen?.matches && this.refs.edgeCues) {
+      setValue(this.refs.gameShell.dataset, 'critical', healthRatio <= 0.25 ? 'true' : 'false');
+      if (snapshot.paused) this.updatePauseDetails(snapshot);
+      if (wideTouch && snapshot.state === 'playing') this.updateEdgeCues(snapshot, afterglowRatio);
+      else this.lastEdgeWeapon = null;
+    }
     this.updateLootReveal(snapshot.lootReveal);
+  }
+
+  updatePauseDetails(s) {
+    const { normal, ultimate, advanced, shield, relic } = s.gems;
+    setText(this.refs.pauseStage, s.quickRun ? this.refs.quickProgress.textContent.split('\n')[0]
+      : `${s.chapter.shortName} · ${s.runStage === 'hidden_trial' ? s.levelLabel : '第 ' + s.level + ' 关'} · ${s.score} 分`);
+    setText(this.refs.pauseGear, `${this.refs.weaponValue.textContent} · 连击 ${s.combo.count}× · ${s.threat.label}`);
+    setText(this.refs.pauseResources, `晶尘 ${normal}　晶核 ${ultimate}　魂质 ${advanced}　棱片 ${shield}　密钥 ${relic ?? 0}`);
+    setText(this.refs.pauseRelics, this.refs.timeRelicHud.textContent);
+    setText(this.refs.pauseHint, s.quickRun ? s.quickRun.hint : this.refs.messageLine.textContent);
+  }
+
+  updateEdgeCues(s, glow) {
+    const { edgeStage, edgeAlert, edgeEvent, gameShell } = this.refs;
+    const quick = s.quickRun, rift = quick?.breaker;
+    const stopped = quick && !quick.challenge && s.time.tone === 'frozen' && !s.presentation?.reduceFlashes;
+    setValue(gameShell.dataset, 'stopped', stopped ? 'true' : 'false');
+    setValue(gameShell.dataset, 'glow', glow < 1 && s.time.tone === 'frozen' ? 'true' : 'false');
+    setText(edgeStage, s.tutorial ? '' : quick ? quick.stage === 4 ? '首领战'
+      : `第 ${quick.stage}/3 波 · ${quick.pack}/${quick.totalPacks} 组` : '');
+    const alert = rift?.armed ? '再动释放裂时斩' : rift?.ready ? '松手停时蓄势'
+      : rift?.rush?.hunt ? `击破金冠 · ${Math.ceil(rift.rush.hunt / 1000)} 秒`
+      : s.boss?.shieldActive ? '金盾 · 反击破盾'
+      : s.threat.score >= 6.5 ? s.threat.label : '';
+    setText(edgeAlert, alert);
+    const weapon = this.refs.weaponValue.textContent;
+    const now = performance.now();
+    if (this.lastEdgeWeapon && this.lastEdgeWeapon !== weapon) {
+      this.edgeFlash = weapon;
+      this.edgeUntil = now + 1350;
+    } else if (s.combo.count >= 3 && this.lastEdgeCombo !== s.combo.count && this.edgeUntil <= now) {
+      this.edgeFlash = `连击 ×${s.combo.count}`;
+      this.edgeUntil = now + 750;
+    }
+    if (!this.lastEdgeWeapon) this.edgeUntil = 0;
+    this.lastEdgeWeapon = weapon;
+    this.lastEdgeCombo = s.combo.count;
+    const message = this.refs.messageLine.textContent;
+    const brief = s.messagePriorityMs > 0 && !alert && message.length <= 18;
+    setText(edgeEvent, s.tutorial ? '' : this.edgeUntil > now ? this.edgeFlash : brief ? message : '');
   }
 
   updateLootReveal(reveal) {

@@ -54,12 +54,14 @@ export class BattlefieldBackgroundRenderer {
     return this.isReady(state.level);
   }
 
-  draw(ctx, state, width, height) {
+  draw(ctx, state, width, height, landscape) {
     if (state.quickRun && !state.quickRun.challenge && this.realms?.naturalWidth) {
       const tile = state.quickRun.stage - 1;
       const w = this.realms.naturalWidth / 2, h = this.realms.naturalHeight / 2;
-      ctx.drawImage(this.realms, (tile % 2) * w + 2, Math.floor(tile / 2) * h + 2,
-        w - 4, h - 4, 0, 0, width, height);
+      const x = (tile % 2) * w + 2, y = Math.floor(tile / 2) * h + 2;
+      if (!landscape?.draw(ctx, this.realms, x, y, w - 4, h - 4, width, height)) {
+        ctx.drawImage(this.realms, x, y, w - 4, h - 4, 0, 0, width, height);
+      }
       if (!state.presentation?.reduceBackgroundMotion) {
         drawRealmMotes(ctx, tile, state.worldTimeMs / 1000, width, height);
       }
@@ -71,7 +73,9 @@ export class BattlefieldBackgroundRenderer {
     const image = this.preload(state.level);
     this.preload(state.nextSceneLevel ?? state.level + 1);
     if (!image?.complete || image.naturalWidth <= 0) return false;
-    ctx.drawImage(image, 0, 0, width, height);
+    if (!landscape?.draw(ctx, image, 0, 0, image.naturalWidth, image.naturalHeight, width, height)) {
+      ctx.drawImage(image, 0, 0, width, height);
+    }
 
     const backgroundTime = state.presentation?.reduceBackgroundMotion ? 0 : state.worldTimeMs;
     const animation = getBackgroundAnimation(scene, backgroundTime, state.boss?.phase);
