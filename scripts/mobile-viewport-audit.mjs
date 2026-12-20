@@ -30,11 +30,21 @@ try {
     page.on('pageerror', (error) => pageErrors.push(error.message));
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => globalThis.pixelShootingAdventure);
+    if (viewport.name === 'portrait') {
+      const toggle = page.locator('#menu .turn-screen');
+      await toggle.tap();
+      assert.equal(await toggle.textContent(), '恢复竖屏');
+      const start = await page.locator('#startNormalBtn').boundingBox();
+      assert.ok(start.height > start.width && start.y + start.height <= viewport.height);
+      await toggle.tap();
+      assert.equal(await toggle.textContent(), '切换横屏');
+    }
     await page.locator('.advanced-entry > summary').click();
     await page.locator('#playerNameInput').fill(`移动验收-${viewport.name}`);
     await page.locator('#startNormalBtn').click();
     await page.waitForFunction(() => globalThis.pixelShootingAdventure?.state === 'playing');
-    await page.waitForTimeout(350);
+    await page.waitForFunction(() => globalThis.pixelShootingAdventure.areGameplayControlsEnabled());
+    await page.locator('#touchPause').waitFor({ state: 'visible' });
 
     const multiTouch = await page.evaluate(async () => {
       const joystick = document.querySelector('[data-mobile-joystick]');
@@ -148,13 +158,56 @@ try {
 
     const screenshotPath = resolve(outputDirectory, `${viewport.name}.png`);
     await page.screenshot({ path: screenshotPath, fullPage: false });
-    const checks = viewport.name === 'landscape' ? await checkLandscape(page) : [];
+    const checks = viewport.name === 'landscape' ? await checkLandscape(page) : await checkManualTurn(page);
     assert.deepEqual(pageErrors, [], 'Mobile dialog and touch errors');
     report.push({ viewport, screenshotPath, layout, multiTouch, pageErrors, checks });
     await context.close();
   }
 } finally {
   await browser.close();
+}
+
+// Leave the browser in portrait, just like an orientation-locked phone.
+async function checkManualTurn(page) {
+  const tap = selector => page.locator(selector).tap();
+  const controls = () => page.waitForFunction(() => pixelShootingAdventure.areGameplayControlsEnabled());
+  await tap('#touchPause');
+  await tap('#pauseMenu .turn-screen');
+  await tap('#resumeBtn');
+  await controls();
+  const layer = page.locator('#landscapeScene');
+  await layer.waitFor({ state: 'visible' });
+  assert.ok(await page.evaluate(() => innerHeight > innerWidth && document.documentElement.scrollWidth <= innerWidth));
+  const stick = await page.locator('[data-mobile-joystick]').boundingBox();
+  const fire = await page.locator('[data-input-code="Space"]').boundingBox();
+  const canvas = await page.locator('#gameCanvas').boundingBox();
+  assert.ok(stick.y + stick.height <= canvas.y && fire.y >= canvas.y + canvas.height);
+  const session = await page.context().newCDPSession(page);
+  for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+    const touchPoints = [
+      { id: 1, x: stick.x + stick.width * (0.5 - dy * 0.4), y: stick.y + stick.height * (0.5 + dx * 0.4) },
+      { id: 2, x: fire.x + fire.width / 2, y: fire.y + fire.height / 2 }
+    ];
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
+    const [move, shot] = await page.evaluate(() => {
+      const input = pixelShootingAdventure.input;
+      return [input.getMovementVector(), input.getShootSignal().down];
+    });
+    assert.ok(shot && dx * move.x + dy * move.y > 0.6, 'Manual rotation must match both thumb directions');
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+  await session.detach();
+  await tap('#touchPause');
+  await tap('#pauseMenu .turn-screen');
+  await layer.waitFor({ state: 'hidden' });
+  await tap('#pauseMenu .turn-screen');
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForFunction(() => !document.body.hasAttribute('data-turned'));
+  await tap('#resumeBtn');
+  await controls();
+  const box = await layer.boundingBox();
+  assert.ok(box.width > box.height, 'Native rotation must cancel the manual turn');
+  return [{ manualLandscape: true, directions: 4, simultaneousFire: true, nativeHandoff: true }];
 }
 
 async function checkLandscape(page) {

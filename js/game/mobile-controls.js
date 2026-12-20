@@ -113,7 +113,10 @@ export class MobileControls {
 
   updateJoystick(event) {
     const rect = this.joystick.getBoundingClientRect();
-    const movement = normalizeJoystickVector(event.clientX, event.clientY, rect);
+    const vector = normalizeJoystickVector(event.clientX, event.clientY, rect);
+    // Invert the clockwise quarter turn before applying movement and knob travel.
+    const movement = this.documentTarget?.body?.hasAttribute('data-turned')
+      ? { x: vector.y, y: -vector.x } : vector;
     this.input.setVirtualMovement(movement.x, movement.y);
     this.input.setAssistedFire(this.state.assistedFireEnabled && (movement.x !== 0 || movement.y !== 0));
     const travel = Math.max(0, Math.min(rect.width, rect.height) / 2 - 28);

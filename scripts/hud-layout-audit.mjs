@@ -39,6 +39,7 @@ try {
       if (mode === 'survival') await page.locator('.advanced-entry > summary').click();
       await page.locator(`#start${mode === 'normal' ? 'Normal' : mode === 'survival' ? 'Survival' : 'Quick'}Btn`).click();
       await page.waitForFunction(() => globalThis.pixelShootingAdventure?.areGameplayControlsEnabled());
+      if (viewport.touch) await page.locator('#touchPause').waitFor({ state: 'visible' });
       for (const cinematic of [false, true]) {
         if (cinematic) {
           await page.locator('#gameCanvas').focus();
@@ -83,6 +84,9 @@ try {
         }
       });
       await page.waitForFunction(() => document.getElementById('gameShell').dataset.cinematic === 'false');
+      // Spawning the last level can still be loading sprites after cinematic mode clears.
+      await page.waitForFunction(() => globalThis.pixelShootingAdventure.areGameplayControlsEnabled());
+      if (viewport.touch) await page.locator('#touchPause').waitFor({ state: 'visible' });
       const boundary = await page.evaluate(readHudLayout);
       reports.push({ name: `${viewport.width}x${viewport.height}-${viewport.touch ? 'touch' : 'pointer'}-${mode}-seeded-boundary`, layout: boundary, errors: [...errors] });
       if (boundary.issues.length) await page.screenshot({ path: resolve(outputDirectory, `${viewport.width}x${viewport.height}-${viewport.touch ? 'touch' : 'pointer'}-${mode}-boundary.png`) });

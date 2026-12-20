@@ -1,3 +1,5 @@
+import { gameRect } from './landscape-scene.js';
+
 // Page-lifetime presentation cache. Observers only invalidate; combat frames do
 // not measure layout again unless the canvas or its covering UI has changed.
 export class WarningOverlayLayout {
@@ -32,7 +34,8 @@ export class WarningOverlayLayout {
     this.dirty = false;
     this.rects = [];
     if (!this.elements.length) return this.rects;
-    const canvas = this.canvas.getBoundingClientRect();
+    const turned = this.canvas.ownerDocument?.body?.hasAttribute?.('data-turned');
+    const canvas = gameRect(this.canvas.getBoundingClientRect(), turned);
     if (!(canvas.width > 0 && canvas.height > 0)) return this.rects;
     const sx = this.canvas.width / canvas.width, sy = this.canvas.height / canvas.height;
     for (const element of this.elements) {
@@ -42,7 +45,8 @@ export class WarningOverlayLayout {
         range.selectNodeContents(element);
         rects = range.getClientRects();
       } else rects = [element.getBoundingClientRect()];
-      for (const rect of rects) {
+      for (const box of rects) {
+        const rect = gameRect(box, turned);
         if (!(rect.width > 0 && rect.height > 0)) continue;
         const x = Math.max(0, (rect.left - canvas.left) * sx);
         const y = Math.max(0, (rect.top - canvas.top) * sy);
