@@ -1,5 +1,6 @@
 import { clamp, distance } from '../core/math.js';
 import { drawCounterReady, hitRenderOffset } from './combat-feedback.js';
+import { LandscapeScene } from './landscape-scene.js';
 import { BattlefieldBackgroundRenderer } from './battlefield-background-renderer.js';
 import { CharacterSpriteRenderer } from './character-sprite-renderer.js';
 import { HostileProjectileRenderer, drawCastSpark } from './hostile-projectile-renderer.js';
@@ -19,6 +20,7 @@ const REDUCED_EFFECT_ENTITY_THRESHOLD = 48;
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
+    this.landscape = new LandscapeScene(canvas);
     this.ctx = canvas.getContext('2d');
     this.ctx.imageSmoothingEnabled = false;
     this.width = canvas.width;
@@ -151,7 +153,7 @@ export class Renderer {
     const { ctx, width, height } = this;
     const theme = state.theme;
     const backgroundTime = state.presentation?.reduceBackgroundMotion ? 0 : state.worldTimeMs;
-    const authoredBackground = this.battlefieldBackgrounds?.draw(ctx, state, width, height) ?? false;
+    const authoredBackground = this.battlefieldBackgrounds?.draw(ctx, state, width, height, this.landscape) ?? false;
 
     if (!authoredBackground) {
       const gradientKey = `${width}:${height}:${theme.backgroundA}:${theme.backgroundB}`;
@@ -204,7 +206,7 @@ export class Renderer {
     const danger = state.quickRun && !state.quickRun.challenge
       ? 1 - state.player.health / state.player.maxHealth * 2.5
       : clamp(state.threat.visuals.dangerAlpha, 0, 1);
-    if (danger > 0.12) {
+    if (danger > 0.12 && !this.landscape?.active) {
       const inset = 5 + danger * 6;
       ctx.save();
       ctx.globalAlpha = 0.18 + danger * 0.24;
@@ -231,6 +233,11 @@ export class Renderer {
     ctx.ellipse(x, player.y + player.height, player.width * 0.74, 4, 0, 0, Math.PI);
     ctx.stroke();
 
+    // In landscape the vignette spans the scenery as well as the arena.
+    if (this.landscape?.active) {
+      ctx.restore();
+      return;
+    }
     const cinematic = Boolean(state.presentation?.cinematic);
     const stopped = frozen && state.quickRun && !state.quickRun.challenge && !state.presentation?.reduceFlashes;
     const gradientKey = `${x}:${y}:${width}:${height}:${cinematic}:${!!stopped}`;
@@ -510,11 +517,19 @@ export class Renderer {
 
     drawHealthBar(ctx, 170, 22, 460, boss.health / boss.maxHealth,
       guardian && boss.shieldActive ? '#ffd56e' : guardian && boss.phase === 2 ? boss.color : '#ff586c');
+    if (this.landscape?.active && !guardian && boss.name) {
+      ctx.save();
+      ctx.font = 'bold 21px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fff1ba';
+      ctx.fillText(boss.name, 400, 51, 440);
+      ctx.restore();
+    }
     if (guardian) {
       ctx.save();
       ctx.fillStyle = '#fff1ba';
       ctx.fillRect(169 + 460 * boss.awakenAt, 19, 2, 10);
-      ctx.font = 'bold 15px sans-serif';
+      ctx.font = this.landscape?.active ? 'bold 21px sans-serif' : 'bold 15px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText((boss.phase === 2 ? 'Ⅱ  ' : 'Ⅰ  ') + (guardianSignatureActive(boss) ? boss.moveName : boss.name), 400, 47);
       ctx.restore();

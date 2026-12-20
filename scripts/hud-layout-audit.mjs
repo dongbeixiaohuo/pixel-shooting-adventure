@@ -36,7 +36,7 @@ try {
       const observedScripts = await page.locator('script[src]').evaluateAll(nodes => nodes.map(node => node.src).sort());
       clientScripts ??= observedScripts;
       assert.deepEqual(observedScripts, clientScripts, 'All layout cases must use the same client build');
-      if (mode !== 'quick') await page.locator('.advanced-entry > summary').click();
+      if (mode === 'survival') await page.locator('.advanced-entry > summary').click();
       await page.locator(`#start${mode === 'normal' ? 'Normal' : mode === 'survival' ? 'Survival' : 'Quick'}Btn`).click();
       await page.waitForFunction(() => globalThis.pixelShootingAdventure?.areGameplayControlsEnabled());
       for (const cinematic of [false, true]) {
@@ -106,9 +106,9 @@ try {
           assert.deepEqual(layout.issues, [], `${rotationName}: rotation must retain non-overlapping status, controls and battlefield`);
           if (layout.viewport.width > layout.viewport.height) {
             const hud = layout.cues.find(c => c.label === 'hud');
-            const pause = layout.cues.find(c => c.label === 'Escape');
-            assert.ok(hud && pause && pause.y - hud.bottom >= 4,
-              `${rotationName}: leave clearance between HUD and controls for different font metrics`);
+            const pause = layout.cues.find(c => c.label === 'touchPause');
+            assert.ok(hud && pause && pause.x - hud.right >= 4,
+              `${rotationName}: after rotation health and pause belong on opposite sides`);
           }
         }
       }
@@ -121,7 +121,8 @@ try {
         const beforeScroll = await page.evaluate(() => ({ world: pixelShootingAdventure.worldTimeMs, x: pixelShootingAdventure.player.x, y: pixelShootingAdventure.player.y }));
         await page.locator('.combat-header').focus();
         await page.keyboard.press('End');
-        if (viewport.touch) await page.waitForFunction(() => document.querySelector('.combat-header').scrollTop > 0);
+        const scrollable = await page.locator('.combat-header').evaluate(el => el.scrollHeight > el.clientHeight + 1);
+        if (viewport.touch && scrollable) await page.waitForFunction(() => document.querySelector('.combat-header').scrollTop > 0);
         const afterScroll = await page.evaluate(() => ({ world: pixelShootingAdventure.worldTimeMs, x: pixelShootingAdventure.player.x, y: pixelShootingAdventure.player.y }));
         assert.deepEqual(afterScroll, beforeScroll, 'Scrolling status must not move the player or advance world time');
         enlarged.textAccess = await page.evaluate(() => {

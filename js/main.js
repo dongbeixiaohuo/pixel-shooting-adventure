@@ -54,6 +54,8 @@ ui.bind({
   chooseQuickUpgrade: (id) => game.chooseQuickUpgrade(id),
   chooseTimeRelic: (id) => game.chooseTimeRelic(id),
   resume: () => game.resume(),
+  pauseUpgrade: () => game.openUpgrade(true),
+  pauseArmory: () => game.openArmory(true),
   restart: () => game.restart(),
   confirmLeaderboardSubmission: (choice) => game.confirmLeaderboardSubmission(choice),
   retryLeaderboardSubmission: (resultId) => game.retryLeaderboardSubmission(resultId),

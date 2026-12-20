@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright-core';
+import { readHudLayout } from '../tests/helpers/hud-layout-readback.mjs';
 
 const baseUrl = process.argv[2] ?? 'http://127.0.0.1:4178';
 const outputDirectory = resolve(process.argv[3] ?? 'output/mobile-qa');
@@ -23,6 +24,7 @@ try {
       hasTouch: true,
       isMobile: true
     });
+    await context.route('**/api/**', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }));
     const page = await context.newPage();
     const pageErrors = [];
     page.on('pageerror', (error) => pageErrors.push(error.message));
@@ -131,7 +133,8 @@ try {
     assert.equal(pageErrors.length, 0, `${viewport.name}: page errors ${pageErrors.join('; ')}`);
     assert.equal(layout.coarsePointer, true, `${viewport.name}: coarse pointer media query`);
     assert.equal(layout.controlsDisplay, 'block', `${viewport.name}: controls must be visible`);
-    assert.deepEqual(layout.buttonCodes, ['Escape', 'KeyE', 'KeyI', 'KeyR', 'Space'], `${viewport.name}: only initially available actions`);
+    const initialActions = ['Escape', 'KeyR', 'Space'];
+    assert.deepEqual(layout.buttonCodes, initialActions, `${viewport.name}: only initially available actions`);
     assert.ok(layout.interactive.every((box) => box.width >= 48 && box.height >= 48), `${viewport.name}: 48px targets`);
     assert.ok(layout.interactive.every((box) => (
       box.left >= 0 && box.top >= 0 && box.right <= viewport.width && box.bottom <= viewport.height
@@ -145,11 +148,71 @@ try {
 
     const screenshotPath = resolve(outputDirectory, `${viewport.name}.png`);
     await page.screenshot({ path: screenshotPath, fullPage: false });
-    report.push({ viewport, screenshotPath, layout, multiTouch, pageErrors });
+    const checks = viewport.name === 'landscape' ? await checkLandscape(page) : [];
+    assert.deepEqual(pageErrors, [], 'Mobile dialog and touch errors');
+    report.push({ viewport, screenshotPath, layout, multiTouch, pageErrors, checks });
     await context.close();
   }
 } finally {
   await browser.close();
+}
+
+async function checkLandscape(page) {
+  const gameReady = () => page.waitForFunction(() => pixelShootingAdventure.areGameplayControlsEnabled());
+  const tap = selector => page.locator(selector).tap();
+  const stableKeys = () => Promise.all(['Space', 'KeyR'].map(code =>
+    page.locator(`[data-input-code="${code}"]`).boundingBox()));
+  const before = await stableKeys();
+  // Seed inventory only. Exercise the real controller, dialogs and touch handlers.
+  await page.evaluate(() => {
+    const game = pixelShootingAdventure;
+    game.unlockedWeapons.push('combat_knife');
+    game.upgradeDraftCharges = 1;
+    game.player.health = 23;
+  });
+  await page.locator('#touchPause[data-ready="draft"], #touchPause[data-ready="both"]').waitFor();
+  assert.deepEqual(await stableKeys(), before, 'Unlocking secondary actions must not move fire or skill');
+  for (const code of ['KeyE', 'KeyQ']) {
+    assert.ok(await page.locator(`[data-input-code="${code}"]`).isVisible(), `Missing ${code}`);
+  }
+  await tap('#touchPause');
+  await page.locator('#pauseMenu').waitFor();
+  const stopped = await page.evaluate(() => pixelShootingAdventure.worldTimeMs);
+  for (const [open, close] of [['pauseUpgradeBtn', 'closeUpgradeBtn'], ['pauseArmoryBtn', 'closeArmoryBtn']]) {
+    await tap('#' + open);
+    await tap('#' + close);
+    assert.ok(await page.locator('#pauseMenu').isVisible());
+    assert.equal(await page.evaluate(() => pixelShootingAdventure.worldTimeMs), stopped);
+  }
+  await tap('#pauseAdjustBtn');
+  assert.ok(await page.locator('#pauseOptions').isVisible());
+  await tap('#pauseAdjustBtn');
+  assert.ok(await page.locator('#pauseDetails').isVisible());
+  await tap('#resumeBtn');
+  await gameReady();
+  assert.ok(await page.evaluate(() => !pixelShootingAdventure.input.getShootSignal().down));
+  const checks = [];
+  for (const [width, height, inset] of [[852, 300, 0], [852, 393, 49], [667, 320, 0], [568, 320, 0]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(async inset => {
+      const style = document.getElementById('gameShell').style;
+      for (const key of ['--left', '--right']) {
+        if (inset) style.setProperty(key, inset + 'px');
+        else style.removeProperty(key);
+      }
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, inset);
+    const layout = await page.evaluate(readHudLayout);
+    assert.deepEqual(layout.issues, [], `${width}×${height} landscape HUD`);
+    assert.equal(await page.locator('#gameShell').getAttribute('data-critical'), 'true');
+    for (const label of ['touchPause', 'KeyR', 'Space', 'KeyQ', 'KeyE', 'mobile-stick']) {
+      const action = layout.cues.find(c => c.label === label);
+      assert.ok(action && action.x >= inset - 1 && action.right <= width - inset + 1
+        && Math.min(action.width, action.height) >= 48, `${label} must be visible, reachable and at least 48px`);
+    }
+    checks.push({ width, height, inset, battlefield: layout.battlefield });
+  }
+  return checks;
 }
 
 const reportPath = resolve(outputDirectory, 'report.json');

@@ -29,7 +29,7 @@ test('a blocked preference save applies for this visit and reports the limitatio
   assert.equal(engine.getSnapshot().controls.settingsSaved, false);
 });
 
-test('touch shortcuts follow real availability without introducing new skill or dual-wield locks', () => {
+test('touch shortcuts show switch and dual wield together after obtaining another weapon', () => {
   const { engine } = makeQuickEngine();
   engine.start('quick', undefined, { tutorial: false });
   assert.deepEqual(engine.getSnapshot().controls.availableCodes, ['Escape', 'Space']);
@@ -38,12 +38,14 @@ test('touch shortcuts follow real availability without introducing new skill or 
   assert.ok(codes, 'snapshot includes available mobile commands');
   assert.equal(codes.includes('KeyU'), false);
   assert.equal(codes.includes('KeyQ'), false);
-  for (const code of ['KeyE', 'KeyR', 'KeyI']) assert.ok(codes.includes(code));
+  assert.equal(codes.includes('KeyE'), false);
+  for (const code of ['KeyR', 'KeyI']) assert.ok(codes.includes(code));
   engine.upgradeDraftCharges = 1;
   engine.unlockedWeapons.push('combat_knife');
   codes = engine.getSnapshot().controls.availableCodes;
   assert.ok(codes.includes('KeyU'));
   assert.ok(codes.includes('KeyQ'));
+  assert.ok(codes.includes('KeyE'));
   engine.upgradeDraftCharges = 0;
   engine.gems.ultimate = 20;
   assert.ok(engine.getSnapshot().controls.availableCodes.includes('KeyU'), 'forge materials also expose upgrades');

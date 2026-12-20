@@ -43,7 +43,9 @@ export function readHudLayout({ allowHeaderScroll = false } = {}) {
     if (field.x < -1 || field.right > innerWidth + 1) issues.push(`${field.label} outside viewport`);
     if (field.y < -1 || field.bottom > innerHeight + 1) issues.push(`${field.label} outside viewport height`);
   }
-  const cues = [...document.querySelectorAll('.hud, #timeBadge, #rankedRunStatus, #quickProgress, #tutorialPanel, .threat-panel, #messageLine, .mobile-control-button, [data-mobile-joystick]')]
+  const landscape = visible(document.getElementById('landscapeScene'));
+  const extraCues = landscape ? ', #riftMeter, .time-resources, #edgeCues, #testModeBadge' : '';
+  const cues = [...document.querySelectorAll('.hud, #timeBadge, #rankedRunStatus, #quickProgress, #tutorialPanel, .threat-panel, #messageLine, .mobile-control-button, [data-mobile-joystick]' + extraCues)]
     .filter(visible).map(el => ({ label: el.id || el.dataset.inputCode || el.className, ...rect(el) })).filter(r => r.width && r.height);
   const canvas = document.getElementById('gameCanvas');
   const battlefield = rect(canvas);

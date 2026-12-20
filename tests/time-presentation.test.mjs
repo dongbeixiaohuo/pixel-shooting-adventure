@@ -45,6 +45,7 @@ test('combat snapshots expose the existing skill and dual-wield clocks without c
   engine.worldTimeMs = 1000;
   engine.skillReadyAt = 7600;
   engine.player.dualWield = true;
+  engine.unlockedWeapons.push('combat_knife');
   engine.player.dualWieldMs = 2750;
   controls = engine.getSnapshot().controls;
   assert.equal(controls.skillReady, false);
@@ -65,6 +66,7 @@ test('desktop HUD and touch buttons share live skill and dual-wield presentation
   engine.start('normal');
   const { ui, refs } = createHudFixture(t);
   const mobile = createMobileStatusHarness();
+  engine.unlockedWeapons.push('combat_knife');
 
   engine.worldTimeMs = 1000;
   engine.skillReadyAt = 7600;

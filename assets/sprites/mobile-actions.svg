@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 864">
+  <g id="heart" color="#fb5969" transform="translate(0 0) scale(4)"><path fill="#09202a" d="M3 2h7v2h4V2h7v3h3v10h-3v3h-3v3h-4v2h-4v-2H6v-3H3v-3H0V5h3Z"/><path fill="#fb5969" d="M4 4h5v2h2v2h2V6h2V4h5v2h2v8h-3v3h-3v2h-3v2h-2v-2H8v-2H5v-3H2V6h2Z"/><path fill="#fff1d9" d="M5 6h4v2H7v2H5z"/><path fill="#b32a46" d="M3 12h2v2h3v2h8v-2h3v-2h2V9h1v5h-3v3h-3v2h-3v2h-2v-2H8v-2H5v-3H3Z"/></g>
+  <g id="clock" color="#83f6ff" transform="translate(0 96) scale(3)"><g stroke="currentColor" fill="none" stroke-width="1.7"><path d="M12 2H20M16 2V5M24 9l3-3M21 7A11.6 11.6 0 1 1 17 5.2"/><path stroke-width="2.6" d="M13 12v10m6-10v10"/></g></g>
+  <g id="fast" color="#ffdc8a" transform="translate(0 192) scale(3)"><path fill="currentColor" d="m5 6 12 10L5 26zm12 0 12 10-12 10z"/></g>
+  <g id="fire" color="#ffe8b3" transform="translate(0 288) scale(1.7142857142857142)"><path d="M50 5 37 35l-4-11L8 47l-2-2 24-27-11-2Z" fill="currentColor"/><path fill="currentColor" d="M36 16 19 30l-7-1 12-9zm0 11-3 9-14 9 5-9Z" opacity=".6"/><path d="m11 10 1.8 5.3L18 17l-5.2 1.6L11 24l-1.6-5.4L4 17l5.4-1.7ZM43 32l2.4 7.6L53 42l-7.6 2.4L43 52l-2.4-7.6L33 42l7.6-2.4Z" fill="currentColor"/></g>
+  <g id="skill" color="#ddc3ff" transform="translate(0 384) scale(2)"><path fill="currentColor" d="M30 2 8 27h12l-4 19 24-28H27Z"/><path fill="none" stroke="currentColor" stroke-width="2" d="M10 34A17 17 0 0 1 20 7M38 13a17 17 0 0 1-10 28"/></g>
+  <g id="swap" color="#a5f9ff" transform="translate(0 480) scale(2)"><path fill="currentColor" d="M5 15h24V6l14 12-14 11v-9H5zm38 18H19v9L5 30l14-10v8h24Z"/></g>
+  <g id="pair" color="#a5f9ff" transform="translate(0 576) scale(2)"><path fill="currentColor" d="M3 2l10 4 23 26 4-4 3 3-5 5 6 6-3 3-6-6-5 5-3-3 5-5L6 13zm42 0-3 11-13 12-5-6L35 6ZM5 31l3-3 4 4 7-8 6 5-9 7 5 5-3 3-5-5-6 6-3-3 6-6Z"/></g>
+  <g id="pauseIcon" color="#ffffff" transform="translate(0 672) scale(3)"><path fill="currentColor" d="M7 5h6v22H7zm12 0h6v22h-6z"/></g>
+  <g id="crown" color="#fadd9c" transform="translate(0 768) scale(3)"><path fill="currentColor" d="M2 7 10 14 16 3 22 14 30 7 26 23H6zM6 25h20v3H6Z"/></g>
+</svg>
