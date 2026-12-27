@@ -1724,7 +1724,7 @@ Run:
 npm run assets:signatures
 ```
 
-Then inspect `D:\OneDrive - 上海蓝盟网络技术有限公司\projects\移动时间\docs\assets\weapon-attack-signatures.png` with `view_image`. Verify that every cell visibly contains three stages, no art crosses cell bounds, blade/gun/heavy/magic/summon families read differently, and enemy-warning red/orange is not used as a dominant player-effect fill.
+Then inspect `docs/assets/weapon-attack-signatures.png` with `view_image`. Verify that every cell visibly contains three stages, no art crosses cell bounds, blade/gun/heavy/magic/summon families read differently, and enemy-warning red/orange is not used as a dominant player-effect fill.
 
 - [ ] **Step 8: Run the complete automated acceptance gate**
 
@@ -1745,7 +1745,7 @@ Expected: visual generation reports 75 player frames, 15 icons, and 15 reveals; 
 Use no Browser, Chrome, or Computer Use. If port 5174 is free:
 
 ```powershell
-Start-Process -FilePath 'node' -ArgumentList 'server.mjs' -WorkingDirectory 'D:\OneDrive - 上海蓝盟网络技术有限公司\projects\移动时间' -Environment @{ PORT = '5174' } -WindowStyle Hidden
+Start-Process -FilePath 'node' -ArgumentList 'server.mjs' -WorkingDirectory (Get-Location).Path -Environment @{ PORT = '5174' } -WindowStyle Hidden
 ```
 
 If 5174 is occupied, inspect its owning process and use the already-running project server when its command line points to this workspace. Verify:
