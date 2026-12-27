@@ -19,11 +19,14 @@ test('each browser acceptance command records its real elapsed time', () => {
   for (const check of checks) assert.ok(check.startsWith('time '), `missing timing: ${check}`);
 });
 
-test('browser failure artifacts include the actual preview and fixture server logs', () => {
+test('browser acceptance keeps preview and fixture logs for startup diagnostics', () => {
   const acceptance = step('Run browser acceptance');
-  const upload = step('Upload browser QA artifacts');
-  assert.match(upload, /if: always\(\)/);
   const logs = [...acceptance.matchAll(/\w+_log="\$RUNNER_TEMP\/([^"\n]+)"/g)].map(match => match[1]);
   assert.deepEqual(logs.sort(), ['experience-fixture.log', 'vite-preview.log']);
-  for (const log of logs) assert.ok(upload.includes('${{ runner.temp }}/' + log), `not uploaded: ${log}`);
+  assert.ok(acceptance.includes('cat "$preview_log"'));
+  assert.ok(acceptance.includes('cat "$experience_log"'));
+});
+
+test('CI never uploads test artifacts, even on failure', () => {
+  assert.doesNotMatch(workflow, /actions\/upload-artifact@/i);
 });
